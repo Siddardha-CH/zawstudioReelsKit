@@ -13,7 +13,6 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
-COMMIT = re.compile(r"(feat|fix|docs|chore): \S")
 TITLE_PREFIX = re.compile(r"(\w+)(\([\w-]+\))?!?: ")
 TITLE_LENGTH = range(10, 101)
 MAX_FILE_BYTES = 1_000_000
@@ -37,7 +36,6 @@ class PullRequest:
     body: str
     labels: frozenset[str]
     from_bot: bool
-    commits: tuple[str, ...]
     authors: tuple[str, ...]
     files: dict[str, int]
     removed: frozenset[str] = frozenset()
@@ -46,9 +44,7 @@ class PullRequest:
 def title_problems(title: str) -> list[str]:
     problems: list[str] = []
     if TITLE_PREFIX.match(title):
-        problems.append(
-            "The title starts with a type prefix. Keep prefixes in commits and write a plain sentence here."
-        )
+        problems.append("The title starts with a type prefix. Write a plain sentence instead.")
     elif not title[:1].isupper():
         problems.append("The title must start with a capital letter.")
     if len(title) not in TITLE_LENGTH:
@@ -71,14 +67,6 @@ def body_problems(body: str) -> list[str]:
     if not TICKED.search(sections.get(TYPE_SECTION, "")):
         problems.insert(0, f"Tick at least one item in the section '{TYPE_SECTION}'.")
     return problems
-
-
-def commit_problems(commits: tuple[str, ...]) -> list[str]:
-    return [
-        f"The commit '{subject}' needs a type: feat, fix, docs or chore."
-        for subject in commits
-        if not COMMIT.match(subject)
-    ]
 
 
 def author_problems(authors: tuple[str, ...]) -> list[str]:
@@ -140,7 +128,6 @@ def review(request: PullRequest) -> dict[str, list[str]]:
     return {
         "Title": title_problems(request.title),
         "Description": body_problems(request.body),
-        "Commits": commit_problems(request.commits),
         **results,
         "Changelog": changelog_problems(request.files, request.removed, request.labels),
     }
@@ -173,7 +160,6 @@ def load(event: dict[str, Any]) -> PullRequest:
         body=data["body"] or "",
         labels=frozenset(label["name"] for label in data["labels"]),
         from_bot=data["user"]["type"] == "Bot",
-        commits=tuple(_git("log", "--no-merges", "--format=%s", f"{base}..{head}").splitlines()),
         authors=(data["user"]["login"], *authors),
         files={name: int(_git("cat-file", "-s", f"{head}:{name}")) for name in names},
         removed=frozenset(removed),

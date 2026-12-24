@@ -32,7 +32,6 @@ def request(**changes: Any) -> Any:
         "body": BODY,
         "labels": frozenset(),
         "from_bot": False,
-        "commits": ("feat: add a margin check",),
         "authors": ("someone", "Someone <1+someone@users.noreply.github.com>"),
         "files": {"src/reelskit/ci.py": 100, "changelog/margin-check.added.md": 100},
     }
@@ -74,11 +73,6 @@ class ReviewTests(unittest.TestCase):
 
     def test_windows_line_endings_are_accepted(self) -> None:
         self.assertEqual(failed(body=BODY.replace("\n", "\r\n")), [])
-
-    def test_commit_types(self) -> None:
-        for subject in ("add a check", "feature: add a check", "fix:add a check"):
-            with self.subTest(subject=subject):
-                self.assertEqual(failed(commits=(subject,)), ["Commits"])
 
     def test_forbidden_files(self) -> None:
         for name in ("work/a.txt", ".env", "config/.env.local", "cookies.txt", "server.pem", "docs/film.MP4"):
@@ -123,7 +117,7 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(failed(authors=("dependabot[bot]",), from_bot=True), [])
 
     def test_bots_only_follow_the_file_rule(self) -> None:
-        self.assertEqual(failed(from_bot=True, title="bump", body="", commits=("Bump x",)), [])
+        self.assertEqual(failed(from_bot=True, title="bump", body=""), [])
         self.assertEqual(failed(from_bot=True, files={"a.mp4": 1}), ["Files"])
 
     def test_report_escapes_table_cells(self) -> None:

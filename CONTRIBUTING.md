@@ -6,7 +6,7 @@ Thank you for helping. This is the shortest path to a good issue or pull request
 
 1. Check the [existing issues](../../issues) for the same problem.
 2. For larger changes, open a **Feature request** and describe the problem before you write code.
-3. For a new skill, use the **New skill** template.
+3. For a new skill, use the **New skill** template. To ask something, use the **Question** template.
 
 ## Environment
 
@@ -35,19 +35,12 @@ The tests do not need `ffmpeg`. Type checks and sound tests need the `motion` ex
 
 ## Pull requests
 
-1. Name the branch after the change, for example `feat/skill-hook-writer`.
+1. Name the branch after the change, for example `feat/skill-hook-writer` or `fix/caption-margin`. `feat/` and `fix/` set the label.
 2. Write the title as one clear sentence, for example `Add a margin check for captions`. A pull request is merged as one commit (**Squash and merge**), and this title becomes the name of that commit and the line in the release notes.
 3. Fill in all four sections of the template: **Type of change**, **What changed**, **Verification** and **Risk and security impact**. Tick the type and write a short text in the other three.
 4. When you change code, describe the change in a new file in [`changelog/`](changelog/README.md), for example `changelog/caption-margin.added.md`. Do not edit `CHANGELOG.md`. A change that users do not notice gets the `skip-changelog` label instead.
-5. Make sure CI passes. The **Contribution rules** check explains what is missing in the title, description, commits, authors, files or changelog. Bots cannot be authors or co-authors, except for Dependabot.
-6. Keep one change per commit and start the message with its type, for example `feat: add a margin check for captions`:
-
-| Type | Use it for |
-|---|---|
-| `feat` | a new feature or skill |
-| `fix` | a bug fix |
-| `docs` | documentation only |
-| `chore` | tooling, CI and dependencies |
+5. Make sure CI passes. The **Contribution rules** check explains what is missing in the title, description, authors, files or changelog. Bots cannot be authors or co-authors, except for Dependabot.
+6. Keep one change per pull request. The commits on your branch can have any names, because the merge joins them into one.
 
 Nobody commits to `master` directly. Every change goes through a pull request.
 

@@ -27,7 +27,7 @@ Codex, Claude Code and other agents working in this repository read this file.
 ## Working with the code
 
 - Python **3.14** in the project `.venv`. Do not lower the version in `pyproject.toml`.
-- One change per commit, with a `feat`, `fix`, `docs` or `chore` prefix. Never commit to `master`, open a pull request.
+- One change per pull request, with a plain sentence as its title. Never commit to `master`, open a pull request.
 - Describe a pull request in four sections: `Type of change`, `What changed`, `Verification`, `Risk and security impact`.
 - Before a commit: `ruff check .`, `ruff format --check .`, `mypy` and `reels ci`.
 - Code explains itself through names and types. Do not add inline comments. Write a short docstring only when a function does something its signature cannot tell.

@@ -1,0 +1,16 @@
+name: Question
+description: Ask how something works or how to use the project
+title: "[Question] "
+labels: ["question"]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: What do you want to know?
+      description: Do not paste cookies, API keys or private recordings.
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: What have you tried or read so far?

@@ -1,7 +1,7 @@
 name: New skill
 description: Suggest a new agent skill or an improvement to an existing one
 title: "[Skill] "
-labels: ["skill"]
+labels: ["area: skills"]
 body:
   - type: input
     id: name
