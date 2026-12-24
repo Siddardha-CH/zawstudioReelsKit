@@ -74,6 +74,26 @@ class AssetTests(unittest.TestCase):
         save_manifest(self.root, records)
         self.assertEqual(load_manifest(self.root), records)
 
+    def test_system_and_dot_files_are_skipped_and_pruned_from_old_manifest(self) -> None:
+        for rel in (
+            "fonts/.DS_Store",
+            "fonts/.gitkeep",
+            "fonts/.cache/x.ttf",
+            "photos/Thumbs.db",
+            "photos/desktop.ini",
+        ):
+            touch(self.root / rel)
+        save_manifest(
+            self.root,
+            [
+                AssetRecord("font-.ds_store", "font", "fonts/.DS_Store", "0" * 64),
+                AssetRecord("font-cached", "font", "fonts/.cache/x.ttf", "0" * 64),
+                AssetRecord("photo-thumbs", "photo", "photos/Thumbs.db", "0" * 64),
+            ],
+        )
+        records = scan(self.root)
+        self.assertEqual([record.path for record in records], ["fonts/a.ttf"])
+
     def test_damaged_manifests_name_the_file_the_entry_and_the_field(self) -> None:
         entry = '{"id": "a", "kind": "copy", "path": "copy/a.txt", "sha256": "f", "tags": null}'
         cases = {
