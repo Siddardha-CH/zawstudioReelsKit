@@ -7,7 +7,7 @@ import time
 import unittest
 from pathlib import Path
 
-from live_support import LiveTestCase, picture_distance, probe, raw_picture, run, sound_start
+from live_support import LiveTestCase, picture_distance, probe, raw_picture, raw_pictures, run, sound_start
 from support import ROOT
 
 SCORE = """
@@ -186,6 +186,49 @@ class TextFilmTests(LiveTestCase):
         for moment in (0.1, 0.4, 0.6, 1.4):
             distance = picture_distance((preview, moment), (full, moment + 1.5))
             self.assertLess(distance, 2, f"other picture at {moment} s")
+
+    def test_scenes_that_touch_never_share_a_frame(self) -> None:
+        logo = self.write("logo.png", "")
+        run("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=white:s=80x80", "-frames:v", "1", logo)
+        scenes = [
+            {
+                "start": start,
+                "end": start + 1.5,
+                "text": text,
+                "size": 160,
+                "y": y,
+                "fade_s": 0,
+                "boxes": [{"x": 0, "y": y, "w": 80, "h": 160, "color": "#FFFFFF"}],
+                "logo": {"x": 1000, "y": y, "w": 80},
+            }
+            for start, text, y in ((0, "First", 600), (1.5, "Second", 1200))
+        ]
+        film = {"duration_s": 3, "scenes": scenes, "logo": "logo.png"}
+        self.write("work/projects/text/data/film.json", self.film | film)
+        first, second = ([f"{part} {top}" for part in ("box", "text", "logo")] for top in (600, 1200))
+
+        def visible(pixels: bytes) -> list[str]:
+            """Name the bright parts of a picture that is 20 times smaller than the layout."""
+            places = {"box": (0, 4), "text": (10, 44), "logo": (50, 54)}
+            return [
+                f"{part} {top}"
+                for top in (600, 1200)
+                for part, (left, right) in places.items()
+                if any(
+                    max(pixels[54 * row + left : 54 * row + right]) > 128 for row in range(top // 20, top // 20 + 10)
+                )
+            ]
+
+        for moment, expected in (("0", first), ("1.5", second)):
+            self.reels("cover", self.project, "--at", moment, "--size", "720p")
+            self.assertEqual(visible(raw_picture(self.project / "out/cover.png", 0, (54, 96))), expected)
+        options = ("--quality", "draft", "--size", "720p")
+        self.reels("render", self.project, *options)
+        shown = list(map(visible, raw_pictures(self.project / "out/text.mp4", (54, 96))))
+        self.assertEqual(shown, [first] * 45 + [second] * 45)
+        self.reels("render", self.project, *options, "--from", "1.4", "--to", "1.6")
+        shown = list(map(visible, raw_pictures(self.project / "out/text.preview.mp4", (54, 96))))
+        self.assertEqual(shown, [first] * 3 + [second] * 3)
 
     def test_cover_has_exact_colors_and_a_grid_crop(self) -> None:
         self.write("work/projects/text/data/film.json", self.film)

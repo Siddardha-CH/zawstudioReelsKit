@@ -30,7 +30,9 @@ See [13-render-settings.md](13-render-settings.md).
 ## `ffmpeg` (ready, tested)
 
 - Background: the `color` filter.
-- Text: `drawtext` with `textfile`, one filter per line. `alpha=clip((t-S)/F\,0\,1)` fades it in and `enable=between(t\,S\,E)` limits its time.
+- Text: `drawtext` with `textfile`, one filter per line. `alpha=clip((t-S)/F\,0\,1)` fades it in, unless the fade is not longer than one frame.
+  `enable=gte(n\,A)*lt(n\,B)` limits its time, where A is the first frame at or after the start of the scene and B the first one at or after its end.
+  Scenes that touch therefore never share a frame and leave none empty.
 - Boxes and logo: `drawbox` and `overlay` with the time limits of their scene.
 - Sound: your own track from `audio`, measured first and then brought to `audio_lufs`. Without it, two sine waves at 110 and 165 Hz.
 - Positions and font sizes are multiplied by the output size, so text stays sharp in 4K.

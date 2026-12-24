@@ -36,6 +36,15 @@ def raw_picture(file: Path, moment: float, size: tuple[int, int], crop: str = ""
     return subprocess.run(command, capture_output=True, check=True).stdout
 
 
+def raw_pictures(file: Path, size: tuple[int, int]) -> list[bytes]:
+    """Return the gray pixels of every frame of a film."""
+    filters = f"scale={size[0]}:{size[1]}:flags=area,format=gray"
+    command = ["ffmpeg", "-v", "error", "-i", str(file), "-vf", filters, "-fps_mode", "passthrough"]
+    pixels = subprocess.run([*command, "-f", "rawvideo", "-"], capture_output=True, check=True).stdout
+    length = size[0] * size[1]
+    return [pixels[start : start + length] for start in range(0, len(pixels), length)]
+
+
 def picture_distance(first: tuple[Path, float], second: tuple[Path, float]) -> float:
     """Return the mean difference between two moments of two films, from 0 to 255."""
     pictures = (raw_picture(file, moment, (90, 160)) for file, moment in (first, second))

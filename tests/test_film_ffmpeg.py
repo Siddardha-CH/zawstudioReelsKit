@@ -1,4 +1,6 @@
+import re
 import unittest
+from itertools import pairwise
 from pathlib import Path
 
 from reelskit.delivery.profiles import QUALITIES, SIZES
@@ -6,16 +8,23 @@ from reelskit.delivery.timing import Span
 from reelskit.film.ffmpeg import LINE_SPACING, build_command, build_filter_graph, build_still_command
 from reelskit.film.providers import get_provider
 from reelskit.film.soundtrack import Track
+from reelskit.standards import FRAME_RATES
 from support import film_spec, scene
 
 LOGO = {"x": 340, "y": 560, "w": 400}
+
+
+def scenes_by_frame(graph: str, frames: int) -> list[list[int]]:
+    """Return the numbers of the scenes whose text each frame shows."""
+    windows = re.findall(r"scene(\d+)_line0[^;]*enable=gte\(n\\,(\d+)\)\*lt\(n\\,(\d+)\)", graph)
+    return [[int(scene) for scene, first, after in windows if int(first) <= n < int(after)] for n in range(frames)]
 
 
 class FilterGraphTests(unittest.TestCase):
     def test_expressions_escape_commas_and_audio_is_normalized(self) -> None:
         graph = build_filter_graph(film_spec())
         self.assertIn("clip((t-0)/0.4\\,0\\,1)", graph)
-        self.assertIn("between(t\\,4\\,10)", graph)
+        self.assertIn("gte(n\\,120)*lt(n\\,300)", graph)
         self.assertIn("loudnorm=I=-14", graph)
         self.assertIn("[vout]", graph)
 
@@ -48,13 +57,39 @@ class FilterGraphTests(unittest.TestCase):
     def test_box_is_drawn_only_during_its_scene(self) -> None:
         box = {"x": 130, "y": 620, "w": 140, "h": 8, "color": "#2563EB"}
         graph = build_filter_graph(film_spec(scenes=[scene(start=1, end=3, boxes=[box])]))
-        self.assertIn("drawbox=x=130:y=620:w=140:h=8:color=0x2563EB:t=fill:enable=between(t\\,1\\,3)", graph)
+        self.assertIn("drawbox=x=130:y=620:w=140:h=8:color=0x2563EB:t=fill:enable=gte(n\\,30)*lt(n\\,90)", graph)
+
+    def test_every_frame_shows_exactly_one_of_the_scenes_that_touch(self) -> None:
+        for cuts in ((0, 0.1, 0.7, 1.1, 1.5, 3), (0, 1 / 3, 2 / 3, 4 / 3, 11 / 3), (0, 0.333, 2.9999, 100 / 3, 177.7)):
+            for fps in FRAME_RATES:
+                with self.subTest(cuts=cuts, fps=fps):
+                    scenes = [scene(start=start, end=end) for start, end in pairwise(cuts)]
+                    graph = build_filter_graph(film_spec(duration_s=cuts[-1], fps=fps, scenes=scenes))
+                    frames = round(cuts[-1] * fps)
+                    expected = [
+                        [index for index, (start, end) in enumerate(pairwise(cuts)) if start <= frame / fps < end]
+                        for frame in range(frames)
+                    ]
+                    self.assertEqual(scenes_by_frame(graph, frames), expected)
+                    self.assertEqual({len(shown) for shown in expected}, {1})
+
+    def test_scene_edges_ignore_errors_of_computed_seconds(self) -> None:
+        scenes = [scene(end=0.1 + 0.2), scene(start=0.1 + 0.2, end=1.1 + 2.2), scene(start=1.1 + 2.2, end=4)]
+        shown = scenes_by_frame(build_filter_graph(film_spec(duration_s=4, scenes=scenes)), 120)
+        self.assertEqual(shown, [[0]] * 9 + [[1]] * 90 + [[2]] * 21)
+
+    def test_text_fades_in_only_when_the_fade_is_longer_than_a_frame(self) -> None:
+        for fade, curve in ((0, None), (0.01, None), (1 / 30, None), (0.05, "alpha=clip((t-1.5)/0.05\\,0\\,1):")):
+            with self.subTest(fade_s=fade):
+                graph = build_filter_graph(film_spec(scenes=[scene(start=1.5, end=3, fade_s=fade)]))
+                self.assertIn(curve or "drawtext", graph)
+                self.assertEqual("alpha" in graph, curve is not None)
 
     def test_logo_is_scaled_and_overlaid(self) -> None:
         graph = build_filter_graph(film_spec(logo="brand/logo.png", scenes=[scene(end=4, logo=LOGO)]))
         self.assertIn("[0:v]split=1[src0]", graph)
         self.assertIn("[src0]scale=400:-1,format=rgba[lg0]", graph)
-        self.assertIn("overlay=x=340:y=560:enable=between(t\\,0\\,4)", graph)
+        self.assertIn("overlay=x=340:y=560:enable=gte(n\\,0)*lt(n\\,120)", graph)
 
     def test_scene_logo_without_a_file_is_refused(self) -> None:
         with self.assertRaisesRegex(ValueError, "no logo file"):
