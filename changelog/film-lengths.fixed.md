@@ -1,0 +1,1 @@
+`reels check` warns when the length in `reel.json` and the one in `motion.json` or `film.json` differ by more than one frame, and names both. `motion.json` has the same 180 second limit as `film.json`, and the files in `templates/project` agree on 4 seconds.
