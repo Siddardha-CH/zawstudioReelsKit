@@ -1,0 +1,1 @@
+A damaged clip in `video/`, or one that is still being copied, no longer stops `reels render` and `reels recommend`. It gets a `[WARN]` line with its name, and the other clips are still used for the recommendation.
