@@ -64,7 +64,7 @@ def analyse(path: Path, *filters: str, target: float = TARGET_LUFS) -> Loudness:
     command = ["ffmpeg", "-hide_banner", "-nostats", "-i", str(path), "-vn", "-af", chain, "-f", "null", "-"]
     result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
     if result.returncode != 0:
-        if not _AUDIO_STREAM.search(result.stderr):
+        if "Input #0" in result.stderr and not _AUDIO_STREAM.search(result.stderr):
             raise NoSoundTrackError(f"the file has no sound track: {path.name}")
         raise RuntimeError(f"ffmpeg failed: {result.stderr[-400:]}")
     return parse_loudnorm_output(result.stderr)

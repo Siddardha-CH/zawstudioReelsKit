@@ -67,6 +67,16 @@ class LoudnessTests(unittest.TestCase):
             analyse(video)
         self.assertEqual(str(caught.exception), "the file has no sound track: clip.mp4")
 
+    def test_a_damaged_file_keeps_the_reason_from_ffmpeg(self) -> None:
+        video = Path(self.enterContext(tempfile.TemporaryDirectory())) / "clip.mp4"
+        video.write_bytes(b"x")
+        stderr = "[in#0 @ 0x1] Error opening input: Invalid data found when processing input\n"
+        failed = subprocess.CompletedProcess([], 1, "", stderr)
+        self.enterContext(mock.patch("reelskit.sound.loudness.shutil.which", return_value="ffmpeg"))
+        self.enterContext(mock.patch("reelskit.sound.loudness.subprocess.run", return_value=failed))
+        with self.assertRaisesRegex(RuntimeError, "Invalid data found"):
+            analyse(video)
+
     def test_other_ffmpeg_errors_keep_their_text(self) -> None:
         video = Path(self.enterContext(tempfile.TemporaryDirectory())) / "clip.mp4"
         video.write_bytes(b"x")
