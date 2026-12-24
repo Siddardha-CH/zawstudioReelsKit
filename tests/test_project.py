@@ -10,6 +10,7 @@ from reelskit.project.assets import AssetRecord, save_manifest
 from reelskit.project.config import check_project, default_config, validate_config, warnings
 from reelskit.project.margins import Element, covered, violations
 from reelskit.project.scaffold import FOLDERS, scaffold
+from reelskit.standards import MAX_DURATION_S, MIN_DURATION_S
 from support import scene, touch
 
 
@@ -51,6 +52,33 @@ class ConfigTests(unittest.TestCase):
     def test_unknown_delivery_choices_are_reported(self) -> None:
         self.configure(resolution=[1920, 1080], content="opera", platform="radio", quality="best")
         self.assertEqual(len(check_project(self.project)), 4)
+
+    def test_unknown_field_is_reported_with_the_closest_name(self) -> None:
+        self.configure(platfrom="tiktok", colour="red")
+        self.assertEqual(
+            check_project(self.project),
+            ["unknown field: colour", "unknown field: platfrom, did you mean platform?"],
+        )
+
+    def test_wrong_types_are_refused(self) -> None:
+        self.configure(loudness_lufs="loud", lines=5, slug=7, duration_s=True)
+        self.assertEqual(
+            check_project(self.project),
+            [
+                "slug must be a text",
+                f"duration_s must be a number from {MIN_DURATION_S} to {MAX_DURATION_S}",
+                "loudness_lufs must be a number, such as -14",
+                "lines must be a list of texts",
+            ],
+        )
+        self.configure(lines=["first", 2])
+        self.assertEqual(check_project(self.project), ["lines must be a list of texts"])
+
+    def test_loudness_target_is_optional(self) -> None:
+        config = default_config("reel")
+        del config["loudness_lufs"]
+        (self.project / "data" / "reel.json").write_text(json.dumps(config), encoding="utf-8")
+        self.assertEqual(check_project(self.project), [])
 
     def test_margin_violation_is_reported(self) -> None:
         self.configure(elements=[{"name": "card", "x": 10, "width": 300}])
