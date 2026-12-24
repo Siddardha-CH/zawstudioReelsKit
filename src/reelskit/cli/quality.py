@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 from pathlib import Path
 
 from reelskit import ci, doctor
@@ -10,7 +11,9 @@ from reelskit.cli.arguments import Commands
 
 
 def _ci(args: argparse.Namespace) -> int:
-    results = ci.run(require_repository("reels ci", Path.cwd()), include_tests=not args.skip_tests)
+    root = require_repository("reels ci", Path.cwd())
+    with contextlib.chdir(root):
+        results = ci.run(root, include_tests=not args.skip_tests)
     for result in results:
         print(console.status(result.ok, f"{result.name}: {result.message}"))
     failed = [result.name for result in results if not result.ok]
