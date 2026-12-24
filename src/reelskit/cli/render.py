@@ -170,10 +170,20 @@ def _render(args: argparse.Namespace) -> int:
 
 def _frames(args: argparse.Namespace) -> int:
     project: Path = args.project_dir
-    spec = motion.load_spec(project / "data" / "motion.json")
+    path = project / "data" / "motion.json"
+    if not path.is_file():
+        if (project / "data" / "film.json").is_file():
+            raise ValueError(
+                f"reels frames works only with animated films (data/motion.json), and {project / 'data'} "
+                "has only film.json. Use reels cover --at SECOND for a picture of one moment"
+            )
+        raise FileNotFoundError(f"no motion.json in {project / 'data'}")
+    spec = motion.load_spec(path)
     times = args.at or [spec.duration * (index + 0.5) / REVIEW_FRAMES for index in range(REVIEW_FRAMES)]
     for time_s in times:
         require_moment(time_s, spec.duration)
+    if problems := motion.problems(spec, Path.cwd()):
+        raise ValueError("; ".join(problems))
     platform = target_platform(read_json(project / "data" / "reel.json"))
     zones = platform.zones if args.zones else None
     out = motion_render.contact_sheet(spec, Path.cwd(), times, args.out or project / "out" / "frames.png", zones)
