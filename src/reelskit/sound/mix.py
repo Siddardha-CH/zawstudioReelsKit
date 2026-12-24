@@ -85,11 +85,26 @@ def limit(x: Audio, ceiling_db: float = -1.8, lookahead: float = 0.004, release:
     return result
 
 
+def as_stereo(x: Audio) -> Audio:
+    """Return sound as samples by two channels. Mono, with one dimension or one column, goes to both channels."""
+    x = np.asarray(x, dtype=np.float64)
+    if x.ndim == 1:
+        x = x[:, np.newaxis]
+    if x.ndim != 2 or x.shape[1] not in (1, 2):
+        shape = "(" + ", ".join(map(str, x.shape)) + ")"
+        raise ValueError(f"sound must have the shape (samples,), (samples, 1) or (samples, 2), not {shape}")
+    if not np.isfinite(x).all():
+        raise ValueError("sound contains NaN or infinite values")
+    result: Audio = np.repeat(x, 2, axis=1) if x.shape[1] == 1 else x
+    return result
+
+
 def loudness(x: Audio) -> float:
     """Integrated loudness in LUFS following ITU-R BS.1770 gating.
 
     Sound shorter than one 0.4 s block is measured as a single block. Silence and empty sound give minus infinity.
     """
+    x = as_stereo(x)
     if not x.any():
         return -math.inf
     shelf = signal.lfilter(
@@ -110,7 +125,7 @@ def loudness(x: Audio) -> float:
 
 def master(x: Audio, target_lufs: float = -14.0, drive: float = 1.15) -> Audio:
     """Glue, saturate and limit a mix until it reaches the target loudness. Silence stays silent."""
-    x = filtered(x, "highpass", 32)
+    x = filtered(as_stereo(x), "highpass", 32)
     x = x + 0.5 * filtered(x, "highpass", 3000, 1)
     peak = np.abs(x).max(initial=0)
     if peak == 0:
@@ -126,6 +141,10 @@ def master(x: Audio, target_lufs: float = -14.0, drive: float = 1.15) -> Audio:
 
 
 def write_wav(path: Path, x: Audio) -> Path:
+    """Write sound as a 24-bit stereo WAV file. Mono is copied to both channels."""
+    x = as_stereo(x)
+    if not len(x):
+        raise ValueError("sound is empty")
     path.parent.mkdir(parents=True, exist_ok=True)
     samples = np.clip(x * 8_388_607, -8_388_608, 8_388_607).astype("<i4")
     packed = samples.reshape(-1, 1).view(np.uint8).reshape(-1, 4)[:, :3]

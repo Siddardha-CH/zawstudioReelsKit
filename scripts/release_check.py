@@ -33,6 +33,8 @@ def problems(tag: str, root: Path = ROOT) -> list[str]:
         found.append(f"CHANGELOG.md has no changes under [{version}]")
     if section(changelog, "Unreleased"):
         found.append(f"CHANGELOG.md still has changes under [Unreleased], move them to [{version}]")
+    if waiting := [path for path in (root / "changelog").glob("*.md") if path.name != "README.md"]:
+        found.append(f"changelog/ still has changes, move them to [{version}] in CHANGELOG.md: {len(waiting)}")
     return found
 
 

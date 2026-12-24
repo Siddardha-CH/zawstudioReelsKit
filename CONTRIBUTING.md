@@ -36,10 +36,11 @@ The tests do not need `ffmpeg`. Type checks and sound tests need the `motion` ex
 ## Pull requests
 
 1. Name the branch after the change, for example `feat/skill-hook-writer`.
-2. Write the title as one clear sentence, for example `Add a margin check for captions`. It names the whole change, and the release notes list its commits.
+2. Write the title as one clear sentence, for example `Add a margin check for captions`. A pull request is merged as one commit (**Squash and merge**), and this title becomes the name of that commit and the line in the release notes.
 3. Fill in all four sections of the template: **Type of change**, **What changed**, **Verification** and **Risk and security impact**. Tick the type and write a short text in the other three.
-4. Make sure CI passes. The **Contribution rules** check explains what is missing in the title, description, commits, authors, files or changelog. Bots cannot be authors or co-authors, except for Dependabot.
-5. Keep one change per commit and start the message with its type, for example `feat: add a margin check for captions`:
+4. When you change code, describe the change in a new file in [`changelog/`](changelog/README.md), for example `changelog/caption-margin.added.md`. Do not edit `CHANGELOG.md`. A change that users do not notice gets the `skip-changelog` label instead.
+5. Make sure CI passes. The **Contribution rules** check explains what is missing in the title, description, commits, authors, files or changelog. Bots cannot be authors or co-authors, except for Dependabot.
+6. Keep one change per commit and start the message with its type, for example `feat: add a margin check for captions`:
 
 | Type | Use it for |
 |---|---|
@@ -52,9 +53,9 @@ Nobody commits to `master` directly. Every change goes through a pull request.
 
 ## Releases
 
-1. Update `version` in `pyproject.toml` and `src/reelskit/__init__.py`, and move the `[Unreleased]` entries in `CHANGELOG.md` under the new version.
-2. Merge the change and push a tag, for example `v0.3.0`. The release stops when changes are still under `[Unreleased]`.
-3. The `release.yml` workflow tests everything again on every system, then publishes the packages, `zawstudioReelsKit.zip`, and checksums. **What's Changed** in the notes has one line for every commit, with its author and pull request:
+1. Update `version` in `pyproject.toml` and `src/reelskit/__init__.py`, and run `python scripts/changelog.py 0.3.0`. It moves the entries from `changelog/` to `CHANGELOG.md` under the new version. Without a number it only prints them.
+2. Merge the change and push a tag, for example `v0.3.0`. The release stops when changes are still in `changelog/` or under `[Unreleased]`.
+3. The `release.yml` workflow tests everything again on every system, then publishes the packages, `zawstudioReelsKit.zip`, and checksums. **What's Changed** in the notes has one line for every merged pull request, with its author and number:
 
 ```text
 * Add a margin check for captions by @author in #12

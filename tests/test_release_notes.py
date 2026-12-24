@@ -8,10 +8,10 @@ release_notes = load_script("release_notes")
 REPOSITORY = "zawstudiodev/zawstudioReelsKit"
 
 
-def commit(headline: str, user: str | None = "ada", request: dict[str, Any] | None = None) -> dict[str, Any]:
+def commit(message: str, user: str | None = "ada", request: dict[str, Any] | None = None) -> dict[str, Any]:
     return {
         "oid": "a1b2c3",
-        "messageHeadline": headline,
+        "message": message,
         "author": {"user": {"login": user} if user else None},
         "associatedPullRequests": {"nodes": [request] if request else []},
     }
@@ -32,6 +32,11 @@ class ReleaseNotesTests(unittest.TestCase):
 
     def test_line_names_the_change_its_author_and_pull_request(self) -> None:
         self.assertEqual(self.line("feat: add covers", "ada", pull_request(7)), "* Add covers by @ada in #7")
+
+    def test_squashed_pull_request_has_its_number_once_and_its_whole_title(self) -> None:
+        title = "Explain a missing file, a missing sound track and silence in every loudness report"
+        message = f"{title} (#7)\n\nCo-authored-by: Bea"
+        self.assertEqual(self.line(message, "ada", pull_request(7)), f"* {title} by @ada in #7")
 
     def test_commit_without_a_pull_request_is_linked_itself(self) -> None:
         self.assertEqual(self.line("fix: keep the margin"), "* Keep the margin by @ada in a1b2c3")

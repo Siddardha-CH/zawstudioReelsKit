@@ -24,6 +24,7 @@ from reelskit.sound.loudness import NoSoundTrackError, measure_integrated_lufs, 
 from reelskit.standards import FRAME_RATES, TARGET_LUFS
 
 REVIEW_FRAMES = 24
+DEFAULT_WORKERS = 6
 FAILURE_REASONS: tuple[tuple[type[BaseException], str], ...] = (
     (KeyboardInterrupt, "stopped by the user"),
     (FileNotFoundError, "missing file"),
@@ -101,7 +102,7 @@ def _render_motion(args: argparse.Namespace, path: Path, out: Path, settings: Se
     if problems := motion.problems(spec, root):
         raise ValueError("; ".join(problems))
     span = choose_span(args.start, args.end, spec.duration, spec.fps) if _is_preview(args) else None
-    size, quality, workers = settings.size, settings.quality, args.workers
+    size, quality, workers = settings.size, settings.quality, args.workers or DEFAULT_WORKERS
 
     def job() -> Path:
         return motion_render.render(spec, root, out, size=size, quality=quality, workers=workers, span=span)
@@ -138,11 +139,21 @@ def _output(args: argparse.Namespace) -> Path:
     return out
 
 
+def _refuse_options_without_effect(args: argparse.Namespace, path: Path) -> None:
+    if path.name == "motion.json" and args.provider is not None:
+        raise ValueError(f"--provider works only with film.json, and {path} is rendered by the motion engine")
+    if path.name == "film.json" and args.workers is not None:
+        raise ValueError(f"--workers works only with motion.json, and {path} is rendered by its film provider")
+
+
 def _render(args: argparse.Namespace) -> int:
     project: Path = args.project_dir
     path = engine_file(project)
     if path is None:
         raise FileNotFoundError(f"no motion.json or film.json in {project / 'data'}")
+    if (project / "data" / "film.json").is_file() and path.name == "motion.json":
+        print(f"Note: {path.parent} has motion.json and film.json, so motion.json is rendered.")
+    _refuse_options_without_effect(args, path)
     out = _output(args)
     settings = resolve(project, Choice(args.fps, args.size, args.quality))
     print(f"Settings: {settings}")
@@ -177,7 +188,7 @@ def _loudness(args: argparse.Namespace) -> int:
 def register(commands: Commands) -> None:
     render = commands.add_parser("render", help="render data/motion.json or data/film.json to MP4")
     render.add_argument("project_dir", type=Path)
-    render.add_argument("--provider", help="engine for film.json (default: the one set in the file)")
+    render.add_argument("--provider", help="engine for film.json only (default: the one set in the file)")
     render.add_argument("--out", type=Path, help="output MP4 file")
     render.add_argument("--skip-loudness", action="store_true", help="do not measure loudness after the render")
     render.add_argument("--fps", type=int, choices=FRAME_RATES, help="frame rate (default: project or recommendation)")
@@ -185,7 +196,7 @@ def register(commands: Commands) -> None:
     render.add_argument("--quality", choices=tuple(QUALITIES), help="encoder effort and motion blur density")
     render.add_argument("--from", dest="start", type=float, metavar="SECOND", help="render a preview from this moment")
     render.add_argument("--to", dest="end", type=float, metavar="SECOND", help="render a preview up to this moment")
-    render.add_argument("--workers", type=positive, default=6, help="browsers used for motion.json (default: 6)")
+    render.add_argument("--workers", type=positive, help=f"browsers for motion.json only (default: {DEFAULT_WORKERS})")
     render.set_defaults(handler=_render)
 
     frames = commands.add_parser("frames", help="save a review sheet with frames of a motion.json film")

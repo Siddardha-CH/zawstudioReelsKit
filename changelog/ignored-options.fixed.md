@@ -1,0 +1,1 @@
+`reels render` refuses `--provider` for `motion.json` and `--workers` for `film.json` with exit code 2 instead of ignoring them, says which file it renders when a project has both, and its help names the engine each option belongs to.

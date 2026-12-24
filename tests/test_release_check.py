@@ -49,6 +49,12 @@ class ReleaseCheckTests(unittest.TestCase):
         touch(self.root / "CHANGELOG.md", b"## [Unreleased]\n\n## [1.2.0] - 2026-12-22\n")
         self.assertIn("no changes", " ".join(release_check.problems("v1.2.0", self.root)))
 
+    def test_change_files_left_behind_stop_the_release(self) -> None:
+        touch(self.root / "changelog/README.md")
+        self.assertEqual(release_check.problems("v1.2.0", self.root), [])
+        touch(self.root / "changelog/covers.added.md")
+        self.assertIn("changelog/ still has changes", " ".join(release_check.problems("v1.2.0", self.root)))
+
 
 if __name__ == "__main__":
     unittest.main()

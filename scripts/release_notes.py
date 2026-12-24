@@ -13,6 +13,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 TYPE = re.compile(r"^(?:feat|fix|docs|chore)(?:\([\w-]+\))?!?: ")
+REQUEST_NUMBER = re.compile(r" \(#\d+\)$")
 SKIP_CHANGELOG = "skip-changelog"
 QUERY = """
 query($owner: String!, $name: String!, $tag: String!, $endCursor: String) {
@@ -28,7 +29,7 @@ fragment changes on Commit {
     pageInfo { hasNextPage endCursor }
     nodes {
       oid
-      messageHeadline
+      message
       author { user { login } }
       associatedPullRequests(first: 1) {
         nodes { number author { login } labels(first: 20) { nodes { name } } }
@@ -54,7 +55,7 @@ def parse(node: dict[str, Any]) -> Change:
     account = (request or {}).get("author") or node["author"]["user"] or {}
     return Change(
         commit=node["oid"],
-        subject=node["messageHeadline"],
+        subject=node["message"].partition("\n")[0],
         author=account.get("login", ""),
         request=request["number"] if request else None,
         labels=frozenset(label["name"] for label in request["labels"]["nodes"]) if request else frozenset(),
@@ -62,7 +63,7 @@ def parse(node: dict[str, Any]) -> Change:
 
 
 def line(change: Change) -> str:
-    text = TYPE.sub("", change.subject)
+    text = REQUEST_NUMBER.sub("", TYPE.sub("", change.subject))
     author = f" by @{change.author}" if change.author else ""
     source = f"#{change.request}" if change.request else change.commit
     return f"* {text[:1].upper()}{text[1:]}{author} in {source}"

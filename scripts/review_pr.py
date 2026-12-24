@@ -25,6 +25,7 @@ TEXT_SECTIONS = ("What changed", "Verification", "Risk and security impact")
 CHECKBOX = re.compile(r"^\s*[-*] \[[ xX]\].*$", re.MULTILINE)
 TICKED = re.compile(r"^\s*[-*] \[[xX]\]", re.MULTILINE)
 SKIP_CHANGELOG = "skip-changelog"
+CHANGE_FILE = re.compile(r"changelog/[\w-]+\.(added|changed|deprecated|removed|fixed|security)\.md")
 AUTHORS = "%an <%ae>%n%cn <%ce>%n%(trailers:key=Co-authored-by,valueonly)"
 BOT = re.compile(r"[\w-]+\[bot\]")
 ALLOWED_BOTS = frozenset({"dependabot[bot]"})
@@ -39,6 +40,7 @@ class PullRequest:
     commits: tuple[str, ...]
     authors: tuple[str, ...]
     files: dict[str, int]
+    removed: frozenset[str] = frozenset()
 
 
 def title_problems(title: str) -> list[str]:
@@ -108,11 +110,26 @@ def file_problems(files: dict[str, int]) -> list[str]:
     return problems
 
 
-def changelog_problems(files: dict[str, int], labels: frozenset[str]) -> list[str]:
-    changes_code = any(name.startswith("src/") for name in files)
-    if not changes_code or "CHANGELOG.md" in files or SKIP_CHANGELOG in labels:
-        return []
-    return [f"The code changes, but CHANGELOG.md does not. Add an entry or the '{SKIP_CHANGELOG}' label."]
+def changelog_problems(files: dict[str, int], removed: frozenset[str], labels: frozenset[str]) -> list[str]:
+    """Require a change file for code. Only a release moves change files to CHANGELOG.md."""
+    entries = {name for name in files if name.startswith("changelog/") and name != "changelog/README.md"}
+    moved = any(CHANGE_FILE.fullmatch(name) for name in removed)
+    problems = [
+        f"{name} needs a name like changelog/short-name.fixed.md."
+        for name in sorted(entries)
+        if not CHANGE_FILE.fullmatch(name)
+    ]
+    if SKIP_CHANGELOG in labels or (moved and "CHANGELOG.md" in files):
+        return problems
+    if "CHANGELOG.md" in files:
+        problems.append(
+            f"Put the entry in a file in changelog/, not in CHANGELOG.md, or add the '{SKIP_CHANGELOG}' label."
+        )
+    elif moved:
+        problems.append(f"A waiting changelog entry is deleted. Restore it or add the '{SKIP_CHANGELOG}' label.")
+    elif not entries and any(name.startswith("src/") for name in files):
+        problems.append(f"The code changes. Describe it in a file in changelog/ or add the '{SKIP_CHANGELOG}' label.")
+    return problems
 
 
 def review(request: PullRequest) -> dict[str, list[str]]:
@@ -125,7 +142,7 @@ def review(request: PullRequest) -> dict[str, list[str]]:
         "Description": body_problems(request.body),
         "Commits": commit_problems(request.commits),
         **results,
-        "Changelog": changelog_problems(request.files, request.labels),
+        "Changelog": changelog_problems(request.files, request.removed, request.labels),
     }
 
 
@@ -147,7 +164,9 @@ def _git(*arguments: str) -> str:
 def load(event: dict[str, Any]) -> PullRequest:
     data = event["pull_request"]
     base, head = data["base"]["sha"], data["head"]["sha"]
-    names = _git("diff", "-z", "--name-only", "--diff-filter=d", f"{base}...{head}").split("\0")[:-1]
+    names, removed = (
+        _git("diff", "-z", "--name-only", f"--diff-filter={kind}", f"{base}...{head}").split("\0")[:-1] for kind in "dD"
+    )
     authors = _git("log", f"--format={AUTHORS}", f"{base}..{head}").splitlines()
     return PullRequest(
         title=data["title"],
@@ -157,6 +176,7 @@ def load(event: dict[str, Any]) -> PullRequest:
         commits=tuple(_git("log", "--no-merges", "--format=%s", f"{base}..{head}").splitlines()),
         authors=(data["user"]["login"], *authors),
         files={name: int(_git("cat-file", "-s", f"{head}:{name}")) for name in names},
+        removed=frozenset(removed),
     )
 
 

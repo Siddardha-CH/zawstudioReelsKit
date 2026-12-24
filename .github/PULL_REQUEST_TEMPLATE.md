@@ -17,7 +17,7 @@
 - [ ] `reels ci`, `ruff check .`, `ruff format --check .` and `mypy` pass locally
 - [ ] Every new numeric rule has a test
 - [ ] Every new skill has a header with a `name` equal to its folder
-- [ ] Documentation is up to date (README, docs or CHANGELOG)
+- [ ] Documentation is up to date (README or docs), and a code change has a file in `changelog/`
 
 ## Risk and security impact
 

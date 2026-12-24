@@ -84,4 +84,4 @@ The live tests render a short film with it on every system in CI. On your comput
 1. Write the rendering in `src/reelskit/film/<name>.py` and a class in `providers.py` with `name`, `setup`, `available`, `render` and `still`.
 2. Add it to `PROVIDERS`.
 3. Test at least `available` and the error for a missing program.
-4. Describe it here and in the changelog.
+4. Describe it here and in a file in `changelog/`.

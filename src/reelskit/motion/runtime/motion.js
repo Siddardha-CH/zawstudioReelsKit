@@ -62,10 +62,12 @@ export function svg(parent, tag, attributes = {}) {
   return node;
 }
 
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
 export function split(node) {
   const text = node.textContent;
   node.textContent = '';
-  return [...text].map((character) => {
+  return Array.from(graphemes.segment(text), ({ segment: character }) => {
     const mask = el(node, 'span.mask');
     const inner = el(mask, 'span.char');
     inner.textContent = character === ' ' ? '\u00a0' : character;

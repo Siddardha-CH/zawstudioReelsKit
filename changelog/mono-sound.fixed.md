@@ -1,0 +1,1 @@
+Mono sound from `compose()` in `score.py` plays at the right speed on both channels. `write_wav`, `master` and `loudness` accept `(samples,)`, `(samples, 1)` and `(samples, 2)` and refuse other shapes, empty sound for a WAV file and NaN or infinite values with a clear message.

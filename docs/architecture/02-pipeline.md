@@ -54,7 +54,7 @@ flowchart LR
 |---|---|---|
 | `page` | yes | film page, path from the repository root |
 | `duration` | yes | length in seconds |
-| `score` | no | Python file with a `compose()` function |
+| `score` | no | Python file with a `compose()` function that returns 48 kHz sound as a NumPy array of shape `(samples,)` or `(samples, 1)` for mono, or `(samples, 2)` for stereo |
 | `fps` | no | 24, 25, 30, 50 or 60, default from `reel.json` or the recommendation |
 | `width`, `height` | no | layout of the page, always 1080 and 1920 |
 | `samples` | no | shots per frame averaged into motion blur, default from the quality |

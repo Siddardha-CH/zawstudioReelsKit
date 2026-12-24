@@ -66,6 +66,14 @@ class EnvironmentTests(unittest.TestCase):
                     render._require_tools()
                 self.assertEqual(str(error.exception), f"missing packages: numpy, scipy, playwright. Run: {command}")
 
+    def test_motion_hint_resolves_the_checkout_path(self) -> None:
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        (root / "pyproject.toml").touch()
+        (root / "subdir").mkdir()
+        self.enterContext(mock.patch.object(Path, "cwd", return_value=root / "subdir" / ".."))
+        self.enterContext(mock.patch.object(render, "__file__", str(root / "src/reelskit/motion/render.py")))
+        self.assertEqual(render.packages_fix(), 'python -m pip install -e ".[motion]"')
+
     def test_write_access_leaves_nothing_behind(self) -> None:
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.assertTrue(doctor.check_work_folder(root).ok)

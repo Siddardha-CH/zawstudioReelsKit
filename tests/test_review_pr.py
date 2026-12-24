@@ -34,7 +34,7 @@ def request(**changes: Any) -> Any:
         "from_bot": False,
         "commits": ("feat: add a margin check",),
         "authors": ("someone", "Someone <1+someone@users.noreply.github.com>"),
-        "files": {"src/reelskit/ci.py": 100, "CHANGELOG.md": 100},
+        "files": {"src/reelskit/ci.py": 100, "changelog/margin-check.added.md": 100},
     }
     return review_pr.PullRequest(**(data | changes))
 
@@ -86,11 +86,33 @@ class ReviewTests(unittest.TestCase):
                 self.assertEqual(failed(files={name: 10}), ["Files"])
         self.assertEqual(failed(files={"docs/large.svg": review_pr.MAX_FILE_BYTES + 1}), ["Files"])
 
-    def test_changelog_is_needed_for_code(self) -> None:
+    def test_change_file_is_needed_for_code(self) -> None:
         code = {"src/reelskit/ci.py": 10}
         self.assertEqual(failed(files=code), ["Changelog"])
         self.assertEqual(failed(files=code, labels=frozenset({"skip-changelog"})), [])
         self.assertEqual(failed(files={"README.md": 10}), [])
+        self.assertEqual(failed(files={**code, "changelog/README.md": 10}), ["Changelog"])
+
+    def test_change_file_must_name_its_type(self) -> None:
+        for name in ("changelog/margins.md", "changelog/margins.feature.md", "changelog/margins.fixed.txt"):
+            with self.subTest(name=name):
+                self.assertEqual(failed(files={name: 10}), ["Changelog"])
+                self.assertEqual(failed(files={name: 10}, labels=frozenset({"skip-changelog"})), ["Changelog"])
+
+    def test_only_a_release_changes_the_changelog(self) -> None:
+        files = {"src/reelskit/ci.py": 10, "CHANGELOG.md": 10, "changelog/margins.fixed.md": 10}
+        self.assertEqual(failed(files=files), ["Changelog"])
+        self.assertEqual(failed(files={"CHANGELOG.md": 10}, labels=frozenset({"skip-changelog"})), [])
+        release = {"src/reelskit/__init__.py": 10, "pyproject.toml": 10, "CHANGELOG.md": 10}
+        self.assertEqual(failed(files=release), ["Changelog"])
+        self.assertEqual(failed(files=release, removed=frozenset({"changelog/margins.fixed.md"})), [])
+
+    def test_waiting_entries_are_not_lost(self) -> None:
+        removed = frozenset({"changelog/margins.fixed.md"})
+        for files in ({"README.md": 10}, {"src/reelskit/ci.py": 10}):
+            with self.subTest(files=files):
+                self.assertEqual(failed(files=files, removed=removed), ["Changelog"])
+                self.assertEqual(failed(files=files, removed=removed, labels=frozenset({"skip-changelog"})), [])
 
     def test_bots_are_not_credited(self) -> None:
         trailer = "Helper <1+helper-app[bot]@users.noreply.github.com>"

@@ -56,6 +56,23 @@ body { margin: 0; background: #000; color: #808080; font: 700 180px sans-serif; 
 .caption { margin: 700px 0 0 130px; white-space: pre-line; }
 .spoken { color: #fff; }
 """
+SPLIT_FILM = """
+import { createFilm, split } from 'motion';
+
+const samples = [
+  ['\\u{1F468}\\u200D\\u{1F469}\\u200D\\u{1F467} e\\u0301 \\u{1F1F5}\\u{1F1F1} \\u{1F44D}\\u{1F3FD}', 7],
+  ['Za\\u017C\\u00F3\\u0142\\u0107', 6],
+  ['Zaz\\u0307o\\u0301\\u0142c\\u0301', 6],
+];
+for (const [text, expected] of samples) {
+  const line = document.createElement('p');
+  line.textContent = text;
+  document.body.append(line);
+  const pieces = split(line).map((piece) => piece.textContent);
+  if (pieces.length !== expected) throw new Error(`split gave ${pieces.length} pieces: ${pieces.join('|')}`);
+}
+createFilm({ duration: 2, scenes: [], ready: document.fonts.ready });
+"""
 CAPTION_FILM = """
 import { captions, createFilm } from 'motion';
 
@@ -350,6 +367,11 @@ class MotionFilmTests(LiveTestCase):
         self.assertGreater(bright_2, bright_1 * 1.5)
         self.assertLess(dim_2, dim_1 / 3)
         self.assertEqual((bright_3, dim_3), (0, 0), "a caption stays after its time")
+
+    def test_split_keeps_each_visible_character_whole(self) -> None:
+        self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 2})
+        self.write("work/projects/motion/film/film.js", SPLIT_FILM)
+        self.reels("frames", self.project, "--at", "0.5")
 
     def test_page_that_breaks_during_the_film_is_explained(self) -> None:
         self.write("work/projects/motion/film/film.js", LATE_FAILURE)

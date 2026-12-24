@@ -1,6 +1,9 @@
 import importlib.util
+import tempfile
 import unittest
+import wave
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 HAS_SOUND = all(importlib.util.find_spec(name) for name in ("numpy", "scipy"))
@@ -70,6 +73,43 @@ class SoundTests(unittest.TestCase):
     def test_very_short_sound_reaches_the_target(self) -> None:
         mastered = mix.master(synth.stereo(synth.noise(0.2, np.random.default_rng(1))))
         self.assertAlmostEqual(mix.loudness(mastered), -14, delta=0.5)
+
+    def test_mono_sound_goes_to_both_channels(self) -> None:
+        tone = np.sin(2 * np.pi * 440 * synth.timebase(1)) * 0.5
+        for name, sound in {"one dimension": tone, "one column": tone[:, np.newaxis]}.items():
+            with self.subTest(sound=name):
+                np.testing.assert_array_equal(mix.as_stereo(sound), np.stack([tone, tone], axis=1))
+                self.assertAlmostEqual(mix.loudness(sound), mix.loudness(synth.stereo(tone)))
+                self.assertEqual(mix.master(sound).shape, (synth.SR, 2))
+        stereo = synth.stereo(tone, 0.5)
+        self.assertIs(mix.as_stereo(stereo), stereo)
+
+    def test_one_second_of_mono_is_written_as_one_second(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            path = mix.write_wav(Path(folder) / "mono.wav", np.zeros(synth.SR))
+            with wave.open(str(path), "rb") as handle:
+                self.assertEqual((handle.getnchannels(), handle.getnframes()), (2, synth.SR))
+
+    def test_unusable_sound_is_refused_with_a_reason(self) -> None:
+        cases: dict[str, tuple[Any, str]] = {
+            "three channels": (np.zeros((10, 3)), r"\(samples,\), \(samples, 1\) or \(samples, 2\), not \(10, 3\)"),
+            "three dimensions": (np.zeros((10, 2, 1)), r"not \(10, 2, 1\)"),
+            "a number": (np.float64(0.5), r"not \(\)"),
+            "not a number": (np.array([0.0, np.nan]), "NaN or infinite"),
+            "infinity": (np.full((4, 2), np.inf), "NaN or infinite"),
+        }
+        with tempfile.TemporaryDirectory() as folder:
+            steps: dict[str, Callable[[Any], Any]] = {
+                "write_wav": lambda x: mix.write_wav(Path(folder) / "out.wav", x),
+                "master": mix.master,
+                "loudness": mix.loudness,
+            }
+            for name, (sound, message) in cases.items():
+                for step, apply in steps.items():
+                    with self.subTest(sound=name, step=step), self.assertRaisesRegex(ValueError, message):
+                        apply(sound)
+            with self.assertRaisesRegex(ValueError, "sound is empty"):
+                mix.write_wav(Path(folder) / "out.wav", np.zeros(0))
 
     def test_bus_drops_sound_outside_the_track(self) -> None:
         bus = mix.Bus(0.1)
