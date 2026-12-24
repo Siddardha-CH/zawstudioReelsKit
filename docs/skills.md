@@ -2,6 +2,8 @@
 
 Skills live in `.agents/skills/<name>/SKILL.md`. Codex reads them directly. Claude Code gets copies from `reels skills sync --agent claude-code`.
 
+The skills come with the repository, not with the installed package. `reels skills list`, `reels skills sync` and `reels ci` work in the cloned folder and in any of its subfolders, and outside a clone they say so.
+
 | Stage | Skill | Result |
 |---|---|---|
 | Idea and goal | [`reel-brief`](../.agents/skills/reel-brief/SKILL.md) | `brief.md` |
