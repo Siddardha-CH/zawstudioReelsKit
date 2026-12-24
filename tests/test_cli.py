@@ -1,6 +1,7 @@
 import contextlib
 import io
 import json
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -98,6 +99,45 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(main(["render", "both", "--provider", "ffmpeg"]), 2)
         self.assertIn("has motion.json and film.json, so motion.json is rendered", self.output.getvalue())
         self.assertIn("--provider works only with film.json", self.errors.getvalue())
+
+    def test_repository_commands_explain_that_they_need_a_clone(self) -> None:
+        for command in (["skills", "list"], ["skills", "sync"], ["ci", "--skip-tests"]):
+            with self.subTest(command=command[0]):
+                self.assertEqual(main(command), 2)
+        self.assertEqual(self.errors.getvalue().count("needs a clone of the repository"), 3)
+        self.assertIn(str(Path.cwd()), self.errors.getvalue())
+
+    def test_folder_with_only_personal_skills_is_not_a_clone(self) -> None:
+        touch(Path(".agents/skills/demo/SKILL.md"), b"---\nname: demo\ndescription: A personal skill\n---\n")
+        Path("projects/reel").mkdir(parents=True)
+        with contextlib.chdir("projects/reel"):
+            for command in (["skills", "list"], ["skills", "sync"], ["ci", "--skip-tests"]):
+                with self.subTest(command=command[0]):
+                    self.assertEqual(main(command), 2)
+        self.assertFalse(Path(".claude").exists())
+        self.assertFalse(Path("projects/reel/.claude").exists())
+        self.assertNotIn("A personal skill", self.output.getvalue())
+
+    def test_skills_are_found_from_a_subfolder_of_the_clone(self) -> None:
+        touch(Path(".agents/skills/demo/SKILL.md"), b"---\nname: demo\ndescription: A skill for the test\n---\n")
+        Path("src/reelskit").mkdir(parents=True)
+        Path("docs/deep").mkdir(parents=True)
+        with contextlib.chdir("docs/deep"):
+            self.assertEqual(main(["skills", "list"]), 0)
+        self.assertIn("A skill for the test", self.output.getvalue())
+
+    def test_ci_checks_the_examples_from_a_subfolder_of_the_clone(self) -> None:
+        touch(Path(".agents/skills/demo/SKILL.md"), b"---\nname: demo\ndescription: A skill for the test\n---\n")
+        Path("src/reelskit").mkdir(parents=True)
+        shutil.copytree(Path(__file__).parents[1] / "templates" / "project", "examples/demo")
+        motion = Path("examples/demo/data/motion.json")
+        spec = json.loads(motion.read_text(encoding="utf-8"))
+        spec["page"] = "examples/demo/film/index.html"
+        motion.write_text(json.dumps(spec), encoding="utf-8")
+        Path("docs").mkdir()
+        with contextlib.chdir("docs"):
+            self.assertEqual(main(["ci", "--skip-tests"]), 0)
+        self.assertIn("projects: 1 checked, all follow the rules", self.output.getvalue())
 
     def test_recommendation_explains_itself_and_respects_the_project(self) -> None:
         main(["init", "match", "--content", "sport"])
