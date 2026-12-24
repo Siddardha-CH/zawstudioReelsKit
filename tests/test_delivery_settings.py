@@ -71,6 +71,9 @@ class ResolveTests(ProjectCase):
         self.write("reel.json", platform="radio")
         with self.assertRaisesRegex(ValueError, "unknown platform 'radio'"):
             self.resolve()
+        self.write("reel.json", platform="all", resolution="8k")
+        with self.assertRaisesRegex(ValueError, "reel.json: unknown resolution '8k'"):
+            self.resolve()
 
 
 class EncodingTests(unittest.TestCase):

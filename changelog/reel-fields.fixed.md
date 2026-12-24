@@ -1,0 +1,1 @@
+`reels check` refuses unknown fields and wrong types in `reel.json`, also inside `elements` and `lines`, and names the closest field for a typing error in every project file. `loudness_lufs` in `reel.json` is no longer required, because no command reads it: the loudness target of a film is `audio_lufs` in `motion.json` or `film.json`.

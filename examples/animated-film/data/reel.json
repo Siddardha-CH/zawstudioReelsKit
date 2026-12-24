@@ -7,7 +7,6 @@
   "fps": "auto",
   "quality": "standard",
   "duration_s": 12,
-  "loudness_lufs": -14,
   "elements": [
     { "name": "titles", "x": 130, "width": 820, "y": 310, "height": 460 },
     { "name": "captions", "x": 130, "width": 820, "y": 1130, "height": 110 }

@@ -59,7 +59,7 @@ class ExampleCheckTests(unittest.TestCase):
         touch(self.root / "examples/broken/data/reel.json", b"{}")
         result = ci.check_projects(self.root)
         self.assertFalse(result.ok)
-        self.assertIn("broken: missing field", result.message)
+        self.assertIn("broken: reel.json: missing fields: duration_s, elements, format", result.message)
 
     def test_missing_file_fails_only_in_the_examples(self) -> None:
         record = assets.AssetRecord("font-main", "font", "fonts/main.ttf", "0" * 64, "OFL")

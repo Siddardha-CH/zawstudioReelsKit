@@ -1,9 +1,9 @@
 import tempfile
 import unittest
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
-from reelskit.schema import SpecError, build, read_object
+from reelskit.schema import OBSOLETE, SpecError, build, read_object
 from support import touch
 
 
@@ -25,6 +25,8 @@ class Whole:
     size: tuple[int, int] = (1, 1)
     note: str | None = None
     parts: tuple[Part, ...] = ()
+    free: object = None
+    volume: float = field(default=0, metadata={OBSOLETE: True})
 
 
 class BuildTests(unittest.TestCase):
@@ -67,6 +69,25 @@ class BuildTests(unittest.TestCase):
     def test_unknown_fields_and_other_shapes_are_rejected(self) -> None:
         self.assert_problems({"title": "A", "b": 1, "a": 1}, "a.json: unknown fields: a, b")
         self.assert_problems([], "a.json must be an object")
+
+    def test_a_typing_error_gets_the_closest_name(self) -> None:
+        self.assert_problems(
+            {"title": "A", "cuont": 1, "Ready": True, "b": 1, "parts": [{"name": "B", "levle": 1}]},
+            "a.json: unknown field Ready, did you mean ready?",
+            "a.json: unknown field cuont, did you mean count?",
+            "a.json: unknown fields: b",
+            "a.json: parts item 1: unknown field levle, did you mean level?",
+        )
+
+    def test_an_obsolete_field_is_checked_but_never_suggested(self) -> None:
+        self.assertEqual(build(Whole, {"title": "A", "volume": 1}, "a.json").volume, 1)
+        self.assert_problems({"title": "A", "volume": "1"}, "a.json: volume must be a number")
+        self.assert_problems({"title": "A", "volum": 1}, "a.json: unknown fields: volum")
+
+    def test_a_field_typed_object_keeps_any_value(self) -> None:
+        for value in (None, True, "auto", [1080, 1920]):
+            with self.subTest(value=value):
+                self.assertEqual(build(Whole, {"title": "A", "free": value}, "a.json").free, value)
 
 
 class ReadTests(unittest.TestCase):

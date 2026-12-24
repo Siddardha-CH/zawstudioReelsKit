@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import json
 from dataclasses import MISSING, fields, is_dataclass
+from difflib import get_close_matches
 from pathlib import Path
 from types import NoneType, UnionType
 from typing import Any, cast, get_args, get_origin, get_type_hints
 
 NUMBER_LIMIT = 1e15
+OBSOLETE = "obsolete"
 _EXPECTED = {str: "text", int: "a whole number", float: "a number", bool: "true or false"}
 
 
@@ -53,6 +55,9 @@ def _items(kinds: tuple[Any, ...], raw: object, where: str, problems: list[str])
 
 
 def _value(kind: Any, raw: object, where: str, problems: list[str]) -> Any:
+    """Convert one value. A field typed ``object`` keeps any value, because its own rule checks it later."""
+    if kind is object:
+        return raw
     if isinstance(kind, UnionType):
         inner = next(option for option in get_args(kind) if option is not NoneType)
         return None if raw is None else _value(inner, raw, where, problems)
@@ -66,6 +71,14 @@ def _value(kind: Any, raw: object, where: str, problems: list[str]) -> Any:
     return value
 
 
+def _unknown(names: list[str], known: list[str]) -> list[str]:
+    """Suggest the closest field for every typing error and list the other names together."""
+    close = {name: get_close_matches(name.lower(), known, n=1) for name in names}
+    typos = [f"unknown field {name}, did you mean {match[0]}?" for name, match in close.items() if match]
+    others = [name for name, match in close.items() if not match]
+    return typos + ([f"unknown fields: {', '.join(others)}"] if others else [])
+
+
 def _object(cls: type, raw: object, where: str, problems: list[str]) -> Any:
     if not isinstance(raw, dict):
         problems.append(f"{where} must be an object")
@@ -73,8 +86,8 @@ def _object(cls: type, raw: object, where: str, problems: list[str]) -> Any:
     found: list[str] = []
     hints = get_type_hints(cls)
     required = [item.name for item in fields(cls) if item.default is MISSING and item.default_factory is MISSING]
-    if unknown := sorted(set(raw) - set(hints)):
-        found.append(f"{where}: unknown fields: {', '.join(unknown)}")
+    current = [item.name for item in fields(cls) if OBSOLETE not in item.metadata]
+    found += [f"{where}: {problem}" for problem in _unknown(sorted(set(raw) - set(hints)), current)]
     if missing := sorted(set(required) - set(raw)):
         found.append(f"{where}: missing fields: {', '.join(missing)}")
     values = {name: _value(hints[name], raw[name], f"{where}: {name}", found) for name in hints if name in raw}

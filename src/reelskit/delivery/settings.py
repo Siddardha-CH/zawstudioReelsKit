@@ -65,8 +65,7 @@ def engine_file(project: Path) -> Path | None:
 
 
 def _content(config: Mapping[str, Any]) -> Content | None:
-    name = config.get("content", AUTO)
-    return None if name == AUTO else pick(CONTENT, str(name), "content")
+    return pick({AUTO: None, **CONTENT}, str(config.get("content", AUTO)), "content")
 
 
 def target_platform(config: Mapping[str, Any]) -> Platform:
@@ -79,7 +78,7 @@ def problems(config: Mapping[str, Any]) -> list[str]:
     if config.get("fps", AUTO) not in (AUTO, *FRAME_RATES):
         found.append(f"fps must be one of: {AUTO}, {', '.join(map(str, FRAME_RATES))}")
     for check in (
-        lambda: parse_size(config.get("resolution", AUTO)),
+        lambda: parse_size(config.get("resolution", AUTO), "resolution"),
         lambda: _content(config),
         lambda: target_platform(config),
         lambda: pick(QUALITIES, str(config.get("quality", "standard")), "quality"),

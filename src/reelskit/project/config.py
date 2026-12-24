@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -12,10 +13,28 @@ from reelskit.motion import spec as motion
 from reelskit.project import captions
 from reelskit.project.assets import has_license
 from reelskit.project.margins import Element, covered, violations
-from reelskit.schema import SpecError, read_object
+from reelskit.schema import OBSOLETE, SpecError, build, read_object
 from reelskit.standards import MAX_DURATION_S, MIN_DURATION_S, TARGET_LUFS
 
-REQUIRED_KEYS = ("slug", "format", "resolution", "fps", "duration_s", "loudness_lufs", "elements")
+
+@dataclass(frozen=True, slots=True)
+class ReelConfig:
+    """Every field of ``reel.json``. ``validate_config`` checks the values of the fields typed ``object``.
+
+    No command reads ``lines``, a note with the texts of the film, or ``loudness_lufs``, which older versions wrote.
+    """
+
+    slug: str
+    format: object
+    resolution: object
+    fps: object
+    duration_s: object
+    elements: tuple[Element, ...]
+    content: object = AUTO
+    platform: object = "all"
+    quality: object = "standard"
+    lines: tuple[str, ...] = ()
+    loudness_lufs: float = field(default=TARGET_LUFS, metadata={OBSOLETE: True})
 
 
 def default_config(slug: str, content: str = AUTO, platform: str = "all") -> dict[str, Any]:
@@ -28,35 +47,30 @@ def default_config(slug: str, content: str = AUTO, platform: str = "all") -> dic
         "fps": AUTO,
         "quality": "standard",
         "duration_s": 30,
-        "loudness_lufs": int(TARGET_LUFS),
         "elements": [],
         "lines": [],
     }
 
 
 def validate_config(config: dict[str, Any]) -> list[str]:
-    if missing := [f"missing field: {key}" for key in REQUIRED_KEYS if key not in config]:
-        return missing
+    """Return every wrong field at once: unknown and missing names, wrong types and wrong values."""
     errors: list[str] = []
-    if config["format"] != "9:16":
+    if config.get("format", "9:16") != "9:16":
         errors.append("format must be 9:16")
     errors += settings.problems(config)
-    duration = config["duration_s"]
+    duration = config.get("duration_s", MIN_DURATION_S)
     if not isinstance(duration, (int, float)) or not MIN_DURATION_S <= duration <= MAX_DURATION_S:
         errors.append(f"duration_s must be a number from {MIN_DURATION_S} to {MAX_DURATION_S}")
-    if not isinstance(config["elements"], list):
-        errors.append("elements must be a list")
+    errors = [f"reel.json: {error}" for error in errors]
+    try:
+        build(ReelConfig, config, "reel.json")
+    except SpecError as error:
+        return error.problems + errors
     return errors
 
 
 def margin_problems(config: dict[str, Any]) -> list[str]:
-    elements: list[Element] = []
-    for raw in config["elements"]:
-        try:
-            vertical = {key: float(raw[key]) for key in ("y", "height") if key in raw}
-            elements.append(Element(str(raw["name"]), float(raw["x"]), float(raw["width"]), **vertical))
-        except (KeyError, TypeError, ValueError) as error:
-            return [f"invalid element {raw!r}: {error}"]
+    elements = build(ReelConfig, config, "reel.json").elements
     return violations(elements) + covered(elements, settings.target_platform(config))
 
 

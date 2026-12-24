@@ -43,8 +43,17 @@ flowchart LR
 | `resolution` | yes | `auto`, `720p`, `1080p`, `4k` or a matching `[width, height]` |
 | `quality` | no | `draft`, `standard` or `master`, default `standard` |
 | `duration_s` | yes | from 3 to 180 s |
-| `loudness_lufs` | yes | loudness target |
 | `elements` | yes | items with `name`, `x` and `width`, checked against the 130 px margins; with `y` and `height` also against the [covered zones](13-render-settings.md#covered-zones) |
+| `lines` | no | list of texts, a note for you and your agent; no command reads it |
+| `loudness_lufs` | no | a number that older versions wrote; no command reads it |
+
+`reels check` refuses unknown fields and wrong types. For a typing error it names the closest field, also in the other files below:
+
+```text
+[FAIL] reel.json: unknown field platfrom, did you mean platform?
+```
+
+The loudness target of a film is `audio_lufs` in `motion.json` or `film.json`.
 
 [13-render-settings.md](13-render-settings.md) explains how `auto` is resolved.
 
