@@ -1,8 +1,10 @@
 import json
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 from reelskit.delivery.encoding import video_arguments
 from reelskit.delivery.profiles import PLATFORMS, QUALITIES, SIZES
@@ -42,9 +44,17 @@ class ResolveTests(ProjectCase):
 
     def test_footage_is_not_read_when_everything_is_set(self) -> None:
         touch(self.project / "video" / "broken.mp4")
-        self.assertEqual(self.resolve(fps=30, size="1080p").fps, 30)
-        with self.assertRaises(RuntimeError):
-            self.resolve()
+        with mock.patch("reelskit.delivery.settings.scan") as scan:
+            self.assertEqual(self.resolve(fps=30, size="1080p").fps, 30)
+        scan.assert_not_called()
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "needs ffmpeg and ffprobe")
+    def test_damaged_clip_is_named_and_the_recommendation_goes_on(self) -> None:
+        touch(self.project / "video" / "broken.mp4", b"not a video")
+        settings = self.resolve()
+        self.assertEqual(settings.fps_source, "recommended")
+        self.assertEqual(len(settings.skipped), 1)
+        self.assertIn("video/broken.mp4", settings.skipped[0])
 
     def test_unknown_values_are_refused(self) -> None:
         self.write("reel.json", platform="radio")

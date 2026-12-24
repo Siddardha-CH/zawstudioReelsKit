@@ -42,6 +42,19 @@ class ScanTests(unittest.TestCase):
         self.assertEqual((real.fps, round(real.real_fps), real.repeats_frames), (60, 60, False))
         self.assertEqual((real.width, real.height, real.reel_width), (320, 180, 101))
 
+    def test_damaged_clip_is_left_out_with_its_name(self) -> None:
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory())) / "video"
+        folder.mkdir()
+        source = "testsrc2=size=320x180:rate=30:duration=1"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", source, str(folder / "good.mp4")], check=True)
+        (folder / "broken.mp4").write_text("not a video", encoding="utf-8")
+        skipped: list[str] = []
+        clips = scan(folder, skipped)
+        self.assertEqual([clip.name for clip in clips], ["good.mp4"])
+        self.assertEqual(len(skipped), 1)
+        self.assertIn("video/broken.mp4 could not be read", skipped[0])
+        self.assertEqual([clip.name for clip in scan(folder)], ["good.mp4"])
+
     def test_folder_without_recordings_is_empty(self) -> None:
         self.assertEqual(scan(Path(self.enterContext(tempfile.TemporaryDirectory()))), [])
 
