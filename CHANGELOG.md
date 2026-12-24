@@ -3,7 +3,6 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [SemVer](https://semver.org/). Changes that wait for the next release are in [`changelog/`](changelog/).
 
 ## [Unreleased]
-- `delay()` refuses a delay shorter than one sample with a clear `ValueError` instead of a NumPy broadcasting error, and a `sidechain()` hit before zero lowers the start of the music with the rest of its curve.
 
 ## [0.2.0] - 2026-12-23
 
