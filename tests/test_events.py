@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from codecs import BOM_UTF8
 from datetime import datetime
 from pathlib import Path
 
@@ -40,6 +41,15 @@ class EventTests(unittest.TestCase):
         checked = log.read_checked()
         self.assertEqual([record["project"] for record in checked.records], ["one", "two"])
         self.assertEqual(checked.damaged_lines, [2, 3, 4])
+
+    def test_a_bom_does_not_hide_the_first_event(self) -> None:
+        log = EventLog(Path(self.enterContext(tempfile.TemporaryDirectory())) / "events.jsonl")
+        log.append(Event("render_started", "one"))
+        log.path.write_bytes(BOM_UTF8 + log.path.read_bytes())
+        log.append(Event("render_finished", "two"))
+        checked = log.read_checked()
+        self.assertEqual([record["project"] for record in checked.records], ["one", "two"])
+        self.assertEqual(checked.damaged_lines, [])
 
     def test_next_event_starts_on_a_new_line_after_an_unfinished_one(self) -> None:
         log = EventLog(Path(self.enterContext(tempfile.TemporaryDirectory())) / "events.jsonl")

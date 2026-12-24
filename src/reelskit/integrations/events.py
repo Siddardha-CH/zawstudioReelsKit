@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import codecs
 import json
 import os
 import re
@@ -83,7 +84,7 @@ class EventLog:
             return EventRecords([], [])
         records: list[dict[str, Any]] = []
         damaged: list[int] = []
-        for number, raw in enumerate(self.path.read_bytes().split(b"\n"), start=1):
+        for number, raw in enumerate(self.path.read_bytes().removeprefix(codecs.BOM_UTF8).split(b"\n"), start=1):
             if not raw.strip():
                 continue
             record = _parse(raw)

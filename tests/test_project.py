@@ -2,11 +2,14 @@ import contextlib
 import json
 import tempfile
 import unittest
+from codecs import BOM_UTF8
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
 from reelskit.delivery.profiles import AUTO, CONTENT, PLATFORMS
-from reelskit.project.assets import AssetRecord, save_manifest
+from reelskit.project import captions
+from reelskit.project.assets import AssetRecord, load_manifest, save_manifest
 from reelskit.project.config import check_project, default_config, validate_config, warnings
 from reelskit.project.margins import Element, covered, violations
 from reelskit.project.scaffold import FOLDERS, scaffold
@@ -138,6 +141,39 @@ class ConfigTests(unittest.TestCase):
     def test_broken_json_is_reported(self) -> None:
         (self.project / "data" / "reel.json").write_text("{", encoding="utf-8")
         self.assertIn("invalid JSON", check_project(self.project)[0])
+
+    def test_project_files_work_with_and_without_a_bom(self) -> None:
+        self.enterContext(contextlib.chdir(self.project))
+        for name in ("Main.ttf", "film.html", "work/assets/music/song.mp3"):
+            touch(Path(name))
+        film = {"duration_s": 15, "size": [1080, 1920], "background": "#000000", "font": "Main.ttf"}
+        files = {
+            "data/reel.json": default_config("reel"),
+            "data/film.json": film | {"scenes": [scene()], "audio": {"file": "work/assets/music/song.mp3"}},
+            "data/motion.json": {"page": "film.html", "duration": 15},
+            "data/captions.json": {"captions": [{"start": 0, "end": 2, "text": "Hi"}]},
+            "work/assets/manifest.json": {
+                "assets": [asdict(AssetRecord("song", "music", "music/song.mp3", "", "CC0"))]
+            },
+        }
+        for encoding in ("utf-8", "utf-8-sig"):
+            with self.subTest(encoding=encoding):
+                for name, content in files.items():
+                    Path(name).write_text(json.dumps(content), encoding=encoding)
+                self.assertEqual(check_project(self.project), [])
+                self.assertEqual(warnings(self.project), [])
+
+    def test_files_saved_by_the_kit_have_no_bom(self) -> None:
+        texts, manifest = self.project / "data" / "captions.json", self.project / "manifest.json"
+        captions.save(texts, [captions.Caption(0, 2, "Hi")])
+        save_manifest(self.project, [AssetRecord("song", "music", "music/song.mp3", "")])
+        for path in (texts, manifest):
+            path.write_bytes(BOM_UTF8 + path.read_bytes())
+        captions.save(texts, captions.load(texts))
+        save_manifest(self.project, load_manifest(self.project))
+        saved = [path for path in self.project.rglob("*") if path.is_file()]
+        self.assertEqual(len(saved), 4)
+        self.assertEqual([path.name for path in saved if path.read_bytes().startswith(BOM_UTF8)], [])
 
     def film_problems(self, content: object) -> list[str]:
         text = content if isinstance(content, str) else json.dumps(content)

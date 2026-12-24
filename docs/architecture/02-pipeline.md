@@ -32,6 +32,10 @@ flowchart LR
 | `reels ci` | quality | runs all CI checks |
 | `reels version` | info | shows the version |
 
+All JSON files are UTF-8. A BOM, the hidden mark that Windows PowerShell 5.1 and some editors put at the start of a file,
+is accepted in the files below and in `manifest.json`. The kit saves its files without it.
+In PowerShell 5.1 use `Set-Content -Encoding utf8`, because `>` saves UTF-16, which every command refuses.
+
 ## `data/reel.json`
 
 | Field | Required | Rule |
