@@ -12,6 +12,11 @@ from reelskit.standards import LOUDNESS_TOLERANCE_LU, TARGET_LUFS
 TRUE_PEAK_DB = -1.5
 LOUDNESS_RANGE_LU = 11.0
 _LOUDNORM_JSON = re.compile(r"\{[^{}]*\"input_i\"[^{}]*\}")
+_AUDIO_STREAM = re.compile(r"^\s*Stream #\d+:\d+.*: Audio:", re.MULTILINE)
+
+
+class NoSoundTrackError(ValueError):
+    """The file can be read, but it has nothing to measure."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,12 +56,16 @@ def loudnorm_after(measured: Loudness, target: float) -> str:
 
 def analyse(path: Path, *filters: str, target: float = TARGET_LUFS) -> Loudness:
     """Measure a media file after optional audio filters."""
+    if not path.is_file():
+        raise FileNotFoundError(f"the file does not exist: {path}")
     if shutil.which("ffmpeg") is None:
         raise RuntimeError("ffmpeg was not found in PATH. Install it and try again.")
     chain = ",".join([*filters, f"{loudnorm(target)}:print_format=json"])
     command = ["ffmpeg", "-hide_banner", "-nostats", "-i", str(path), "-vn", "-af", chain, "-f", "null", "-"]
     result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
     if result.returncode != 0:
+        if not _AUDIO_STREAM.search(result.stderr):
+            raise NoSoundTrackError(f"the file has no sound track: {path.name}")
         raise RuntimeError(f"ffmpeg failed: {result.stderr[-400:]}")
     return parse_loudnorm_output(result.stderr)
 
