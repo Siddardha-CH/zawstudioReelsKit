@@ -3,7 +3,6 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [SemVer](https://semver.org/). Changes that wait for the next release are in [`changelog/`](changelog/).
 
 ## [Unreleased]
-- `reels skills list`, `reels skills sync` and `reels ci` find the clone from any of its subfolders, and outside a clone they say that they need one instead of reporting a missing `.agents/skills` folder. `docs/skills.md` says that the installed package has no skills.
 
 ## [0.2.0] - 2026-12-23
 
