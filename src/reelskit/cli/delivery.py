@@ -14,6 +14,8 @@ def _recommend(args: argparse.Namespace) -> int:
     if not project.is_dir():
         raise FileNotFoundError(f"no such project: {project}")
     advice = recommend(project, args.content, args.platform)
+    for clip in advice.skipped:
+        console.warning(clip)
     settings = resolve(project, Choice(), advice)
     rows = [
         ("fps", str(advice.fps), str(settings.fps), settings.fps_source),
