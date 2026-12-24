@@ -188,9 +188,32 @@ class RenderEventTests(unittest.TestCase):
     def test_every_kind_of_failure_closes_the_render(self) -> None:
         reasons = {KeyboardInterrupt: "stopped by the user", FileNotFoundError: "missing file", KeyError: "unexpected"}
         for kind, reason in reasons.items():
-            with self.subTest(kind=kind.__name__), contextlib.suppress(KeyboardInterrupt, KeyError):
+            with self.subTest(kind=kind.__name__), contextlib.suppress(KeyError):
                 self.render([kind()])
             self.assertIn(reason, EventLog(workspace.EVENTS).read()[-1]["properties"]["reason"])
+
+    def test_ctrl_c_during_render_warns_and_exits_130(self) -> None:
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            events = self.render([KeyboardInterrupt()])
+        self.assertEqual(self.code, 130)
+        self.assertEqual(stderr.getvalue(), "[WARN] stopped by the user\n")
+        self.assertEqual(events[-1]["event"], "render_failed")
+        self.assertEqual(events[-1]["properties"]["reason"], "stopped by the user")
+
+    def test_ctrl_c_in_webhook_serve_still_exits_with_success(self) -> None:
+        server = mock.MagicMock()
+        server.__enter__.return_value = server
+        server.serve_forever.side_effect = KeyboardInterrupt()
+        stderr = io.StringIO()
+        with (
+            mock.patch.dict("os.environ", {"REELS_WEBHOOK_TOKEN": "test-secret-0123456789"}),
+            mock.patch("reelskit.cli.integrations.make_server", return_value=server),
+            contextlib.redirect_stderr(stderr),
+        ):
+            code = main(["webhook", "serve"])
+        self.assertEqual(code, 0)
+        self.assertEqual(stderr.getvalue(), "")
 
     def test_finished_render_is_recorded_with_its_time(self) -> None:
         out = touch(workspace.PROJECTS / "reel" / "out" / "reel.mp4")

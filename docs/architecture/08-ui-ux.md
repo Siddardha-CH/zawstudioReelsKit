@@ -10,7 +10,7 @@ The interface is the terminal, because the agent and the human work in the same 
 3. **An error says what to do.** A missing token names the variable to set.
 4. **Failures and warnings go to standard error**, except for summaries such as `reels ci`.
 5. **Machine output only where needed.** `reels events` prints JSON Lines.
-6. **Exit codes:** `0` success, `1` a check failed, `2` wrong usage or a missing program.
+6. **Exit codes:** `0` success, `1` a check failed, `2` wrong usage or a missing program, `130` stopped with Ctrl+C.
 7. **Plain English** without jargon.
 
 ## Tables

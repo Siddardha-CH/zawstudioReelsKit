@@ -31,6 +31,9 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         code: int = args.handler(args)
+    except KeyboardInterrupt:
+        console.warning("stopped by the user")
+        return 130
     except (RuntimeError, ValueError, OSError) as error:
         console.failure(str(error))
         return 2
