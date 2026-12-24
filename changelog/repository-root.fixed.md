@@ -1,0 +1,1 @@
+`reels skills list`, `reels skills sync` and `reels ci` find the clone from any of its subfolders, and outside a clone they say that they need one instead of reporting a missing `.agents/skills` folder. `docs/skills.md` says that the installed package has no skills.
