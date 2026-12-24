@@ -6,7 +6,7 @@
   "resolution": "auto",
   "fps": "auto",
   "quality": "standard",
-  "duration_s": 30,
+  "duration_s": 4,
   "loudness_lufs": -14,
   "elements": [
     { "name": "title", "x": 130, "width": 820, "y": 400, "height": 300 }
