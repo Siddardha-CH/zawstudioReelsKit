@@ -13,6 +13,7 @@ from reelskit.delivery.timing import Span
 from reelskit.film.providers import FfmpegProvider
 from reelskit.integrations.events import Event, EventLog
 from reelskit.project import workspace
+from reelskit.sound.loudness import NoSoundTrackError
 from support import scene, touch
 
 
@@ -134,6 +135,22 @@ class CommandTests(unittest.TestCase):
         self.assertIn("first", self.output.getvalue())
         self.assertIn("second", self.output.getvalue())
         self.assertIn("events.jsonl, line 2", self.errors.getvalue())
+
+    def test_loudness_of_a_missing_file_fails_with_its_own_message(self) -> None:
+        self.assertEqual(main(["loudness", "missing.mp4"]), 2)
+        self.assertIn("the file does not exist", self.errors.getvalue())
+
+    def test_loudness_of_a_file_without_sound_is_a_failed_check(self) -> None:
+        error = NoSoundTrackError("the file has no sound track: clip.mp4")
+        self.enterContext(mock.patch("reelskit.cli.render.measure_integrated_lufs", side_effect=error))
+        self.assertEqual(main(["loudness", "clip.mp4"]), 1)
+        self.assertIn("[FAIL] the file has no sound track: clip.mp4", self.output.getvalue())
+
+    def test_loudness_of_silence_says_it_is_silent(self) -> None:
+        self.enterContext(mock.patch("reelskit.cli.render.measure_integrated_lufs", return_value=float("-inf")))
+        self.assertEqual(main(["loudness", "quiet.mp4"]), 1)
+        self.assertIn("[FAIL] the sound track is silent: quiet.mp4", self.output.getvalue())
+        self.assertNotIn("inf", self.output.getvalue())
 
     def test_events_are_empty_at_first(self) -> None:
         self.assertEqual(main(["events"]), 0)

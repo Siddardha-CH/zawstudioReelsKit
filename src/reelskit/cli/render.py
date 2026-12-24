@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import math
 import time
 from collections.abc import Callable
 from dataclasses import replace
@@ -19,7 +20,7 @@ from reelskit.integrations.events import Event, EventLog
 from reelskit.motion import render as motion_render
 from reelskit.motion import spec as motion
 from reelskit.project import workspace
-from reelskit.sound.loudness import measure_integrated_lufs, within_target
+from reelskit.sound.loudness import NoSoundTrackError, measure_integrated_lufs, within_target
 from reelskit.standards import FRAME_RATES, TARGET_LUFS
 
 REVIEW_FRAMES = 24
@@ -35,7 +36,14 @@ FAILURE_REASONS: tuple[tuple[type[BaseException], str], ...] = (
 
 
 def _report_loudness(file: Path, target: float) -> int:
-    measured = measure_integrated_lufs(file)
+    try:
+        measured = measure_integrated_lufs(file)
+    except NoSoundTrackError as error:
+        print(console.status(False, str(error)))
+        return 1
+    if math.isinf(measured):
+        print(console.status(False, f"the sound track is silent: {file.name}"))
+        return 1
     ok = within_target(measured, target)
     print(console.status(ok, f"loudness {measured:.1f} LUFS (target {target:g})"))
     return 0 if ok else 1
