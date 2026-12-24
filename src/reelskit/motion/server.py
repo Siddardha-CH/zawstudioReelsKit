@@ -4,16 +4,34 @@ import contextlib
 import functools
 import http.server
 import os
+import re
 import threading
 from collections.abc import Iterator
 from pathlib import Path
-from typing import override
+from typing import BinaryIO, cast, override
 
 from reelskit.loopback import LoopbackServer
 
 RUNTIME = Path(__file__).parent / "runtime"
 RUNTIME_URL = "/@reelskit/"
 MIME_TYPES = {".js": "text/javascript", ".json": "application/json", ".svg": "image/svg+xml"}
+_RANGE = re.compile(r"bytes=(\d*)-(\d*)")
+
+
+class _Part:
+    """The part of an open file that a range asks for. ``copyfile`` reads it to the end."""
+
+    def __init__(self, file: BinaryIO, length: int) -> None:
+        self._file, self._left = file, length
+
+    def read(self, size: int = -1) -> bytes:
+        size = self._left if size < 0 else min(size, self._left)
+        data = self._file.read(size) if size > 0 else b""
+        self._left -= len(data)
+        return data
+
+    def close(self) -> None:
+        self._file.close()
 
 
 class _Handler(http.server.SimpleHTTPRequestHandler):
@@ -26,6 +44,42 @@ class _Handler(http.server.SimpleHTTPRequestHandler):
     @override
     def guess_type(self, path: str | os.PathLike[str]) -> str:
         return MIME_TYPES.get(Path(path).suffix) or super().guess_type(path)
+
+    @override
+    def end_headers(self) -> None:
+        self.send_header("Accept-Ranges", "bytes")
+        super().end_headers()
+
+    @override
+    def send_head(self) -> BinaryIO | None:
+        """Answer one byte range with 206, as browsers ask for parts of a video or a sound file to seek in them.
+
+        Other range forms, such as several ranges at once, get the whole file, which HTTP allows.
+        """
+        match = _RANGE.fullmatch(self.headers.get("Range", "").strip())
+        path = Path(self.translate_path(self.path))
+        if match is None or match.groups() == ("", "") or not path.is_file():
+            return super().send_head()
+        size = path.stat().st_size
+        first, last = match.groups()
+        if first:
+            start, end = int(first), min(int(last), size - 1) if last else size - 1
+        else:
+            start, end = max(0, size - int(last)), size - 1
+        if start >= size or end < start:
+            self.send_response(416)
+            self.send_header("Content-Range", f"bytes */{size}")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return None
+        file = path.open("rb")
+        file.seek(start)
+        self.send_response(206)
+        self.send_header("Content-Type", self.guess_type(path))
+        self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.send_header("Content-Length", str(end - start + 1))
+        self.end_headers()
+        return cast("BinaryIO", _Part(file, end - start + 1))
 
     @override
     def log_message(self, format: str, *args: object) -> None:
