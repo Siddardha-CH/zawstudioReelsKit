@@ -99,6 +99,20 @@ class CommandTests(unittest.TestCase):
         self.assertIn("has motion.json and film.json, so motion.json is rendered", self.output.getvalue())
         self.assertIn("--provider works only with film.json", self.errors.getvalue())
 
+    def test_repository_commands_explain_that_they_need_a_clone(self) -> None:
+        for command in (["skills", "list"], ["skills", "sync"], ["ci", "--skip-tests"]):
+            with self.subTest(command=command[0]):
+                self.assertEqual(main(command), 2)
+        self.assertEqual(self.errors.getvalue().count("needs a clone of the repository"), 3)
+        self.assertIn(str(Path.cwd()), self.errors.getvalue())
+
+    def test_skills_are_found_from_a_subfolder_of_the_clone(self) -> None:
+        touch(Path(".agents/skills/demo/SKILL.md"), b"---\nname: demo\ndescription: A skill for the test\n---\n")
+        Path("docs/deep").mkdir(parents=True)
+        with contextlib.chdir("docs/deep"):
+            self.assertEqual(main(["skills", "list"]), 0)
+        self.assertIn("A skill for the test", self.output.getvalue())
+
     def test_recommendation_explains_itself_and_respects_the_project(self) -> None:
         main(["init", "match", "--content", "sport"])
         project = str(workspace.PROJECTS / "match")
