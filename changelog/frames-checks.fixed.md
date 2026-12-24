@@ -1,0 +1,1 @@
+`reels frames` checks the film the way `reels render` does before it starts a browser, so a missing page is reported at once. For a project with only film.json it says that the command needs an animated film and suggests `reels cover`.
