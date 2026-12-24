@@ -53,7 +53,7 @@ flowchart LR
 | Field | Required | Rule |
 |---|---|---|
 | `page` | yes | film page, path from the repository root |
-| `duration` | yes | length in seconds |
+| `duration` | yes | length in seconds, at most 180 like `film.json`; `reels check` warns when it differs from `duration_s` in `reel.json` by more than a frame |
 | `score` | no | Python file with a `compose()` function that returns 48 kHz sound as a NumPy array of shape `(samples,)` or `(samples, 1)` for mono, or `(samples, 2)` for stereo |
 | `fps` | no | 24, 25, 30, 50 or 60, default from `reel.json` or the recommendation |
 | `width`, `height` | no | layout of the page, always 1080 and 1920 |
