@@ -2,6 +2,7 @@ import contextlib
 import io
 import json
 import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -150,6 +151,42 @@ class CommandTests(unittest.TestCase):
     def test_recommend_needs_an_existing_project(self) -> None:
         self.assertEqual(main(["recommend", "missing"]), 2)
         self.assertIn("no such project", self.errors.getvalue())
+
+    def motion_project(self) -> str:
+        """Create a project with a damaged clip. The engine only creates its files."""
+        main(["init", "reel"])
+        project = workspace.PROJECTS / "reel"
+        page = touch(project / "film" / "index.html").as_posix()
+        touch(project / "data" / "motion.json", json.dumps({"page": page, "duration": 2}).encode())
+        touch(project / "video" / "broken.mp4")
+        for name, output in (("render", 2), ("still", 3)):
+            engine = mock.patch(f"reelskit.motion.render.{name}", side_effect=lambda *a, at=output, **_: touch(a[at]))
+            self.enterContext(engine)
+        self.enterContext(mock.patch("reelskit.delivery.stills.export", side_effect=lambda _, out: touch(out)))
+        return str(project)
+
+    def test_damaged_clip_is_one_warning_in_every_command_that_reads_the_footage(self) -> None:
+        project = self.motion_project()
+        failed = subprocess.CompletedProcess([], 1, "", "moov atom not found")
+        self.enterContext(mock.patch("shutil.which", return_value="tool"))
+        self.enterContext(mock.patch("subprocess.run", return_value=failed))
+        for command in (("recommend", project), ("render", project), ("cover", project, "--at", "1")):
+            with self.subTest(command=command[0]):
+                self.errors.seek(0)
+                self.errors.truncate()
+                self.assertEqual(main([*command]), 0, self.errors.getvalue())
+                broken, summary = self.errors.getvalue().splitlines()
+                self.assertTrue(broken.startswith("[WARN] video/broken.mp4 is left out of the recommendation: "))
+                self.assertTrue(summary.startswith("[WARN] no clip can be used"))
+
+    def test_settings_given_by_hand_need_no_footage_scan(self) -> None:
+        project = self.motion_project()
+        with mock.patch("reelskit.delivery.settings.scan", side_effect=RuntimeError("footage was read")) as scan:
+            self.assertEqual(main(["render", project, "--fps", "30", "--size", "1080p"]), 0, self.errors.getvalue())
+            self.assertEqual(main(["cover", project, "--at", "1", "--size", "1080p"]), 0, self.errors.getvalue())
+            scan.assert_not_called()
+            self.assertEqual(main(["render", project, "--fps", "30"]), 2)
+        self.assertEqual(self.errors.getvalue(), "[FAIL] footage was read\n")
 
     def test_profiles_list_every_choice(self) -> None:
         self.assertEqual(main(["profiles"]), 0)

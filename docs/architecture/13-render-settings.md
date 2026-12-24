@@ -29,6 +29,7 @@ The first source that names a value wins:
 4. the recommendation, when the value is `auto`.
 
 `--quality draft` renders at 720p unless you also give `--size`. The render prints every value with its source.
+The clips in `video/` are read only when the recommendation is needed, so a render with `--fps` and `--size` skips them.
 
 ## Frame rate
 
@@ -42,6 +43,10 @@ Footage can change the result:
 - 60 fps is recommended only when at least half of the footage has that many **real** frames. `fast-graphics` is drawn by the engine, so footage does not limit it.
 - The output divides evenly into the footage: 24 fps for a 24 fps film, 25 or 50 fps for European cameras. This avoids stutter.
 - Without a content type the footage decides, and without footage the answer is 30 fps.
+
+A file that cannot be used gives one `[WARN]` with its name and the reason, and the other clips decide. This covers files that are
+damaged, not fully copied, empty or locked, and files without a video stream, a frame rate or a duration. When no clip is left, the
+recommendation is the same as without footage, and a second `[WARN]` says so. A missing `ffmpeg` or `ffprobe` is still an error.
 
 ### Real frames
 

@@ -13,11 +13,14 @@ RATE_TOLERANCE = 0.03
 
 @dataclass(frozen=True, slots=True)
 class Advice:
+    """Recommended settings. ``warnings`` are about the clips in use, ``footage_warnings`` name those left out."""
+
     fps: int
     size: Size
     fps_reason: str
     size_reason: str
     warnings: tuple[str, ...] = ()
+    footage_warnings: tuple[str, ...] = ()
 
 
 def _mismatch(fps: float, base: int) -> float:

@@ -156,6 +156,8 @@ def _render(args: argparse.Namespace) -> int:
     _refuse_options_without_effect(args, path)
     out = _output(args)
     settings = resolve(project, Choice(args.fps, args.size, args.quality))
+    for problem in settings.footage_warnings:
+        console.warning(problem)
     print(f"Settings: {settings}")
     for conflict in settings.platform.conflicts(settings.size):
         print(f"Note: {conflict}.")

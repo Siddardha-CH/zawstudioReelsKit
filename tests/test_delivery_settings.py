@@ -1,12 +1,15 @@
 import json
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 from reelskit.delivery.encoding import video_arguments
+from reelskit.delivery.footage import Clip, Footage
 from reelskit.delivery.profiles import PLATFORMS, QUALITIES, SIZES
-from reelskit.delivery.settings import Choice, Settings, resolve
+from reelskit.delivery.settings import Choice, Settings, recommend, resolve
 from reelskit.project.scaffold import scaffold
 from support import touch
 
@@ -42,9 +45,27 @@ class ResolveTests(ProjectCase):
 
     def test_footage_is_not_read_when_everything_is_set(self) -> None:
         touch(self.project / "video" / "broken.mp4")
+        self.enterContext(mock.patch("reelskit.delivery.settings.scan", side_effect=RuntimeError("footage was read")))
         self.assertEqual(self.resolve(fps=30, size="1080p").fps, 30)
-        with self.assertRaises(RuntimeError):
-            self.resolve()
+        self.assertEqual(self.resolve(fps=30, quality="draft").footage_warnings, ())
+        for open_setting in ({"fps": 30}, {"size": "1080p"}, {}):
+            with self.subTest(given=open_setting), self.assertRaisesRegex(RuntimeError, "footage was read"):
+                self.resolve(**open_setting)
+
+    def test_good_clips_decide_and_the_skipped_one_is_passed_on(self) -> None:
+        footage = Footage((Clip("film.mov", 1920, 1080, 10, 24, 24),), ("video/broken.mp4 is left out",))
+        self.enterContext(mock.patch("reelskit.delivery.settings.scan", return_value=footage))
+        settings = self.resolve()
+        self.assertEqual((settings.fps, settings.footage_warnings), (24, ("video/broken.mp4 is left out",)))
+
+    def test_no_usable_clip_gives_the_recommendation_without_footage(self) -> None:
+        without = recommend(self.project)
+        self.enterContext(
+            mock.patch("reelskit.delivery.settings.scan", return_value=Footage((), ("video/broken.mp4 is left out",)))
+        )
+        advice = recommend(self.project)
+        self.assertEqual(replace(advice, footage_warnings=()), without)
+        self.assertIn("the same as without footage", advice.footage_warnings[-1])
 
     def test_unknown_values_are_refused(self) -> None:
         self.write("reel.json", platform="radio")

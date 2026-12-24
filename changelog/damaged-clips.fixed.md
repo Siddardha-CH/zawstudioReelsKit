@@ -1,0 +1,1 @@
+A damaged, half-copied, empty or locked clip in `video/` no longer stops `reels render`, `reels cover` and `reels recommend`: they warn with its name and the reason, and the other clips decide the recommendation. `reels cover --size` no longer reads the footage of a `motion.json` film.

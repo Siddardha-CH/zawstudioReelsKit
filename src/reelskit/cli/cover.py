@@ -34,6 +34,11 @@ def _film_still(path: Path, second: float, picture: Path, size: Size, fps: int) 
     require_provider(spec.provider).still(spec, Path.cwd(), frame, picture, size)
 
 
+def _choice(path: Path, size: str | None) -> Choice:
+    """A picture of a page needs no frame rate, so an open one must not start the analysis of the footage."""
+    return Choice(motion.load_spec(path).fps if path.name == "motion.json" else None, size)
+
+
 def _cover(args: argparse.Namespace) -> int:
     project: Path = args.project_dir
     path = engine_file(project)
@@ -41,7 +46,9 @@ def _cover(args: argparse.Namespace) -> int:
         raise FileNotFoundError(f"no motion.json or film.json in {project / 'data'}")
     out: Path = args.out or project / "out" / "cover.png"
     stills.require_format(out)
-    settings = resolve(project, Choice(size=args.size))
+    settings = resolve(project, _choice(path, args.size))
+    for problem in settings.footage_warnings:
+        console.warning(problem)
     with tempfile.TemporaryDirectory(prefix="reels-cover-") as temporary:
         picture = Path(temporary) / "cover.png"
         if path.name == "motion.json":

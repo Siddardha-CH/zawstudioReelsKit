@@ -404,6 +404,21 @@ class FootageTests(LiveTestCase):
         self.assertIn("doubled.mp4", output)
         self.assertIn("30 fps", output)
 
+    def test_damaged_clip_is_skipped_and_the_good_one_sets_the_fps(self) -> None:
+        self.reels("init", "clip")
+        project = self.root / "work/projects/clip"
+        shutil.copytree(ROOT / "templates/project/film", project / "film", dirs_exist_ok=True)
+        self.write("work/projects/clip/data/motion.json", {"page": "work/projects/clip/film/index.html", "duration": 2})
+        self.write("work/projects/clip/video/broken.mp4", "not a film")
+        good = project / "video/good.mp4"
+        run("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=24:duration=2", good)
+        output = self.reels("render", project, "--quality", "draft", "--workers", "1", "--to", "0.5")
+        self.assertEqual(output.count("[WARN]"), 1, output)
+        self.assertIn("[WARN] video/broken.mp4", output)
+        self.assertIn("Settings: 24 fps (recommended)", output)
+        self.assertEqual(probe(project / "out/clip.preview.mp4")["video"]["nb_frames"], "12")
+        self.assertNotIn("[WARN]", self.reels("cover", project, "--at", "1", "--size", "720p"))
+
 
 if __name__ == "__main__":
     unittest.main()
