@@ -106,6 +106,17 @@ class CommandTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             main(["events", "--last", "0"])
 
+    def test_events_show_the_good_lines_and_warn_about_a_damaged_one(self) -> None:
+        log = EventLog(workspace.EVENTS)
+        log.append(Event("render_started", "first"))
+        with log.path.open("a", encoding="utf-8") as handle:
+            handle.write('{"event": "ren\n')
+        log.append(Event("render_finished", "second"))
+        self.assertEqual(main(["events"]), 0)
+        self.assertIn("first", self.output.getvalue())
+        self.assertIn("second", self.output.getvalue())
+        self.assertIn("events.jsonl, line 2", self.errors.getvalue())
+
     def test_loudness_of_a_missing_file_fails_with_its_own_message(self) -> None:
         self.assertEqual(main(["loudness", "missing.mp4"]), 2)
         self.assertIn("the file does not exist", self.errors.getvalue())
