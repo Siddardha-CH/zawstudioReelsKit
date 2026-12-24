@@ -43,8 +43,11 @@ flowchart LR
 | `resolution` | yes | `auto`, `720p`, `1080p`, `4k` or a matching `[width, height]` |
 | `quality` | no | `draft`, `standard` or `master`, default `standard` |
 | `duration_s` | yes | from 3 to 180 s |
-| `loudness_lufs` | yes | loudness target |
+| `loudness_lufs` | no | a number, kept for your notes; the loudness check always aims at -14 LUFS |
 | `elements` | yes | items with `name`, `x` and `width`, checked against the 130 px margins; with `y` and `height` also against the [covered zones](13-render-settings.md#covered-zones) |
+| `lines` | no | a list of texts |
+
+Any other field is reported by `reels check`, with the closest known name when it looks like a typing error.
 
 [13-render-settings.md](13-render-settings.md) explains how `auto` is resolved.
 
