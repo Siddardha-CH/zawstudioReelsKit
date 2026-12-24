@@ -107,7 +107,7 @@ class ConfigTests(unittest.TestCase):
 
     def test_audio_without_a_license_gives_a_warning(self) -> None:
         self.enterContext(contextlib.chdir(self.project))
-        film = {"duration_s": 15, "size": [1080, 1920], "background": "#000000", "font": "Main.ttf"}
+        film = {"duration_s": 30, "size": [1080, 1920], "background": "#000000", "font": "Main.ttf"}
         track, assets = touch(Path("work/assets/music/song.mp3")), Path("work/assets")
         self.assertEqual(self.film_problems(film | {"scenes": [scene()]})[1:], [])
         self.assertEqual(warnings(self.project), [])
@@ -119,6 +119,17 @@ class ConfigTests(unittest.TestCase):
                 notes = warnings(self.project)
                 self.assertEqual(len(notes), expected)
                 self.assertTrue(all("song.mp3 has no license" in note for note in notes))
+
+    def test_different_film_lengths_are_named(self) -> None:
+        motion = self.project / "data" / "motion.json"
+        notes: list[str] = []
+        for length, expected in ((4, 1), (30, 0), (30.01, 0), (30.1, 1)):
+            motion.write_text(json.dumps({"page": "film/index.html", "duration": length}), encoding="utf-8")
+            with self.subTest(length=length):
+                notes = [note for note in warnings(self.project) if note.startswith("film length differs")]
+                self.assertEqual(len(notes), expected)
+        self.assertIn("duration_s in reel.json is 30 s and duration in motion.json is 30.1 s", notes[0])
+        self.assertTrue(notes[0].endswith("the render uses motion.json"))
 
     def test_wrong_fps_and_format_are_reported(self) -> None:
         errors = validate_config(default_config("reel") | {"fps": 29, "format": "16:9"})

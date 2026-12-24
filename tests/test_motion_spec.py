@@ -43,6 +43,13 @@ class MotionSpecTests(unittest.TestCase):
         self.assertEqual(times[0], 0.5)
         self.assertLess(times[-1], 0.5 + 0.5 / 60)
 
+    def test_motion_film_has_the_same_length_limit_as_film_json(self) -> None:
+        self.assertEqual(problems(MotionSpec("a.html", 180), ROOT)[1:], [])
+        self.assertIn(
+            "motion.json: duration must be at most 180 seconds, the same limit as film.json",
+            problems(MotionSpec("a.html", 600), ROOT),
+        )
+
     def test_missing_files_and_wrong_format_are_reported(self) -> None:
         spec = MotionSpec("a.html", 1, score="s.py", width=1920, fps=29)
         self.assertEqual(len(problems(spec, self.root)), 4)
