@@ -100,6 +100,27 @@ def _engine_problems(data: Path) -> list[str]:
     return problems
 
 
+def _seconds(value: object) -> float | None:
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def _length_note(project_dir: Path) -> list[str]:
+    """Compare the planned length in reel.json with the one the render uses, allowing one frame."""
+    path = settings.engine_file(project_dir)
+    if path is None:
+        return []
+    key = "duration" if path.name == "motion.json" else "duration_s"
+    engine = settings.read_json(path)
+    planned = _seconds(settings.read_json(project_dir / "data" / "reel.json").get("duration_s"))
+    used, fps = _seconds(engine.get(key)), _seconds(engine.get("fps", 30))
+    if planned is None or used is None or not fps or abs(planned - used) <= 1 / fps:
+        return []
+    return [
+        f"film length differs: duration_s in reel.json is {planned:g} s and {key} in {path.name} is {used:g} s,"
+        f" the render uses {path.name}"
+    ]
+
+
 def warnings(project_dir: Path) -> list[str]:
     """Return what a person should look at in a project without problems. It does not stop a render."""
     texts, path = (project_dir / "data" / name for name in (captions.FILE_NAME, "film.json"))
@@ -109,7 +130,7 @@ def warnings(project_dir: Path) -> list[str]:
     if audio is not None and not has_license(Path.cwd(), Path(audio.file)):
         advice = "run `reels assets scan` and fill in its license"
         notes.append(f"film.json: {audio.file} has no license in an asset manifest, {advice}")
-    return notes
+    return notes + _length_note(project_dir)
 
 
 def check_project(project_dir: Path) -> list[str]:
