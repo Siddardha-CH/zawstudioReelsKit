@@ -77,7 +77,6 @@ When a project has both files, `reels render` uses `motion.json`.
 | `provider` | no | default `ffmpeg` |
 | `audio_lufs` | no | default −14 |
 | `audio` | no | your own music or voice, see below; without it the film gets a plain tone |
-
 | `composition` | no | path to the `index.html` of a HyperFrames project, see [03-providers.md](03-providers.md#hyperframes-optional-tested) |
 
 A scene has `start`, `end` and `text`, and optionally `size`, `color`, `y`, `fade_s`, `font`, `boxes` and `logo`.
