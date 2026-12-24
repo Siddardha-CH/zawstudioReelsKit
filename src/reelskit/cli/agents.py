@@ -3,20 +3,20 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from reelskit.agents.skills import discover
+from reelskit.agents.skills import discover, require_repository
 from reelskit.agents.sync import TARGETS, sync
 from reelskit.cli import console
 from reelskit.cli.arguments import Commands
 
 
 def _list(_: argparse.Namespace) -> int:
-    skills, problems = discover(Path.cwd())
+    skills, problems = discover(require_repository("reels skills list", Path.cwd()))
     print(console.table(("Skill", "Description"), [(skill.name, skill.description[:70]) for skill in skills]))
     return console.report(problems, f"{len(skills)} skills")
 
 
 def _sync(args: argparse.Namespace) -> int:
-    result = sync(args.agent, Path.cwd())
+    result = sync(args.agent, require_repository("reels skills sync", Path.cwd()))
     for destination in result.copied:
         console.success(f"copied: {destination}")
     for destination in result.removed:
