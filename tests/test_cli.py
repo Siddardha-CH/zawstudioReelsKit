@@ -62,6 +62,22 @@ class CommandTests(unittest.TestCase):
                 self.assertEqual(main(["frames", "reel", "--at", "1", value]), 2)
         self.assertEqual(self.errors.getvalue().count("outside the film, choose a moment from 0 to less than 4 s"), 4)
 
+    def test_review_sheet_explains_a_text_film_and_a_missing_project(self) -> None:
+        touch(Path("text/data/film.json"), b"{}")
+        self.assertEqual(main(["frames", "text"]), 2)
+        self.assertIn("reels frames works only with animated films (data/motion.json)", self.errors.getvalue())
+        self.assertIn("Use reels cover --at SECOND", self.errors.getvalue())
+        self.assertEqual(main(["frames", "missing"]), 2)
+        self.assertIn("no motion.json in", self.errors.getvalue())
+        self.assertNotIn("Errno", self.errors.getvalue())
+
+    def test_review_sheet_checks_the_film_before_starting_a_browser(self) -> None:
+        touch(Path("reel/data/motion.json"), b'{"page": "missing.html", "duration": 4}')
+        with mock.patch("reelskit.cli.render.motion_render.contact_sheet") as sheet:
+            self.assertEqual(main(["frames", "reel"]), 2)
+        sheet.assert_not_called()
+        self.assertIn("motion.json: missing file missing.html", self.errors.getvalue())
+
     def test_cover_explains_a_wrong_moment_format_and_project(self) -> None:
         touch(Path("reel/data/motion.json"), b'{"page": "a.html", "duration": 4}')
         for project, options, message in (
