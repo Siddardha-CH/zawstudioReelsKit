@@ -32,6 +32,23 @@ def parse_frontmatter(text: str) -> dict[str, str]:
     return fields
 
 
+def repository_root(here: Path) -> Path | None:
+    """Return the nearest folder, from here upwards, that has .agents/skills."""
+    return next((folder for folder in (here, *here.parents) if (folder / SKILLS_DIR).is_dir()), None)
+
+
+def require_repository(command: str, here: Path) -> Path:
+    """Return the folder of the clone that holds here, or explain that the command needs one."""
+    root = repository_root(here)
+    if root is None:
+        raise FileNotFoundError(
+            f"{command} needs a clone of the repository, and there is no {SKILLS_DIR.as_posix()} in {here} "
+            "or a folder above it. Run it in the cloned folder or one of its subfolders. "
+            "The installed package has no skills."
+        )
+    return root
+
+
 def discover(root: Path) -> tuple[list[Skill], list[str]]:
     """Return all skills together with any header problems."""
     base = root / SKILLS_DIR
