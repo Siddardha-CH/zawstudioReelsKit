@@ -1,0 +1,1 @@
+`reels check` reports a field in `reel.json` that no command reads, with the closest known name for a typing error such as `platfrom`, and refuses wrong types for `slug`, `loudness_lufs` and `lines`. `loudness_lufs` is no longer required, because the loudness check always aims at -14 LUFS.
