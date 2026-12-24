@@ -42,7 +42,9 @@ def reverb(x: Audio, rng: np.random.Generator, seconds: float = 2.0, damping: fl
 
 
 def delay(x: Audio, seconds: float, feedback: float = 0.4, repeats: int = 5) -> Audio:
-    """Ping-pong echo. Returns the wet signal only."""
+    """Ping-pong echo. Returns the wet signal only. The delay must be at least one sample long."""
+    if not math.isfinite(seconds) or int(seconds * SR) < 1:
+        raise ValueError(f"the delay must be at least one sample (1/{SR} s), not {seconds} s")
     out = np.zeros_like(x)
     for index in range(1, repeats + 1):
         shift = int(index * seconds * SR)
@@ -54,13 +56,20 @@ def delay(x: Audio, seconds: float, feedback: float = 0.4, repeats: int = 5) -> 
 
 
 def sidechain(length: int, hits: list[float], depth: float = 0.8, release: float = 0.24) -> Audio:
-    """Gain curve that ducks at every hit and recovers over ``release`` seconds."""
+    """Gain curve that ducks at every hit and recovers over ``release`` seconds.
+
+    A hit before zero still lowers the start with the rest of its curve.
+    """
     gain = np.ones(length)
     curve = 1 - depth * (1 - np.clip(timebase(release) / release, 0, 1) ** 1.5)
     for hit in hits:
         start = int(hit * SR)
-        window = gain[start : start + len(curve)]
-        np.minimum(window, curve[: len(window)], out=window)
+        end = start + len(curve)
+        if end <= 0:
+            continue
+        skipped = max(0, -start)
+        window = gain[start + skipped : end]
+        np.minimum(window, curve[skipped : skipped + len(window)], out=window)
     return gain[:, None]
 
 

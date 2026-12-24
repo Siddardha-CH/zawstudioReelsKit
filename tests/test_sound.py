@@ -111,6 +111,23 @@ class SoundTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "sound is empty"):
                 mix.write_wav(Path(folder) / "out.wav", np.zeros(0))
 
+    def test_delay_shorter_than_one_sample_is_refused(self) -> None:
+        sound = np.zeros((synth.SR, 2))
+        for seconds in (0.0, -0.1, 0.5 / synth.SR, float("nan")):
+            with self.subTest(seconds=seconds), self.assertRaisesRegex(ValueError, "at least one sample"):
+                mix.delay(sound, seconds)
+        self.assertEqual(mix.delay(sound, 2 / synth.SR).shape, sound.shape)
+
+    def test_hit_before_zero_lowers_the_start(self) -> None:
+        depth, release = 0.8, 0.24
+        gain = mix.sidechain(synth.SR, [-0.05], depth, release)[:, 0]
+        expected = 1 - depth * (1 - (int(0.05 * synth.SR) / synth.SR / release) ** 1.5)
+        self.assertAlmostEqual(gain[0], expected, places=9)
+        self.assertLess(gain[0], 1)
+        self.assertEqual(gain[int(0.2 * synth.SR)], 1)
+        self.assertTrue((mix.sidechain(synth.SR, [-1.0])[:, 0] == 1).all())
+        self.assertAlmostEqual(mix.sidechain(synth.SR, [0.0], depth, release)[0, 0], 1 - depth)
+
     def test_bus_drops_sound_outside_the_track(self) -> None:
         bus = mix.Bus(0.1)
         bus.add(np.ones(synth.SR), -0.5)
