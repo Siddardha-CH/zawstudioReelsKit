@@ -8,6 +8,7 @@ from pathlib import Path
 
 from reelskit.agents import skills
 from reelskit.project import assets, config, workspace
+from reelskit.schema import SpecError
 
 MIN_PYTHON = (3, 14)
 EXAMPLES = Path("examples")
@@ -65,7 +66,11 @@ def check_assets(root: Path) -> CheckResult:
     problems: list[str] = []
     count = 0
     for home, complete in ((workspace.ASSETS, False), (EXAMPLES / "assets", True)):
-        records = assets.load_manifest(root / home)
+        try:
+            records = assets.load_manifest(root / home)
+        except SpecError as error:
+            problems += error.problems
+            continue
         problems += assets.verify(root / home, records, require_files=complete)
         count += len(records)
     message = f"{count} entries match the manifest" if count else "no manifest (nothing to check)"

@@ -21,6 +21,7 @@ from reelskit.motion.spec import MotionSpec
 from reelskit.standards import SAFE_MARGIN
 
 PACKAGES = ("numpy", "scipy", "playwright")
+PACKAGES_FIX = 'python -m pip install -e ".[motion]"'
 CHUNK_FRAMES = 24
 FFMPEG = ["ffmpeg", "-v", "error", "-y"]
 ZONE_COLOR = "color=red@0.35:t=fill"
@@ -32,10 +33,17 @@ def _run(command: list[str], data: bytes | None = None) -> None:
         raise MotionError(result.stderr.decode("utf-8", "replace").strip()[-1500:] or "ffmpeg failed")
 
 
+def packages_fix() -> str:
+    root = Path.cwd()
+    if (root / "pyproject.toml").is_file() and Path(__file__).resolve() == root / "src/reelskit/motion/render.py":
+        return PACKAGES_FIX
+    return 'python -m pip install "zawstudioReelsKit[motion]"'
+
+
 def _require_tools() -> None:
     missing = [name for name in PACKAGES if importlib.util.find_spec(name) is None]
     if missing:
-        raise MotionError(f"missing packages: {', '.join(missing)}. Run: pip install -e .[motion]")
+        raise MotionError(f"missing packages: {', '.join(missing)}. Run: {packages_fix()}")
     if shutil.which("ffmpeg") is None:
         raise MotionError("ffmpeg was not found in PATH")
 

@@ -8,6 +8,8 @@ from unittest import mock
 from reelskit import doctor
 from reelskit.cli.app import main
 from reelskit.doctor import Finding
+from reelskit.motion import render
+from reelskit.motion.camera import MotionError
 
 SYSTEMS = ("win32", "darwin", "linux")
 FILTER_LIST = " T.. drawtext          V->V       Draw text.\n ... loudnorm          A->A       EBU R128.\n"
@@ -47,6 +49,22 @@ class EnvironmentTests(unittest.TestCase):
             self.assertIn("numpy, scipy, playwright", doctor.check_packages().message)
             for system in SYSTEMS:
                 self.assertFalse(doctor.check_chromium(system).ok)
+
+    def test_motion_install_hint_matches_render_and_install_location(self) -> None:
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        (root / "pyproject.toml").touch()
+        self.enterContext(contextlib.chdir(root))
+        self.enterContext(mock.patch("importlib.util.find_spec", return_value=None))
+        for module, command in (
+            (root / "src/reelskit/motion/render.py", 'python -m pip install -e ".[motion]"'),
+            (root / "site-packages/reelskit/motion/render.py", 'python -m pip install "zawstudioReelsKit[motion]"'),
+        ):
+            with self.subTest(module=module), mock.patch.object(render, "__file__", str(module)):
+                finding = doctor.check_packages()
+                self.assertEqual(finding.fix, command)
+                with self.assertRaises(MotionError) as error:
+                    render._require_tools()
+                self.assertEqual(str(error.exception), f"missing packages: numpy, scipy, playwright. Run: {command}")
 
     def test_write_access_leaves_nothing_behind(self) -> None:
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))

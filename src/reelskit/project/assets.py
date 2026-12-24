@@ -6,12 +6,14 @@ from collections.abc import Container
 from dataclasses import asdict, dataclass, replace
 from itertools import chain, count
 from pathlib import Path, PurePosixPath
-from typing import Any
+
+from reelskit.schema import SpecError, read_object
 
 KINDS = frozenset({"brand", "font", "music", "photo", "video", "copy"})
 LICENSE_REQUIRED = frozenset({"font", "music", "photo", "video"})
 FOLDERS = {"font": "fonts", "photo": "photos"}
 MANIFEST_NAME = "manifest.json"
+REQUIRED_FIELDS = ("id", "kind", "path", "sha256")
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,19 +27,30 @@ class AssetRecord:
     tags: tuple[str, ...] = ()
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> AssetRecord:
-        try:
-            return cls(
-                id=str(data["id"]),
-                kind=str(data["kind"]),
-                path=str(data["path"]),
-                sha256=str(data["sha256"]),
-                license=str(data.get("license", "")),
-                source=str(data.get("source", "")),
-                tags=tuple(data.get("tags", ())),
-            )
-        except KeyError as error:
-            raise ValueError(f"manifest entry is missing the field {error}") from None
+    def from_dict(cls, data: object, where: str = "manifest entry") -> AssetRecord:
+        """Build a record or raise a SpecError that names the entry and every wrong field."""
+        if not isinstance(data, dict):
+            raise SpecError([f"{where} must be an object"])
+        problems = [f"{where}: missing field {name}" for name in REQUIRED_FIELDS if name not in data]
+        problems += [
+            f"{where}: {name} must be text"
+            for name in (*REQUIRED_FIELDS, "license", "source")
+            if name in data and data[name] is None
+        ]
+        tags = data.get("tags", [])
+        if not isinstance(tags, list) or not all(isinstance(tag, str) for tag in tags):
+            problems.append(f"{where}: tags must be a list of text")
+        if problems:
+            raise SpecError(problems)
+        return cls(
+            id=str(data["id"]),
+            kind=str(data["kind"]),
+            path=str(data["path"]),
+            sha256=str(data["sha256"]),
+            license=str(data.get("license", "")),
+            source=str(data.get("source", "")),
+            tags=tuple(tags),
+        )
 
 
 def safe_relative_path(value: str) -> PurePosixPath:
@@ -57,8 +70,19 @@ def load_manifest(root: Path) -> list[AssetRecord]:
     path = root / MANIFEST_NAME
     if not path.exists():
         return []
-    data = json.loads(path.read_text(encoding="utf-8"))
-    return [AssetRecord.from_dict(item) for item in data.get("assets", [])]
+    entries = read_object(path).get("assets", [])
+    if not isinstance(entries, list):
+        raise SpecError([f"{path.name}: assets must be a list"])
+    records: list[AssetRecord] = []
+    problems: list[str] = []
+    for index, item in enumerate(entries, 1):
+        try:
+            records.append(AssetRecord.from_dict(item, f"{path.name}: assets item {index}"))
+        except SpecError as error:
+            problems += error.problems
+    if problems:
+        raise SpecError(problems)
+    return records
 
 
 def has_license(root: Path, file: Path) -> bool:

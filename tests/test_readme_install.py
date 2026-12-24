@@ -1,6 +1,7 @@
 import unittest
 
 from reelskit import doctor
+from reelskit.motion.render import PACKAGES_FIX
 from support import ROOT, load_script
 
 readme_install = load_script("readme_install")
@@ -29,7 +30,7 @@ class ReadmeInstallTests(unittest.TestCase):
     def test_the_doctor_gives_the_commands_from_the_readme(self) -> None:
         for system, key in (("windows", "win32"), ("macos", "darwin"), ("linux", "linux")):
             block = readme_install.code_block(self.readme, readme_install.HEADINGS[system])
-            fixes = (doctor.PYTHON_FIX[key], doctor.FFMPEG_FIX[key], doctor.CHROMIUM_FIX[key], doctor.PACKAGES_FIX)
+            fixes = (doctor.PYTHON_FIX[key], doctor.FFMPEG_FIX[key], doctor.CHROMIUM_FIX[key], PACKAGES_FIX)
             for fix in fixes:
                 with self.subTest(system=system, fix=fix):
                     self.assertLessEqual(set(fix.replace("&&", "").split()), set(block.split()))

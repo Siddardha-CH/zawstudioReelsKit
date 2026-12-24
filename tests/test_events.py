@@ -31,6 +31,25 @@ class EventTests(unittest.TestCase):
         record = log.read()[0]
         self.assertEqual((record["event"], record["properties"]), ("render_started", {"provider": "ffmpeg"}))
 
+    def test_damaged_lines_are_skipped_and_numbered(self) -> None:
+        log = EventLog(Path(self.enterContext(tempfile.TemporaryDirectory())) / "events.jsonl")
+        log.append(Event("render_started", "one"))
+        with log.path.open("ab") as handle:
+            handle.write(b'{"event": "ren\n[1, 2]\n\xff\xfe\n')
+        log.append(Event("render_finished", "two"))
+        checked = log.read_checked()
+        self.assertEqual([record["project"] for record in checked.records], ["one", "two"])
+        self.assertEqual(checked.damaged_lines, [2, 3, 4])
+
+    def test_next_event_starts_on_a_new_line_after_an_unfinished_one(self) -> None:
+        log = EventLog(Path(self.enterContext(tempfile.TemporaryDirectory())) / "events.jsonl")
+        log.path.write_text('{"event": "ren', encoding="utf-8")
+        log.append(Event("render_started", "demo"))
+        checked = log.read_checked()
+        self.assertEqual([record["project"] for record in checked.records], ["demo"])
+        self.assertEqual(checked.damaged_lines, [1])
+        self.assertTrue(log.path.read_text(encoding="utf-8").endswith("\n"))
+
 
 if __name__ == "__main__":
     unittest.main()

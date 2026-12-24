@@ -11,7 +11,7 @@ from pathlib import Path
 
 from reelskit import ci
 from reelskit.film.hyperframes import INSTALL, PROGRAM
-from reelskit.motion.render import PACKAGES
+from reelskit.motion.render import PACKAGES, packages_fix
 from reelskit.project import workspace
 
 PYTHON_FIX = {
@@ -26,7 +26,6 @@ FFMPEG_FIX = {
 }
 CHROMIUM_FIX = {"linux": "playwright install --with-deps chromium"}
 CHROMIUM_FIX |= dict.fromkeys(("win32", "darwin"), "playwright install chromium")
-PACKAGES_FIX = 'python -m pip install -e ".[motion]"'
 
 FILTERS = ("drawtext", "loudnorm", "tmix")
 ENCODERS = ("libx264", "aac")
@@ -86,7 +85,7 @@ def check_work_folder(root: Path) -> Finding:
 def check_packages() -> Finding:
     missing = [name for name in PACKAGES if importlib.util.find_spec(name) is None]
     message = f"missing {', '.join(missing)}" if missing else "numpy, scipy and playwright are installed"
-    return Finding("packages", not missing, message, PACKAGES_FIX)
+    return Finding("packages", not missing, message, packages_fix())
 
 
 def check_chromium(system: str) -> Finding:

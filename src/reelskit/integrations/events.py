@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -69,10 +70,46 @@ class EventLog:
 
     def append(self, event: Event) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        start = "" if self._ends_with_newline() else "\n"
         with self.path.open("a", encoding="utf-8") as handle:
-            handle.write(json.dumps(event.to_record(), ensure_ascii=False, sort_keys=True) + "\n")
+            handle.write(start + json.dumps(event.to_record(), ensure_ascii=False, sort_keys=True) + "\n")
 
     def read(self) -> list[dict[str, Any]]:
+        return self.read_checked().records
+
+    def read_checked(self) -> EventRecords:
+        """Return the readable events and the numbers of the lines that are not a complete event."""
         if not self.path.exists():
-            return []
-        return [json.loads(line) for line in self.path.read_text(encoding="utf-8").splitlines() if line.strip()]
+            return EventRecords([], [])
+        records: list[dict[str, Any]] = []
+        damaged: list[int] = []
+        for number, raw in enumerate(self.path.read_bytes().split(b"\n"), start=1):
+            if not raw.strip():
+                continue
+            record = _parse(raw)
+            if record is None:
+                damaged.append(number)
+            else:
+                records.append(record)
+        return EventRecords(records, damaged)
+
+    def _ends_with_newline(self) -> bool:
+        if not self.path.exists() or self.path.stat().st_size == 0:
+            return True
+        with self.path.open("rb") as handle:
+            handle.seek(-1, os.SEEK_END)
+            return handle.read(1) == b"\n"
+
+
+@dataclass(frozen=True, slots=True)
+class EventRecords:
+    records: list[dict[str, Any]]
+    damaged_lines: list[int]
+
+
+def _parse(raw: bytes) -> dict[str, Any] | None:
+    try:
+        record = json.loads(raw.decode("utf-8"))
+    except UnicodeDecodeError, json.JSONDecodeError:
+        return None
+    return record if isinstance(record, dict) else None

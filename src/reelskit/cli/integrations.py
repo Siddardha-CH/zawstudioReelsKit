@@ -15,7 +15,11 @@ from reelskit.project import workspace
 
 
 def _events(args: argparse.Namespace) -> int:
-    records = EventLog(Path.cwd() / workspace.EVENTS).read()[-args.last :]
+    log = EventLog(Path.cwd() / workspace.EVENTS)
+    checked = log.read_checked()
+    for number in checked.damaged_lines:
+        console.warning(f"{workspace.EVENTS.as_posix()}, line {number}: not a complete event, skipped")
+    records = checked.records[-args.last :]
     for record in records:
         print(json.dumps(record, ensure_ascii=False))
     if not records:

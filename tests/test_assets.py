@@ -10,6 +10,7 @@ from reelskit.project.assets import (
     scan,
     verify,
 )
+from reelskit.schema import SpecError
 from support import touch
 
 
@@ -72,6 +73,30 @@ class AssetTests(unittest.TestCase):
         records = [AssetRecord("copy-1", "copy", "copy/a.txt", "f" * 64, tags=("hook",))]
         save_manifest(self.root, records)
         self.assertEqual(load_manifest(self.root), records)
+
+    def test_damaged_manifests_name_the_file_the_entry_and_the_field(self) -> None:
+        entry = '{"id": "a", "kind": "copy", "path": "copy/a.txt", "sha256": "f", "tags": null}'
+        cases = {
+            "[]": "manifest.json: must hold a JSON object",
+            '{"assets": [1]}': "manifest.json: assets item 1 must be an object",
+            '{"assets": null}': "manifest.json: assets must be a list",
+            '{"assets": [' + entry + "]}": "manifest.json: assets item 1: tags must be a list of text",
+            '{"assets": [\n': "manifest.json: invalid JSON",
+            '{"assets": [{"id": "a"}]}': "manifest.json: assets item 1: missing field kind",
+        }
+        for content, message in cases.items():
+            with self.subTest(content=content):
+                (self.root / "manifest.json").write_text(content, encoding="utf-8")
+                with self.assertRaises(SpecError) as caught:
+                    load_manifest(self.root)
+                self.assertIn(message, str(caught.exception))
+
+    def test_every_damaged_entry_is_reported(self) -> None:
+        (self.root / "manifest.json").write_text('{"assets": [1, {"id": "b"}]}', encoding="utf-8")
+        with self.assertRaises(SpecError) as caught:
+            load_manifest(self.root)
+        self.assertEqual(caught.exception.problems[0], "manifest.json: assets item 1 must be an object")
+        self.assertIn("manifest.json: assets item 2: missing field kind", caught.exception.problems)
 
 
 if __name__ == "__main__":
