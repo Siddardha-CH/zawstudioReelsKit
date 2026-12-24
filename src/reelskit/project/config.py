@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import difflib
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +16,7 @@ from reelskit.project.margins import Element, covered, violations
 from reelskit.schema import SpecError, read_object
 from reelskit.standards import MAX_DURATION_S, MIN_DURATION_S, TARGET_LUFS
 
-REQUIRED_KEYS = ("slug", "format", "resolution", "fps", "duration_s", "loudness_lufs", "elements")
+REQUIRED_KEYS = ("slug", "format", "resolution", "fps", "duration_s", "elements")
 
 
 def default_config(slug: str, content: str = AUTO, platform: str = "all") -> dict[str, Any]:
@@ -34,18 +35,41 @@ def default_config(slug: str, content: str = AUTO, platform: str = "all") -> dic
     }
 
 
+KNOWN_KEYS = tuple(default_config("reel"))
+
+
+def _unknown_keys(config: dict[str, Any]) -> list[str]:
+    """Name every field that no command reads, with the closest known name for a typing error."""
+    found: list[str] = []
+    for key in sorted(set(config) - set(KNOWN_KEYS)):
+        close = difflib.get_close_matches(key, KNOWN_KEYS, n=1)
+        found.append(f"unknown field: {key}" + (f", did you mean {close[0]}?" if close else ""))
+    return found
+
+
+def _is_number(value: object) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
 def validate_config(config: dict[str, Any]) -> list[str]:
     if missing := [f"missing field: {key}" for key in REQUIRED_KEYS if key not in config]:
         return missing
-    errors: list[str] = []
+    errors = _unknown_keys(config)
+    if not isinstance(config["slug"], str) or not config["slug"]:
+        errors.append("slug must be a text")
     if config["format"] != "9:16":
         errors.append("format must be 9:16")
     errors += settings.problems(config)
     duration = config["duration_s"]
-    if not isinstance(duration, (int, float)) or not MIN_DURATION_S <= duration <= MAX_DURATION_S:
+    if not _is_number(duration) or not MIN_DURATION_S <= duration <= MAX_DURATION_S:
         errors.append(f"duration_s must be a number from {MIN_DURATION_S} to {MAX_DURATION_S}")
     if not isinstance(config["elements"], list):
         errors.append("elements must be a list")
+    if "loudness_lufs" in config and not _is_number(config["loudness_lufs"]):
+        errors.append("loudness_lufs must be a number, such as -14")
+    lines = config.get("lines", [])
+    if not isinstance(lines, list) or not all(isinstance(line, str) for line in lines):
+        errors.append("lines must be a list of texts")
     return errors
 
 
