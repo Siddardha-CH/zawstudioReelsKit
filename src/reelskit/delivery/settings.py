@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -45,6 +45,7 @@ class Settings:
     platform: Platform
     fps_source: str
     size_source: str
+    skipped: tuple[str, ...] = ()
 
     def __str__(self) -> str:
         return f"{self.fps} fps ({self.fps_source}), {self.size} ({self.size_source}), {self.quality.name} quality"
@@ -90,7 +91,9 @@ def problems(config: Mapping[str, Any]) -> list[str]:
 def recommend(project: Path, content: str | None = None, platform: str | None = None) -> Advice:
     config = read_json(project / "data" / "reel.json")
     config |= {key: value for key, value in (("content", content), ("platform", platform)) if value is not None}
-    return advise(_content(config), target_platform(config), scan(project / "video"))
+    skipped: list[str] = []
+    advice = advise(_content(config), target_platform(config), scan(project / "video", skipped))
+    return replace(advice, skipped=tuple(skipped))
 
 
 def _first(*options: tuple[Any, str]) -> tuple[Any, str]:
@@ -121,8 +124,10 @@ def resolve(project: Path, choice: Choice, advice: Advice | None = None) -> Sett
         (SIZES["720p"] if quality.name == "draft" else None, "draft"),
         (parse_size(config.get("resolution", AUTO)), "set in reel.json"),
     )
+    skipped: tuple[str, ...] = ()
     if fps is None or size is None:
         advice = advice or recommend(project)
         fps, fps_source = _first((fps, fps_source), (advice.fps, "recommended"))
         size, size_source = _first((size, size_source), (advice.size, "recommended"))
-    return Settings(int(fps), size, quality, target_platform(config), fps_source, size_source)
+        skipped = advice.skipped
+    return Settings(int(fps), size, quality, target_platform(config), fps_source, size_source, skipped)

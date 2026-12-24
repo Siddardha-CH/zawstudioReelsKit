@@ -94,12 +94,31 @@ def probe(path: Path) -> Clip:
     return Clip(path.name, width, height, duration, fps, _motion_fps(path, duration))
 
 
-def scan(folder: Path) -> list[Clip]:
-    """Analyse every recording in a folder. The middle seconds of each clip stand for the whole clip."""
+def _probe_or_reason(path: Path) -> Clip | str:
+    try:
+        return probe(path)
+    except (RuntimeError, ValueError, KeyError) as error:
+        return " ".join(str(error).split())
+
+
+def scan(folder: Path, skipped: list[str] | None = None) -> list[Clip]:
+    """Analyse every recording in a folder. The middle seconds of each clip stand for the whole clip.
+
+    A clip that can't be read, because it is damaged or still being copied, is left out. Its name and the reason
+    go to ``skipped`` when a list is given.
+    """
     paths = sorted(path for path in folder.rglob("*") if path.suffix.lower() in VIDEO_SUFFIXES)
     if not paths:
         return []
     if missing := [name for name in ("ffmpeg", "ffprobe") if shutil.which(name) is None]:
         raise RuntimeError(f"{' and '.join(missing)} not found in PATH, so the footage cannot be analysed")
     with ThreadPoolExecutor(max_workers=4) as pool:
-        return list(pool.map(probe, paths))
+        results = list(pool.map(_probe_or_reason, paths))
+    clips: list[Clip] = []
+    for path, result in zip(paths, results, strict=True):
+        if isinstance(result, Clip):
+            clips.append(result)
+        elif skipped is not None:
+            name = path.relative_to(folder.parent).as_posix()
+            skipped.append(f"{name} could not be read and is left out of the recommendation: {result}")
+    return clips

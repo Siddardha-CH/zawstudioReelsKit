@@ -18,6 +18,7 @@ class Advice:
     fps_reason: str
     size_reason: str
     warnings: tuple[str, ...] = ()
+    skipped: tuple[str, ...] = ()
 
 
 def _mismatch(fps: float, base: int) -> float:
