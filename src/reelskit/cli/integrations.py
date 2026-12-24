@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from reelskit.cli import console
-from reelskit.cli.arguments import Commands, positive
+from reelskit.cli.arguments import Commands, port, positive
 from reelskit.integrations.events import Event, EventLog
 from reelskit.integrations.tokens import load_token
 from reelskit.integrations.webhooks import LOOPBACK, make_server
@@ -38,7 +38,7 @@ def _serve(args: argparse.Namespace) -> int:
 
     with make_server(args.host, args.port, token.value.encode(), on_event) as server:
         host = f"[{args.host}]" if ":" in args.host else args.host
-        console.success(f"listening on http://{host}:{args.port} (Ctrl+C to stop)")
+        console.success(f"listening on http://{host}:{server.server_address[1]} (Ctrl+C to stop)")
         with contextlib.suppress(KeyboardInterrupt):
             server.serve_forever()
     return 0
@@ -52,5 +52,5 @@ def register(commands: Commands) -> None:
     webhook = commands.add_parser("webhook", help="webhooks").add_subparsers(dest="action", required=True)
     serve = webhook.add_parser("serve", help="receive webhooks locally (token in REELS_WEBHOOK_TOKEN)")
     serve.add_argument("--host", default="127.0.0.1", choices=tuple(LOOPBACK), help="loopback address to listen on")
-    serve.add_argument("--port", type=int, default=8765)
+    serve.add_argument("--port", type=port, default=8765)
     serve.set_defaults(handler=_serve)

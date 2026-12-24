@@ -152,6 +152,25 @@ class CommandTests(unittest.TestCase):
         self.assertIn("[FAIL] the sound track is silent: quiet.mp4", self.output.getvalue())
         self.assertNotIn("inf", self.output.getvalue())
 
+    def test_webhook_serve_refuses_a_wrong_port(self) -> None:
+        for value in ("70000", "-1", "65536"):
+            with self.subTest(value=value), self.assertRaises(SystemExit) as stopped:
+                main(["webhook", "serve", "--port", value])
+            self.assertEqual(stopped.exception.code, 2)
+        self.assertEqual(self.errors.getvalue().count("argument --port: must be a whole number from 0 to 65535"), 3)
+
+    def test_webhook_serve_prints_the_real_port_for_port_zero(self) -> None:
+        server = mock.MagicMock()
+        server.__enter__.return_value = server
+        server.server_address = ("127.0.0.1", 49152)
+        server.serve_forever.side_effect = KeyboardInterrupt()
+        with (
+            mock.patch.dict("os.environ", {"REELS_WEBHOOK_TOKEN": "test-secret-0123456789"}),
+            mock.patch("reelskit.cli.integrations.make_server", return_value=server),
+        ):
+            self.assertEqual(main(["webhook", "serve", "--port", "0"]), 0)
+        self.assertIn("listening on http://127.0.0.1:49152", self.output.getvalue())
+
     def test_events_are_empty_at_first(self) -> None:
         self.assertEqual(main(["events"]), 0)
         self.assertEqual(self.output.getvalue(), "No events.\n")
