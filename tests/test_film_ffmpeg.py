@@ -1,15 +1,19 @@
 import re
+import tempfile
 import unittest
 from itertools import pairwise
 from pathlib import Path
+from subprocess import CompletedProcess
+from unittest import mock
 
 from reelskit.delivery.profiles import QUALITIES, SIZES
 from reelskit.delivery.timing import Span
+from reelskit.film import ffmpeg
 from reelskit.film.ffmpeg import LINE_SPACING, build_command, build_filter_graph, build_still_command
 from reelskit.film.providers import get_provider
 from reelskit.film.soundtrack import Track
 from reelskit.standards import FRAME_RATES
-from support import film_spec, scene
+from support import film_spec, scene, touch
 
 LOGO = {"x": 340, "y": 560, "w": 400}
 
@@ -133,6 +137,16 @@ class CommandTests(unittest.TestCase):
     def test_logo_input_is_added_only_when_needed(self) -> None:
         self.assertNotIn("-loop", build_command(film_spec(), Path("out.mp4")))
         self.assertIn("-loop", build_command(film_spec(logo="brand/logo.png"), Path("out.mp4")))
+
+    def test_logo_that_ffmpeg_cannot_read_stops_the_render(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            touch(root / "brand/a.png", b"not a picture")
+            folder = touch(root / "inputs/logo").parent
+            for code in (0, 1):
+                failed = mock.patch("subprocess.run", return_value=CompletedProcess([], code))
+                with self.subTest(code=code), failed, self.assertRaisesRegex(ValueError, "cannot read the logo a.png"):
+                    ffmpeg._save_logo(root / "brand/a.png", folder)
 
 
 class ProviderTests(unittest.TestCase):

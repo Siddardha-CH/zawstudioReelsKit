@@ -112,6 +112,7 @@ from reelskit.motion import camera
 camera.READY_TIMEOUT_MS = 1000
 raise SystemExit(main())
 """
+LOGO = {"x": 340, "y": 400, "w": 400}
 LATE_FAILURE = """
 window.film = { ready: true, seek(t) { if (t >= 1) throw new Error('late scene'); } };
 """
@@ -370,6 +371,19 @@ class TextFilmTests(PaletteTestCase):
             ffmpeg.render(spec, self.root, old, SIZES["720p"], QUALITIES["draft"], after_the_end)
         self.assert_old_film(old)
         self.assert_survives_a_stop(old, "--size", "1080p", "--fps", "60")
+
+    def test_damaged_logo_is_refused_and_a_gif_is_drawn(self) -> None:
+        self.film |= {"duration_s": 3, "logo": "logo.gif"}
+        self.film["scenes"] = [{"start": 0, "end": 3, "text": "Logo", "size": 90, "y": 1500, "logo": LOGO}]
+        self.write("work/projects/text/data/film.json", self.film)
+        self.write("logo.gif", "not a picture")
+        render = ("render", self.project, "--quality", "draft", "--size", "720p")
+        self.assertIn("cannot read the logo logo.gif, save it as PNG", self.reels(*render, code=2))
+        white = ("-f", "lavfi", "-i", "color=white:s=64x64", "-frames:v", "1")
+        run("ffmpeg", "-v", "error", "-y", *white, self.root / "logo.gif")
+        self.reels(*render)
+        upper_half = raw_picture(self.project / "out/text.mp4", 1.5, (180, 160), "iw:ih/2:0:0")
+        self.assertGreater(max(upper_half), 200, "no logo")
 
     def test_cover_has_exact_colors_and_a_grid_crop(self) -> None:
         self.write("work/projects/text/data/film.json", self.film)

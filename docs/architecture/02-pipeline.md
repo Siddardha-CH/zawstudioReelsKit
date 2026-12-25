@@ -97,7 +97,7 @@ These three commands check the project before they draw: `reel.json`, the rules 
 | `background` | yes | hex color `#RRGGBB` |
 | `font` | yes | relative path to an existing file that has every character of the text |
 | `scenes` | yes | list of at least one scene, see below |
-| `logo` | no | relative path to an existing file |
+| `logo` | no | relative path to a picture, best a PNG; an animation shows its first frame |
 | `provider` | no | default `ffmpeg` |
 | `audio_lufs` | no | default −14 |
 | `audio` | no | your own music or voice, see below; without it the film gets a plain tone |

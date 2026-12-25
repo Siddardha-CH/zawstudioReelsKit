@@ -120,12 +120,21 @@ def build_still_command(spec: FilmSpec, frame: Span, out: Path, size: Size) -> l
     return [*command, "-ss", f"{frame.start:.6f}", "-frames:v", "1", "-update", "1", str(out)]
 
 
+def _save_logo(source: Path, folder: Path) -> None:
+    """Save the logo as PNG. ffmpeg would repeat a damaged file for ever and cannot repeat a GIF at all."""
+    shutil.copyfile(source, folder / "logo")
+    command = ["ffmpeg", "-loglevel", "error", "-i", "logo", "-frames:v", "1", LOGO_FILE]
+    result = subprocess.run(command, cwd=folder, stdin=subprocess.DEVNULL, capture_output=True, check=False)
+    if result.returncode != 0 or not (folder / LOGO_FILE).is_file():
+        raise ValueError(f"cannot read the logo {source.name}, save it as PNG")
+
+
 def _collect_inputs(spec: FilmSpec, root: Path, folder: Path) -> None:
     """Copy inputs under plain names, because ffmpeg filters cannot take Windows drive paths."""
     for source, name in spec.fonts.items():
         shutil.copyfile(root / source, folder / name)
     if spec.logo is not None:
-        shutil.copyfile(root / spec.logo, folder / LOGO_FILE)
+        _save_logo(root / spec.logo, folder)
     for scene_index, scene in enumerate(spec.scenes):
         for line_index, line in enumerate(scene.lines):
             (folder / _line_file(scene_index, line_index)).write_text(line, encoding="utf-8")
