@@ -1,8 +1,13 @@
+import contextlib
+import io
+import json
 import tempfile
 import unittest
 from hashlib import sha256
 from pathlib import Path
 
+from reelskit.cli.app import main
+from reelskit.project import workspace
 from reelskit.project.assets import (
     AssetRecord,
     load_manifest,
@@ -122,6 +127,20 @@ class AssetTests(unittest.TestCase):
         again = scan(self.root)
         self.assertIn(filled, again.records)
         self.assertEqual(again[1:], ([], [sourced], []))
+
+    def test_scan_keeps_fields_that_a_person_added(self) -> None:
+        self.enterContext(contextlib.chdir(self.root))
+        touch(workspace.ASSETS / "fonts" / "a.ttf")
+        entry = {"id": "mine", "kind": "font", "path": "fonts/a.ttf", "sha256": "0"}
+        added = {"license": "OFL-1.1", "author": "Zoë", "extra": {"paid": True}}
+        content = json.dumps({"note": "ask first", "assets": [entry | added]}).encode()
+        path = touch(workspace.ASSETS / "manifest.json", content)
+        for _ in range(2):
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(["assets", "scan"]), 0)
+            manifest = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual((manifest["note"], manifest["version"]), ("ask first", 1))
+            self.assertEqual({name: manifest["assets"][0][name] for name in added}, added)
 
     def test_files_with_the_same_name_get_unique_ids(self) -> None:
         for name in ("logo.svg", "logo.png", "dark/logo.png", "light/logo.png", "logo"):

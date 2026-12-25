@@ -3,10 +3,10 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Container, Mapping, Sequence
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, fields, replace
 from itertools import chain, count
 from pathlib import Path, PurePosixPath
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 from reelskit.schema import SpecError, read_object
 
@@ -31,6 +31,8 @@ def _is_ignored_file(path: Path, folder: Path) -> bool:
 
 @dataclass(frozen=True, slots=True)
 class AssetRecord:
+    """One entry of the manifest. ``extra`` keeps the fields that a person added, such as ``author``."""
+
     id: str
     kind: str
     path: str
@@ -38,6 +40,7 @@ class AssetRecord:
     license: str = ""
     source: str = ""
     tags: tuple[str, ...] = ()
+    extra: dict[str, Any] = field(default_factory=dict, hash=False)
 
     @property
     def notes(self) -> dict[str, str]:
@@ -69,7 +72,17 @@ class AssetRecord:
             license=str(data.get("license", "")),
             source=str(data.get("source", "")),
             tags=tuple(tags),
+            extra={name: value for name, value in data.items() if name not in KNOWN_FIELDS},
         )
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return the entry as it is saved, with the extra fields at its end."""
+        known = asdict(self) | {"tags": list(self.tags)}
+        del known["extra"]
+        return known | self.extra
+
+
+KNOWN_FIELDS = frozenset(item.name for item in fields(AssetRecord)) - {"extra"}
 
 
 class ScanResult(NamedTuple):
@@ -124,8 +137,11 @@ def has_license(root: Path, file: Path) -> bool:
 
 
 def save_manifest(root: Path, records: list[AssetRecord]) -> None:
-    payload = {"version": 1, "assets": [asdict(record) | {"tags": list(record.tags)} for record in records]}
-    (root / MANIFEST_NAME).write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    """Replace the entries and keep every other field of the manifest."""
+    path = root / MANIFEST_NAME
+    kept = read_object(path) if path.exists() else {}
+    payload = kept | {"version": 1, "assets": [record.to_dict() for record in records]}
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
 def verify(root: Path, records: list[AssetRecord], require_files: bool = True) -> list[str]:
