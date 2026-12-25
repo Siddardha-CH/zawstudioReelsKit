@@ -17,6 +17,14 @@ def _files(source: theme.Theme) -> dict[str, str]:
     return {source.film_name(token): token.file for token in source.tokens if token.file}
 
 
+def _values(imported: theme.Theme) -> list[dict[str, object]]:
+    """Return what ``--json`` tells about each token. A token without a CSS variable has an empty one."""
+    return [
+        {"name": name, "type": kind, "variable": variable, "value": token.value, "file": token.file}
+        for (name, kind, variable, _), token in zip(imported.rows(), imported.tokens, strict=True)
+    ]
+
+
 def _warn_about_files(imported: theme.Theme) -> None:
     """Name the fonts and logos that need a file. An export from a design tool has no paths of this repository."""
     root, files = Path.cwd(), _files(imported)
@@ -38,7 +46,8 @@ def _import(args: argparse.Namespace) -> int:
         imported = theme.read(source)
     except SpecError as error:
         return console.report(error.problems, "")
-    print(console.table(("film.json", "type", "film page", "value"), imported.rows()))
+    table = console.table(("film.json", "type", "film page", "value"), imported.rows())
+    console.show(table, tokens=_values(imported))
     for note in (*imported.skipped, *imported.shared_variables()):
         console.warning(note)
     if target.is_file() and not args.replace and target.read_bytes() != source.read_bytes():

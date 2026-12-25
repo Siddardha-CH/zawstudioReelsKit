@@ -20,10 +20,8 @@ def _events(args: argparse.Namespace) -> int:
     for number in checked.damaged_lines:
         console.warning(f"{workspace.EVENTS.as_posix()}, line {number}: not a complete event, skipped")
     records = checked.records[-args.last :]
-    for record in records:
-        print(json.dumps(record, ensure_ascii=False))
-    if not records:
-        print("No events.")
+    lines = [json.dumps(record, ensure_ascii=False) for record in records]
+    console.show("\n".join(lines) or "No events.", events=records)
     return 0
 
 

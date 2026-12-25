@@ -99,7 +99,7 @@ def read_cut(clip: dict[str, Any], access: Access, fps: int) -> Cut:
     try:
         file = access.find(clip["path"])
     except Refused as reason:
-        raise MotionError(f"{clip['name']}: cannot load {path}: {reason}") from None
+        raise MotionError(f"cannot load {path} of {clip['name']}: {reason}") from None
     except FileNotFoundError:
         advice = "Put the video there or correct the path, which starts at the folder of the film page"
         raise MotionError(f"{clip['name']}: there is no file {path}. {advice}") from None
@@ -249,7 +249,7 @@ class ClipPictures:
                 raise MotionError(
                     f"{cut.name} is an HDR video, and this ffmpeg has no zscale filter. {advice}"
                 ) from None
-            raise MotionError(f"{cut.name} cannot be cut into pictures: {error}") from error
+            raise MotionError(f"cannot cut {cut.name} into pictures: {error}") from error
         for picture in cut.pictures:
             if not (target / f"{picture:06d}.jpg").is_file():
                 reason = "The picture ends there or the file is damaged"

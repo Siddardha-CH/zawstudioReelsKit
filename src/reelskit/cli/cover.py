@@ -5,7 +5,7 @@ import tempfile
 from dataclasses import replace
 from pathlib import Path
 
-from reelskit.cli import checks, console
+from reelskit.cli import checks, console, json_data
 from reelskit.cli.arguments import Commands
 from reelskit.delivery import stills
 from reelskit.delivery.file_type import refuse_folder
@@ -45,6 +45,7 @@ def _cover(args: argparse.Namespace) -> int:
         refuse_folder(stills.grid_file(out), stills.FORMATS)
     stills.require_format(out)
     settings = resolve(project, _choice(path, args.size))
+    console.provide(at_s=args.at, settings=json_data.render_settings(settings))
     for problem in settings.footage_warnings:
         console.warning(problem)
     with tempfile.TemporaryDirectory(prefix="reels-cover-") as temporary:

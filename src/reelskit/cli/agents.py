@@ -11,7 +11,8 @@ from reelskit.cli.arguments import Commands
 
 def _list(_: argparse.Namespace) -> int:
     skills, problems = discover(require_repository("reels skills list", Path.cwd()))
-    print(console.table(("Skill", "Description"), [(skill.name, skill.description[:70]) for skill in skills]))
+    table = console.table(("Skill", "Description"), [(skill.name, skill.description[:70]) for skill in skills])
+    console.show(table, skills=skills)
     return console.report(problems, f"{len(skills)} skills")
 
 

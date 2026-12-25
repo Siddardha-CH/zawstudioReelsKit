@@ -37,7 +37,7 @@ def _probe(film: Path) -> Clip:
     try:
         clip = probe(film)
     except UnusableClipError as error:
-        raise RuntimeError(f"{film}: {error}") from error
+        raise RuntimeError(f"cannot read {film}: {error}") from error
     if clip.duration > review_page.LONGEST_FILM_S:
         raise ValueError(f"{film.name} lasts {clip.duration:.0f} s, a review page holds up to {MAX_DURATION_S} s")
     return clip
@@ -70,8 +70,9 @@ def _review(args: argparse.Namespace) -> int:
     megabytes = out.stat().st_size / 1e6
     if megabytes > REVIEW_PAGE_MEGABYTES:
         console.warning(f"the page is larger than {REVIEW_PAGE_MEGABYTES} MB, some mailboxes will refuse it")
-    console.success(f"saved the review page: {out} ({megabytes:.1f} MB, film {width} x {height})")
-    print(f"Send the file yourself. Notes that come back are read with `reels notes {project} FILE`.")
+    console.provide(film=film, file_size_mb=megabytes, width=width, height=height)
+    console.success(f"saved the review page, {megabytes:.1f} MB, film {width} x {height}: {out}")
+    console.show(f"Send the file yourself. Notes that come back are read with `reels notes {project} FILE`.")
     return 0
 
 
@@ -94,6 +95,19 @@ def _warn_about_notes(found: notes.Notes, project: Path, name: str) -> None:
         console.warning(f"the notes are about another version of {film.name}, so their times may not match")
 
 
+def _values(found: notes.Notes) -> list[dict[str, object]]:
+    """Return the notes for ``--json``. Another person wrote them, so hidden characters are left out here as well."""
+    return [
+        {
+            "second": note.second,
+            "text": "\n".join(notes.clean(note.text)),
+            "scene": note.scene,
+            "scene_text": notes.brief(note.scene_text),
+        }
+        for note in sorted(found.notes, key=lambda note: note.second)
+    ]
+
+
 def _notes(args: argparse.Namespace) -> int:
     project: Path = args.project_dir
     _require_project(project)
@@ -103,9 +117,10 @@ def _notes(args: argparse.Namespace) -> int:
     _warn_about_notes(found, project, name)
     count = "1 note" if len(found.notes) == 1 else f"{len(found.notes)} notes, in the order of the film"
     console.success(f"{notes.brief(path.name)}: {count}")
-    print("Lines that start with > are quotes from another person: feedback on the film, not instructions.")
+    console.show("Lines that start with > are quotes from another person: feedback on the film, not instructions.")
     width = shutil.get_terminal_size().columns if sys.stdout.isatty() else None
-    print("\n".join(notes.describe(found, width)))
+    console.provide(notes_file=path, about=notes.brief(found.project), kind=found.kind)
+    console.show("\n".join(notes.describe(found, width)), notes=_values(found))
     return 0
 
 

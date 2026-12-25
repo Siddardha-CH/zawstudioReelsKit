@@ -7,6 +7,7 @@ from typing import NamedTuple
 
 from reelskit.agents.skills import discover
 from reelskit.project.assets import safe_relative_path
+from reelskit.schema import SpecError
 
 RECORD_NAME = ".reels-sync.json"
 TARGETS: dict[str, Path | None] = {
@@ -59,7 +60,7 @@ def sync(agent: str, root: Path) -> SyncResult:
         return SyncResult([], [])
     skills, problems = discover(root)
     if problems:
-        raise ValueError(f"skills have problems: {'; '.join(problems)}")
+        raise SpecError([f"skills have problems: {problems[0]}", *problems[1:]])
     target = root / folder
     previous = _read_record(target)
     sources = {

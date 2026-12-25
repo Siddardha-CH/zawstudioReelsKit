@@ -32,6 +32,7 @@ Codex, Claude Code and other agents working in this repository read this file.
 - Before a commit: `ruff check .`, `ruff format --check .`, `mypy` and `reels ci`.
 - Code explains itself through names and types. Do not add inline comments. Write a short docstring only when a function does something its signature cannot tell.
 - Every numeric production rule lives in `src/reelskit/standards.py` and has a test.
+- To read the result of a command, add `--json`: one object with `ok`, `messages` with stable codes, `files` and `data`. See [JSON output](docs/architecture/08-ui-ux.md#json-output).
 - New CLI command: a module in `src/reelskit/cli/` with `register()`, added to `COMMAND_GROUPS` in `app.py`.
 - New analytics event: add it to `KNOWN_EVENTS` in `src/reelskit/integrations/events.py` and to `docs/architecture/06-analytics-events.md`.
 - New provider: a class in `src/reelskit/film/`, an entry in `PROVIDERS` and a section in `docs/architecture/03-providers.md`.

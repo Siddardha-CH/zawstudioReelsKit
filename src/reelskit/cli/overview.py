@@ -1,11 +1,9 @@
 from __future__ import annotations
 
 import argparse
-import json
 import shutil
 from collections.abc import Iterator, Sequence
 from dataclasses import asdict
-from datetime import datetime
 from pathlib import Path
 
 from reelskit.ci import EXAMPLES
@@ -67,36 +65,22 @@ def _quoted(path: str) -> str:
     return f'"{path}"' if " " in path else path
 
 
-def _notes(project: Project) -> Iterator[tuple[str, str]]:
-    """Return a stable code and a text for everything that needs a person."""
+def _notes(project: Project) -> Iterator[str]:
+    """Return a text for everything that needs a person."""
     name, check, render = _name(project), project.check, project.render
     if project.problem is not None:
-        yield "project.damaged", f"{name}: {shorten(project.problem, MAX_REASON)}"
+        yield f"the project {name} is damaged: {shorten(project.problem, MAX_REASON)}"
         return
     if check and check.result == "failed" and not check.outdated:
-        command = f"reels check {_quoted(project.folder)}"
-        yield "project.check_failed", f"{name}: {check.detail} in the last check, run `{command}`"
+        yield f"{name}: {check.detail} in the last check, run `reels check {_quoted(project.folder)}`"
     if render and render.result == "failed" and not render.outdated:
-        yield "project.render_failed", f"{name}: the last render failed: {render.detail}"
+        yield f"{name}: the last render failed: {render.detail}"
 
 
-def _print_json(projects: Sequence[Project], notes: Sequence[tuple[str, str]]) -> None:
-    result = {
-        "ok": True,
-        "messages": [{"level": "warning", "code": code, "text": text} for code, text in notes],
-        "files": [],
-        "data": {"projects": [asdict(project) | {"status": project.status} for project in projects]},
-    }
-    print(json.dumps(result, ensure_ascii=False, default=datetime.isoformat))
-
-
-def _print_text(projects: Sequence[Project], notes: Sequence[tuple[str, str]]) -> None:
-    if projects:
-        print(_table(projects))
-    if any(outcome.outdated for project in projects for outcome in (project.render, project.check) if outcome):
-        print("\nold: the project changed after this render or check, so do it again.")
-    for _, text in notes:
-        console.warning(printable(text))
+def _text(projects: Sequence[Project]) -> str:
+    outcomes = [outcome for project in projects for outcome in (project.render, project.check) if outcome]
+    old = "\n\nold: the project changed after this render or check, so do it again."
+    return _table(projects) + (old if any(outcome.outdated for outcome in outcomes) else "")
 
 
 def _explain_empty_list(home: Path, found: Sequence[Project]) -> None:
@@ -104,11 +88,11 @@ def _explain_empty_list(home: Path, found: Sequence[Project]) -> None:
         tip = "`reels init my-first-film`, or open a terminal in the folder that holds work/"
         if home != workspace.PROJECTS:
             tip = f"`reels init my-first-film --projects-root {_quoted(home.as_posix())}`"
-        print(f"No projects in {home.as_posix()}. Create one with {tip}.")
+        console.show(f"No projects in {home.as_posix()}. Create one with {tip}.")
         return
-    print(f"No failed projects in {len(found)}.")
+    console.show(f"No failed projects in {len(found)}.")
     if unchecked := sum(project.status != "passed" for project in found):
-        print(f"{unchecked} of them have no valid check, run `reels list` to see them.")
+        console.show(f"{unchecked} of them have no valid check, run `reels list` to see them.")
 
 
 def _list(args: argparse.Namespace) -> int:
@@ -116,17 +100,16 @@ def _list(args: argparse.Namespace) -> int:
     homes = dict.fromkeys([args.projects_root, *([EXAMPLES] if args.examples else [])])
     found = overview.ordered(overview.read_projects(homes), args.sort)
     projects = [project for project in found if not args.failed or project.status in ("damaged", "failed")]
-    notes = [note for project in projects for note in _notes(project)]
-    if args.examples and not EXAMPLES.is_dir():
-        notes.append(
-            ("examples.missing", "no examples/ here: they are in the main folder of a clone of the repository")
-        )
-    if args.json:
-        _print_json(projects, notes)
-        return 0
-    if not projects:
+    if projects:
+        values = [asdict(project) | {"status": project.status} for project in projects]
+        console.show(_text(projects), projects=values)
+    else:
+        console.provide(projects=[])
         _explain_empty_list(args.projects_root, found)
-    _print_text(projects, notes)
+    for note in [note for project in projects for note in _notes(project)]:
+        console.warning(printable(note))
+    if args.examples and not EXAMPLES.is_dir():
+        console.warning("no examples/ here: they are in the main folder of a clone of the repository")
     return 0
 
 
@@ -138,5 +121,4 @@ def register(commands: Commands) -> None:
     command.add_argument("--examples", action="store_true", help="also show the shared samples in examples/")
     command.add_argument("--sort", choices=tuple(overview.ORDERS), default="name", help="order of the rows")
     command.add_argument("--failed", action="store_true", help="show only damaged and failed projects")
-    command.add_argument("--json", action="store_true", help="print one JSON object instead of the table")
     command.set_defaults(handler=_list)

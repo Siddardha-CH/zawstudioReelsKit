@@ -13,7 +13,7 @@ _EXPECTED = {str: "text", int: "a whole number", float: "a number", bool: "true 
 
 
 class SpecError(ValueError):
-    """Every problem found in one project file."""
+    """Every problem found at once, for example in one project file. Each of them is a text of its own."""
 
     def __init__(self, problems: list[str]) -> None:
         super().__init__("; ".join(problems))

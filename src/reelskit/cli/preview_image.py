@@ -108,6 +108,18 @@ def _describe(source: Source, reason: str | None) -> str:
     return f"Source: {part} of {source.file}\n{unchecked}. After a change there run `reels render` first."
 
 
+def _result_values(request: Request, source: Source, result: Result) -> dict[str, object]:
+    recipe = result.recipe
+    return {
+        "file_size_mb": result.size / 1e6,
+        "max_file_size_mb": request.limit / 1e6,
+        "width": recipe.width,
+        "height": source.picture_height(recipe.width),
+        "fps": float(recipe.fps),
+        "detail": recipe.detail.name,
+    }
+
+
 def _describe_result(request: Request, source: Source, result: Result) -> str:
     recipe = result.recipe
     picture = f"{recipe.width} x {source.picture_height(recipe.width)} px, {rate_name(recipe.fps)} fps"
@@ -130,14 +142,17 @@ def _preview_image(args: argparse.Namespace) -> int:
         else:
             source, render = _draft(args, path, Path(folder) / "draft.mp4")
         recipes = plan(request, source)
-        print(_describe(source, reason))
+        console.show(_describe(source, reason))
+        end = source.part.start + source.part.duration
+        console.provide(part={"from_s": source.part.start, "to_s": end}, draft_reason=reason)
         with replacing(out) as target:
             if render is not None:
                 render()
             result = save(request, source, recipes, encoder, target)
-    console.success(f"saved {out}: {_describe_result(request, source, result)}")
+    console.success(f"saved the preview image, {_describe_result(request, source, result)}: {out}")
     reductions = result.recipe.reductions(recipes[0])
-    print(f"Reduced to fit the limit: {', '.join(reductions) or 'nothing'}.")
+    console.show(f"Reduced to fit the limit: {', '.join(reductions) or 'nothing'}.", reductions=reductions)
+    console.provide(**_result_values(request, source, result))
     return 0
 
 

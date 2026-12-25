@@ -17,13 +17,16 @@ from reelskit.sound.meter import (
 )
 
 
-def measure_or_explain(file: Path) -> SoundLevels | None:
+def measure_or_explain(file: Path, target: float) -> SoundLevels | None:
     """Measure a finished file, or print why it has no loudness."""
+    console.provide(loudness_lufs=None, target_lufs=target)
     try:
-        return measure(file)
+        sound = measure(file)
     except (NoSoundTrackError, NoLoudnessError) as error:
         print(console.status(False, str(error)))
         return None
+    console.provide(loudness_lufs=sound.integrated, true_peak_db=sound.peak)
+    return sound
 
 
 def print_loudness(lufs: float, target: float, meaning: str = "") -> int:
@@ -52,14 +55,16 @@ def warn_about_peak(sound: SoundLevels, target: float) -> bool:
 
 def print_report(file: Path, target: float) -> int:
     """Print every level of a finished file. Only the integrated loudness decides about the exit code."""
-    sound = measure_or_explain(file)
+    console.provide(file=file)
+    sound = measure_or_explain(file, target)
     if sound is None:
         return 1
     code = print_loudness(sound.integrated, target, ": the average of the whole file, also called integrated loudness")
     if not warn_about_peak(sound, target):
         meaning = "the highest point of the sound wave, also between two samples"
         console.success(f"true peak {sound.peak:.1f} dB (limit {TRUE_PEAK_DB:g}): {meaning}")
-    print("\n".join(describe_changes(sound)))
+    values = {"loudness_range_lu": sound.spread, "moments": sound.moments}
+    console.show("\n".join(describe_changes(sound)), **values)
     return code
 
 

@@ -7,7 +7,7 @@ from reelskit.cli import console
 from reelskit.cli.arguments import Commands
 from reelskit.cli.checks import require_engine_file
 from reelskit.delivery.file_type import require_type
-from reelskit.project.credits import full_text, review
+from reelskit.project.credits import full_text, post_text, review
 from reelskit.project.used_assets import used_assets
 
 
@@ -43,7 +43,7 @@ def _credits(args: argparse.Namespace) -> int:
     if found.problems:
         return console.report(found.problems, "")
     text = full_text(found.credits)
-    print(text)
+    console.show(text, credits=found.credits, post=post_text(found.credits))
     if out is not None:
         _save(text, out)
     console.success(f"media and font files in the film: {len(found.credits)}. This is help and not legal advice")

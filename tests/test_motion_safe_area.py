@@ -43,7 +43,7 @@ def every_moment(show: Show) -> list[Moment]:
 
 
 def problems(show: Show, zones: Zones = ZONES) -> list[str]:
-    return safe_area.problems(every_moment(show), zones)
+    return safe_area.problems(safe_area.texts_outside(every_moment(show), zones))
 
 
 def film_page(show: Show, unread: bool = False) -> mock.Mock:
@@ -199,7 +199,7 @@ class LookTests(unittest.TestCase):
 
             moments = safe_area.look(MotionSpec("page.html", 3), film_page(show))
             with self.subTest(film=film):
-                self.assertEqual(safe_area.problems(moments, ZONES), problems(show))
+                self.assertEqual(safe_area.problems(safe_area.texts_outside(moments, ZONES)), problems(show))
 
     def test_readings_fit_every_platform(self) -> None:
         for name, platform in PLATFORMS.items():

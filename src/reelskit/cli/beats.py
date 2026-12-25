@@ -42,6 +42,7 @@ def show_distances(project_dir: Path) -> None:
     """Print how far every scene change is from the nearest beat."""
     spec, times = _text_film(project_dir), _saved_beats(project_dir)
     rows: list[tuple[str, str, str]] = []
+    values = []
     near = 0
     for change in cuts.changes(spec):
         late = cuts.late(change.frame, times, spec.fps)
@@ -49,8 +50,9 @@ def show_distances(project_dir: Path) -> None:
         near += round(abs(late) * spec.fps, 6) <= 1
         distance = f"{abs(late) * 1000:.0f} ms ({abs(late) * spec.fps:.1f} frames){side if round(late, 3) else ''}"
         rows.append((f"{change.frame / spec.fps:.3f}", str(change), distance))
-    print(console.table(("second", "change", "distance from the nearest beat"), rows))
-    print(f"{near} of {len(rows)} scene changes are within one frame of a beat at {spec.fps} fps")
+        values.append({"second": round(change.frame / spec.fps, 3), "change": str(change), "late_s": round(late, 3)})
+    console.show(console.table(("second", "change", "distance from the nearest beat"), rows), beat_distances=values)
+    console.show(f"{near} of {len(rows)} scene changes are within one frame of a beat at {spec.fps} fps")
 
 
 def _result(move: cuts.Move, fps: int) -> str:
@@ -58,6 +60,16 @@ def _result(move: cuts.Move, fps: int) -> str:
         return f"stays, {move.obstacle}"
     frames = move.frame - move.change.frame
     return f"moves {frames * 1000 / fps:+.0f} ms ({frames:+d} frames)" if frames else "is on a beat"
+
+
+def _values(move: cuts.Move, fps: int) -> dict[str, object]:
+    return {
+        "second": round(move.change.frame / fps, 3),
+        "new_second": round(move.frame / fps, 3),
+        "change": str(move.change),
+        "frames": move.frame - move.change.frame,
+        "obstacle": move.obstacle or None,
+    }
 
 
 def _write(path: Path, moves: list[cuts.Move], fps: int) -> Path:
@@ -75,15 +87,17 @@ def _snap(project_dir: Path, spec: FilmSpec, limit: float, confirmed: bool) -> i
         (f"{move.change.frame / fps:.3f}", f"{move.frame / fps:.3f}", str(move.change), _result(move, fps))
         for move in moves
     ]
-    print(console.table(("second", "new second", "change", "plan"), rows))
+    table = console.table(("second", "new second", "change", "plan"), rows)
+    console.show(table, plan=[_values(move, fps) for move in moves])
     path = project_dir / "data" / "film.json"
     if all(move.frame == move.change.frame for move in moves):
-        print(f"Nothing to move, {path} stays as it is")
+        console.show(f"Nothing to move, {path} stays as it is")
     elif confirmed:
         copy = _write(path, moves, fps)
+        console.wrote(copy)
         console.success(f"new times saved in {path}, the old file is {copy.name}")
     else:
-        print(f"This is only a plan. Add --yes to write it to {path}")
+        console.show(f"This is only a plan. Add --yes to write it to {path}")
     return 0
 
 
@@ -91,12 +105,15 @@ def _find(args: argparse.Namespace) -> None:
     per_bar = args.beats_per_bar or beats.BEATS_PER_BAR
     found = beats.find(args.project_dir, args.file, args.first_bar, per_bar)
     content, end = found.content, found.start_s + found.seconds
-    print(f"music: {content.file}, from {found.start_s:g} to {end:g} s")
-    print(f"tempo: {content.bpm:.1f} BPM, confidence {found.confidence:.2f} on a scale from 0 to 1")
+    music = {"file": content.file, "from_s": found.start_s, "to_s": end}
+    console.show(f"music: {content.file}, from {found.start_s:g} to {end:g} s", music=music)
+    tempo = f"tempo: {content.bpm:.1f} BPM, confidence {found.confidence:.2f} on a scale from 0 to 1"
+    console.show(tempo, tempo_bpm=content.bpm, confidence=found.confidence)
+    console.provide(beats=content.beats, bars=content.bars)
     if found.silence_s:
         console.warning(f"the music is {found.silence_s:.1f} s shorter than the film and does not repeat")
     if args.first_bar is None:
-        print(f"bars: a guess with {per_bar} beats in each, --first-bar <second> corrects it")
+        console.show(f"bars: a guess with {per_bar} beats in each, --first-bar <second> corrects it")
     beats.save(args.project_dir, content)
     target = beats.path_of(args.project_dir)
     console.success(f"{len(content.beats)} beats and {len(content.bars)} first beats of bars saved in {target}")

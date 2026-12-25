@@ -9,7 +9,7 @@ from dataclasses import asdict, replace
 from functools import partial
 from pathlib import Path
 
-from reelskit.cli import checks, console, safe_area, versions
+from reelskit.cli import checks, console, json_data, safe_area, versions
 from reelskit.cli.arguments import Commands, positive
 from reelskit.cli.loudness import measure_or_explain, print_loudness, print_report, warn_about_peak
 from reelskit.delivery.file_type import require_type
@@ -44,7 +44,7 @@ FAILURE_REASONS: tuple[tuple[type[BaseException], str], ...] = (
 
 
 def _report_loudness(file: Path, target: float) -> int:
-    sound = measure_or_explain(file)
+    sound = measure_or_explain(file, target)
     if sound is None:
         return 1
     code = print_loudness(sound.integrated, target)
@@ -54,6 +54,7 @@ def _report_loudness(file: Path, target: float) -> int:
 
 def _report_file_size(file: Path, platform: Platform) -> int:
     megabytes = file.stat().st_size / 1e6
+    console.provide(file_size_mb=megabytes, max_file_size_mb=platform.max_megabytes)
     ok = platform.max_megabytes is None or megabytes <= platform.max_megabytes
     limit = "no stated limit" if platform.max_megabytes is None else f"limit {platform.max_megabytes} MB"
     print(console.status(ok, f"file size {megabytes:.1f} MB ({platform.name}: {limit})"))
@@ -76,6 +77,7 @@ def _warn_about_parts(args: argparse.Namespace, path: Path, out: Path, settings:
     except (OSError, RuntimeError, ValueError) as error:
         console.warning(f"the film was not checked for black, frozen and silent parts: {error}")
         return
+    console.provide(unexpected_parts=found)
     if not found:
         console.success("no unexpected black, frozen or silent parts")
         return
@@ -104,6 +106,7 @@ def _logged(
     }
     if span is not None:
         details |= {"preview": True, "from": span.start, "to": span.start + span.duration}
+    console.provide(engine=provider, preview=span and {"from_s": details["from"], "to_s": details["to"]})
     log = EventLog(Path.cwd() / workspace.EVENTS)
     log.append(Event("render_started", project, details))
     started = time.monotonic()
@@ -160,6 +163,7 @@ def _render_motion(args: argparse.Namespace, path: Path, out: Path, settings: Se
 def _report_voice(spec: film.FilmSpec, root: Path) -> None:
     """Say how clear the voice is over the music, before the long part of a render."""
     difference = voice_over_music(spec, root)
+    console.provide(voice_over_music_db=difference)
     if difference is None:
         return
     decibels = round(difference)
@@ -219,7 +223,8 @@ def _render(args: argparse.Namespace) -> int:
     settings = resolve(project, Choice(args.fps, args.size, args.quality))
     for problem in settings.footage_warnings:
         console.warning(problem)
-    print(f"Settings: {settings}")
+    console.provide(project=project, film_file=path)
+    console.show(f"Settings: {settings}", settings=json_data.render_settings(settings))
     for conflict in settings.platform.conflicts(settings.size):
         print(f"Note: {conflict}.")
     engine = _render_motion if path.name == "motion.json" else _render_film
@@ -266,6 +271,7 @@ def _frames(args: argparse.Namespace) -> int:
     require_type(out, ".png")
     draw = _motion_sheet if path.name == "motion.json" else _film_sheet
     times = draw(args, path, out)
+    console.provide(times_s=times)
     console.success(f"saved a sheet of {len(times)} frames: {out}")
     return 0
 

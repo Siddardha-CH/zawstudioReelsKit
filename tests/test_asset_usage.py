@@ -210,7 +210,7 @@ class UsageTests(unittest.TestCase):
         usage = find_usage(self.root, [missing, Source(source, "spring")], [asset], self.problems)
         self.assertEqual(usage, {asset: CERTAIN})
         self.assertEqual(len(self.problems), 1)
-        self.assertIn(f"cannot read {FILM}/gone.js, so the assets that it uses can look unused", self.problems[0])
+        self.assertRegex(self.problems[0], rf"^cannot read {FILM}/gone\.js \(.+\), so the assets that it uses can look")
 
     def test_manifests_and_briefs_prove_no_use(self) -> None:
         for name, expected in (

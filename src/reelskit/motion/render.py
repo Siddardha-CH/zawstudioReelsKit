@@ -94,7 +94,7 @@ def _run(command: list[str], data: bytes | None = None, check: Callable[[], None
         errors = _errors(process, data, check)
     if process.returncode != 0:
         _await_interrupt()
-        raise MotionError(errors or "ffmpeg failed")
+        raise MotionError(f"ffmpeg failed: {errors}" if errors else "ffmpeg failed")
 
 
 def packages_fix() -> str:
@@ -187,7 +187,7 @@ def _encode_chunk(camera: Camera, frames: range, spec: MotionSpec, target: Path,
                 break
         errors = _errors(process, check=stop.check)
     if process.returncode != 0:
-        raise MotionError(errors)
+        raise MotionError(f"ffmpeg failed: {errors}")
 
 
 def _segment_list(folder: Path, segments: list[Path]) -> Path:

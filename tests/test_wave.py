@@ -69,7 +69,7 @@ class WaveTests(unittest.TestCase):
             [
                 "Sound: read from the finished film reel.mp4",
                 "Scene changes: 1, written in film.json",
-                f"[OK] saved the picture of the sound, places to check: 2: {out}",
+                f"[OK] saved the picture of the sound, 2 places to check: {out}",
             ],
         )
 

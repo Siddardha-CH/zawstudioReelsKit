@@ -290,7 +290,7 @@ def find_usage(root: Path, sources: Sequence[Source], assets: Iterable[str], pro
         try:
             content = _read(root, path, problems)
         except OSError as error:
-            problems.append(f"cannot read {path}, so the assets that it uses can look unused: {error.strerror}")
+            problems.append(f"cannot read {path} ({error.strerror}), so the assets that it uses can look unused")
             continue
         used = _used_in(content, {"", dirname(path), *pages.get(user, ())}, index, root)
         for asset in used.certain - {path}:

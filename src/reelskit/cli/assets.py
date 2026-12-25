@@ -28,6 +28,7 @@ def _warn_about_skipped_files() -> None:
 def _verify(_: argparse.Namespace) -> int:
     root = Path.cwd() / workspace.ASSETS
     records = assets.load_manifest(root)
+    console.provide(entries=len(records))
     return console.report(assets.verify(root, records), f"assets: {len(records)} entries match the manifest")
 
 
@@ -58,6 +59,8 @@ def _scan(_: argparse.Namespace) -> int:
     root = Path.cwd() / workspace.ASSETS
     result = assets.scan(root)
     assets.save_manifest(root, result.records)
+    console.wrote(workspace.ASSETS / assets.MANIFEST_NAME)
+    console.provide(entries=len(result.records))
     _report_changes(result)
     console.success(f"saved {len(result.records)} entries. Fill in the license and source fields by hand.")
     return 0

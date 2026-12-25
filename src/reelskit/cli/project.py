@@ -4,7 +4,7 @@ import argparse
 from pathlib import Path
 
 from reelskit import doctor
-from reelskit.cli import console, safe_area
+from reelskit.cli import console, json_data, safe_area
 from reelskit.cli.arguments import Commands
 from reelskit.cli.beats import show_distances
 from reelskit.cli.checks import name_access
@@ -47,12 +47,14 @@ def _check(args: argparse.Namespace) -> int:
     motion = args.project_dir / "data" / "motion.json"
     if not problems and motion.is_file():
         name_access(load_spec(motion))
-    for note in [] if problems else warnings(args.project_dir):
+    notes = [] if problems else warnings(args.project_dir)
+    for note in notes:
         console.warning(note)
     if args.beats and not problems:
         show_distances(args.project_dir)
     if args.deep and not problems:
         problems = safe_area.film_problems(args.project_dir)
+    console.provide(**json_data.checked_project(args.project_dir, problems, notes))
     record_check(args.project_dir, problems)
     return console.report(problems, "configuration and margins are valid")
 

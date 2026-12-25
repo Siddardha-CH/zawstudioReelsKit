@@ -132,7 +132,7 @@ class FileTests(unittest.TestCase):
         touch(self.root / "work/projects/client/video 1.mp4")
         with self.assertRaises(MotionError) as error:
             clips.read_cut(page_clip(path="/work/projects/client/video%201.mp4"), self.access(), 30)
-        message = f'clip("../assets/a.mp4"): cannot load work/projects/client/video 1.mp4: {OUTSIDE}'
+        message = f'cannot load work/projects/client/video 1.mp4 of clip("../assets/a.mp4"): {OUTSIDE}'
         self.assertEqual(str(error.exception), message)
 
     def test_missing_clip_is_named(self) -> None:
@@ -323,9 +323,9 @@ class PrepareTests(unittest.TestCase):
 
     def test_errors_of_ffmpeg_are_explained(self) -> None:
         for transfer, reason, expected in (
-            ("", "Invalid data", r"cannot be cut into pictures: Invalid data"),
+            ("", "Invalid data", r"^cannot cut .+ into pictures: Invalid data"),
             ("smpte2084", "No such filter: 'zscale'", "is an HDR video, and this ffmpeg has no zscale filter"),
-            ("smpte2084", "Invalid data", r"cannot be cut into pictures: Invalid data"),
+            ("smpte2084", "Invalid data", r"^cannot cut .+ into pictures: Invalid data"),
         ):
             self.recording = Recording(1080, 1920, transfer=transfer)
             folder = Path(self.enterContext(tempfile.TemporaryDirectory()))

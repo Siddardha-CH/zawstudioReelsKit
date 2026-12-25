@@ -1,0 +1,1 @@
+Every command accepts `--json` and prints one JSON object with its messages, the files that it wrote and its values. Each message has a stable code such as `margin.right`, so scripts and agents no longer have to read the text.

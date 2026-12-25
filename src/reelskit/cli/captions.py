@@ -29,6 +29,7 @@ def _captions(args: argparse.Namespace) -> int:
         if encoding != "UTF-8":
             print(f"Note: {source.name} was read as {encoding}. Check the special characters.")
         items, problems = caption_formats.parse(text, source.suffix)
+    console.provide(captions=len(items))
     problems += captions.timing_problems(items, film_length(args.project_dir))
     for note in caption_notes(args.project_dir, items):
         console.warning(note)

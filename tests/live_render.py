@@ -23,6 +23,7 @@ from unittest import mock
 
 from live_support import (
     DASH_LIST,
+    STOPPED_COMMAND,
     STRIPES,
     LiveTestCase,
     bright_rows,
@@ -717,6 +718,31 @@ class TextFilmTests(PaletteTestCase):
         still = {"kind": "frozen", "start": 0.5, "end": 4}
         self.write("work/projects/text/data/reel.json", reel | {"allowed_parts": [still]})
         self.assertEqual(self.warnings(scenes=[self.film["scenes"][0] | {"end": 0.5}]), [])
+
+    def test_render_describes_a_text_film_in_json(self) -> None:
+        self.write("work/projects/text/data/film.json", self.film)
+        command = (sys.executable, "-m", "reelskit", "render", self.project, "--json", "--quality", "draft")
+        result = run(*command, "--size", "720p", cwd=self.root)
+        content = json.loads(result.stdout)
+        self.assertEqual((result.returncode, result.stderr, content["ok"]), (0, "", True), result.stdout)
+        codes = [message["code"] for message in content["messages"]]
+        self.assertEqual(codes, ["render.done", "render.file_size", "picture.none", "loudness.measured"])
+        out = self.project / "out/text.mp4"
+        self.assertEqual([Path(file).resolve() for file in content["files"]], [out.resolve()])
+        data = content["data"]
+        self.assertEqual((data["engine"], data["settings"]["fps"], data["settings"]["width"]), ("ffmpeg", 30, 720))
+        self.assertEqual((data["file_size_mb"], data["target_lufs"]), (out.stat().st_size / 1e6, -14))
+        self.assertAlmostEqual(data["loudness_lufs"], data["target_lufs"], delta=1)
+
+    def test_stopped_render_still_gives_json(self) -> None:
+        self.write("work/projects/text/data/film.json", self.film)
+        film = self.old_film(self.project)
+        result = run(
+            sys.executable, "-c", STOPPED_COMMAND, film.parent, "--json", "render", self.project, cwd=self.root
+        )
+        content = json.loads(result.stdout)
+        self.assertEqual((result.returncode, content["ok"], content["files"]), (130, False, []), result.stderr)
+        self.assertEqual(content["messages"][-1]["code"], "command.stopped")
 
     def test_preview_matches_the_same_part_of_the_film(self) -> None:
         self.write("work/projects/text/data/film.json", self.film)
@@ -1655,6 +1681,21 @@ class MotionFilmTests(LiveTestCase):
         self.assertEqual(streams["audio"]["channels"], 2)
         self.assertGreater(picture_distance((out, 0), (out, 1.5)), 2)
 
+    def test_score_that_prints_does_not_break_the_json(self) -> None:
+        score = "work/projects/motion/film/score.py"
+        program = "subprocess.run([sys.executable, '-c', 'print(\"a program\")'], check=True)"
+        self.write(score, f"import subprocess\nimport sys\n{SCORE}\nprint('a score')\n{program}\n")
+        self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 3, "score": score})
+        command = (sys.executable, "-m", "reelskit", "--json", "render", self.project, "--from", "1", "--to", "2")
+        result = run(*command, "--quality", "draft", "--size", "720p", "--workers", "2", cwd=self.root)
+        content = json.loads(result.stdout)
+        self.assertEqual((result.returncode, content["ok"]), (0, True), result.stdout + result.stderr)
+        self.assertEqual(content["messages"][-1]["code"], "render.preview")
+        self.assertIn("a program", result.stderr)
+        self.assertEqual([Path(file).name for file in content["files"]], ["motion.preview.mp4"])
+        data = content["data"]
+        self.assertEqual((data["engine"], data["preview"]), ("motion", {"from_s": 1, "to_s": 2}))
+
     def test_different_lengths_give_one_warning_before_the_first_frame(self) -> None:
         self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 3})
         self.write("work/projects/motion/film/film.js", LONGER_PAGE)
@@ -2345,7 +2386,7 @@ class ClipFilmTests(LiveTestCase):
             ("broken.mp4", "{}", "", "is damaged, not fully copied or not a video"),
             ("list.mpd", "{}", "", '/list.mpd") is damaged, not fully copied or not a video'),
             ("list.mp4", "{}", "", '/list.mp4") is damaged, not fully copied or not a video'),
-            ("../../private/1.mp4", "{}", "", "private/1.mp4: it is outside the project and work/assets/"),
+            ("../../private/1.mp4", "{}", "", 'private/1.mp4"): it is outside the project and work/assets/'),
             (
                 "numbers.mp4",
                 "{ from: 1 }",

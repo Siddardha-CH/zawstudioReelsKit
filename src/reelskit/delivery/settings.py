@@ -111,7 +111,7 @@ def resolve(project: Path, choice: Choice, advice: Advice | None = None) -> Sett
     """
     config = read_json(project / "data" / "reel.json")
     if found := problems(config):
-        raise ValueError(f"reel.json: {'; '.join(found)}")
+        raise SpecError([f"reel.json: {problem}" for problem in found])
     allowed = allowed_parts(config)
     path = engine_file(project)
     engine = read_json(path) if path else {}

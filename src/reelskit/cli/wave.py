@@ -24,17 +24,21 @@ def _wave(args: argparse.Namespace) -> int:
     checks.require_renderable(spec)
     fps = resolve(project, Choice(size="1080p")).fps
     timeline = read_timeline(project, path, spec)
-    print(f"Sound: {timeline.sound_source}")
+    console.show(f"Sound: {timeline.sound_source}", sound_source=timeline.sound_source)
     if timeline.changes is None:
         advice = "render the film with `reels render` to compare the hits with them"
         console.warning(f"scene changes are {timeline.change_source}: {advice}")
+        console.provide(scene_changes=None)
     else:
-        print(f"Scene changes: {len(timeline.changes)}, {timeline.change_source}")
+        found = f"Scene changes: {len(timeline.changes)}, {timeline.change_source}"
+        console.show(found, scene_changes=timeline.changes)
     marks = find_marks(timeline.levels, timeline.hits, timeline.changes or (), fps)
     for number, mark in enumerate(marks, start=1):
         console.warning(f"{number}. {mark}")
     save_picture(timeline, marks, out)
-    console.success(f"saved the picture of the sound, places to check: {len(marks)}: {out}")
+    console.provide(change_source=timeline.change_source, places=marks)
+    count = "1 place" if len(marks) == 1 else f"{len(marks)} places"
+    console.success(f"saved the picture of the sound, {count} to check: {out}")
     return 0
 
 

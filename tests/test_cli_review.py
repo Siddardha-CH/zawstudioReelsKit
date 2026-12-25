@@ -46,7 +46,7 @@ class ReviewCommandTests(unittest.TestCase):
         self.assertEqual(self.review(), 0)
         page = self.project / "out" / "reel.review.html"
         self.assertEqual(page.read_text("utf-8"), "reel.mp4 1080")
-        self.assertIn(f"[OK] saved the review page: {page} (0.0 MB, film 540 x 960)", self.output.getvalue())
+        self.assertIn(f"[OK] saved the review page, 0.0 MB, film 540 x 960: {page}", self.output.getvalue())
 
     def test_film_and_page_can_be_named(self) -> None:
         touch(Path("cut.mp4"))

@@ -28,37 +28,50 @@ def _users(report: AssetReport, asset: Asset) -> str:
     return ", ".join([*sorted(certain), *(f"maybe {user}" for user in sorted(maybe))]) or "nobody"
 
 
-def _print_section(title: str, headers: Sequence[str], rows: Sequence[Sequence[str]], total: int) -> None:
-    print(f"{title}\n\n{console.table(headers, rows)}")
+def _section(title: str, headers: Sequence[str], rows: Sequence[Sequence[str]], total: int) -> str:
+    text = f"{title}\n\n{console.table(headers, rows)}\n"
     if hidden := total - len(rows):
-        print(f"... and {_count(hidden, 'more file')}, add --all to see everything")
-    print()
+        text += f"... and {_count(hidden, 'more file')}, add --all to see everything\n"
+    return text
 
 
-def _print_groups(report: AssetReport, title: str, groups: Sequence[Sequence[Asset]], limit: int) -> None:
-    """Print groups of files. Only the first group can be cut, because a file says nothing without its partner."""
+def _groups(report: AssetReport, title: str, groups: Sequence[Sequence[Asset]], limit: int) -> list[str]:
+    """Describe groups of files. Only the first group can be cut, because a file says nothing without its partner."""
     rows = [
         (str(number), _size([asset]), asset.path, _users(report, asset))
         for number, group in enumerate(groups, 1)
         for asset in group
     ]
     if not rows:
-        return
+        return []
     cut = rows[limit][0] if limit < len(rows) else ""
     shown = [row for row in rows[:limit] if row[0] != cut or cut == "1"]
     title = f"{title} ({_count(len(groups), 'group')})"
-    _print_section(title, ("Group", "Size", "File", "Used by"), shown, len(rows))
+    return [_section(title, ("Group", "Size", "File", "Used by"), shown, len(rows))]
 
 
-def _print_files(title: str, assets: Sequence[Asset], limit: int, report: AssetReport | None = None) -> None:
-    """Print a list of files. With a report it also says who can use each one."""
+def _files(title: str, assets: Sequence[Asset], limit: int, report: AssetReport | None = None) -> list[str]:
+    """Describe a list of files. With a report it also says who can use each one."""
     headers = ("Size", "File", "Used by") if report else ("Size", "File")
     rows = [
         (_size([asset]), asset.path, _users(report, asset)) if report else (_size([asset]), asset.path)
         for asset in assets[:limit]
     ]
-    if rows:
-        _print_section(f"{title} ({_count(len(assets), 'file')}, {_size(assets)})", headers, rows, len(assets))
+    title = f"{title} ({_count(len(assets), 'file')}, {_size(assets)})"
+    return [_section(title, headers, rows, len(assets))] if rows else []
+
+
+def _values(report: AssetReport, assets: Sequence[Asset]) -> list[dict[str, object]]:
+    """Return what ``--json`` tells about each file."""
+    return [
+        {
+            "file": asset.path,
+            "bytes": asset.size,
+            "used_by": sorted(report.usage[asset.path].certain),
+            "maybe_used_by": sorted(report.usage[asset.path].maybe),
+        }
+        for asset in assets
+    ]
 
 
 def _report(args: argparse.Namespace) -> int:
@@ -74,12 +87,24 @@ def _report(args: argparse.Namespace) -> int:
             "Add --projects-root with the folder that holds your projects"
         )
     limit = len(report.assets) if args.all else SHORT_LIST
-    _print_groups(report, "Equal files", report.equal, limit)
-    _print_groups(report, "Pictures that look the same, compare them yourself", report.similar, limit)
     title = "Maybe used, named only in part or by an earlier version of a film"
-    _print_files(title, report.maybe_used, limit, report)
-    _print_files("Not used", report.unused, limit)
-    print(
+    sections = [
+        *_groups(report, "Equal files", report.equal, limit),
+        *_groups(report, "Pictures that look the same, compare them yourself", report.similar, limit),
+        *_files(title, report.maybe_used, limit, report),
+        *_files("Not used", report.unused, limit),
+    ]
+    values = {
+        "equal": [_values(report, group) for group in report.equal],
+        "similar": [_values(report, group) for group in report.similar],
+        "maybe_used": _values(report, report.maybe_used),
+        "unused": _values(report, report.unused),
+    }
+    if sections:
+        console.show("\n".join(sections), **values)
+    else:
+        console.provide(**values)
+    console.show(
         "Nothing was deleted. Look at a file before you delete it: a film that is packed, "
         "in another folder (--projects-root) or on another computer can still use it."
     )

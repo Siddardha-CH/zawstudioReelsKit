@@ -32,7 +32,7 @@ def _wanted(args: argparse.Namespace, settings: Settings) -> bool:
     if preview or not versions.keeps_versions(args.project_dir):
         return False
     if settings.quality.name == "draft":
-        print("Note: a draft is not saved as a version, add --keep to save it.")
+        console.show("Note: a draft is not saved as a version, add --keep to save it.")
         return False
     return True
 
@@ -108,6 +108,23 @@ def _compared(before: Sources, now: Sources) -> tuple[str, list[str]]:
     return state, changes + unclear
 
 
+def _values(version: SavedVersion, state: str, found: Sequence[str]) -> dict[str, object]:
+    """Return what ``--json`` tells about a version."""
+    return {
+        "number": version.number,
+        "film": version.film,
+        "rendered_at": version.details.rendered_at,
+        "kit_version": version.details.kit_version,
+        "note": version.details.note,
+        "settings": version.details.settings,
+        "measured": version.details.film,
+        "commit": version.details.sources.commit,
+        "uncommitted_changes": version.details.sources.uncommitted_changes,
+        "sources": state,
+        "differences": found,
+    }
+
+
 def _list(project: Path, saved: Sequence[SavedVersion]) -> None:
     """Print a table and, below it, which files differ from the ones that a version was made from."""
     now = _snapshot(project)
@@ -123,10 +140,13 @@ def _list(project: Path, saved: Sequence[SavedVersion]) -> None:
         )
         for version, (state, _) in zip(saved, compared, strict=True)
     ]
-    print(console.table(("Version", "Date", "Length", "Size", "Sources", "Note"), rows))
-    for version, (_, found) in zip(saved, compared, strict=True):
+    lines = [console.table(("Version", "Date", "Length", "Size", "Sources", "Note"), rows)]
+    values = []
+    for version, (state, found) in zip(saved, compared, strict=True):
+        values.append(_values(version, state, found))
         if found:
-            print(f"Since version {version.number}: {_shortened(found)}")
+            lines.append(f"Since version {version.number}: {_shortened(found)}")
+    console.show("\n".join(lines), versions=values)
 
 
 def _show(project: Path, version: SavedVersion) -> None:
@@ -142,9 +162,9 @@ def _show(project: Path, version: SavedVersion) -> None:
         ("Commit", f"{sources.commit}{unsaved}" if sources.commit else "none, git does not track this project"),
         ("Note", version.details.note or "none"),
     ]
-    _, found = _compared(sources, _snapshot(project))
+    state, found = _compared(sources, _snapshot(project))
     rows += [("Since then", change) for change in found or ["no file changed"]]
-    print(console.table((f"Version {version.number}", ""), rows))
+    console.show(console.table((f"Version {version.number}", ""), rows), version=_values(version, state, found))
 
 
 def _film_problem(version: SavedVersion) -> str | None:
@@ -162,14 +182,6 @@ def _warn_about_films(saved: Sequence[SavedVersion]) -> None:
             console.warning(f"{version.film.name} {problem}")
 
 
-def _confirmed(question: str) -> bool:
-    try:
-        return input(f"{question} [y/N] ").strip().lower() in {"y", "yes"}
-    except EOFError:
-        print(flush=True)
-        raise ValueError("nothing was removed, because nobody answered the question. Add --yes to skip it") from None
-
-
 def _remove(chosen: Sequence[SavedVersion], yes: bool) -> int:
     """Remove versions after a question. A film that is not the saved one any more stays."""
     changed = [version for version in chosen if version.is_changed]
@@ -177,12 +189,15 @@ def _remove(chosen: Sequence[SavedVersion], yes: bool) -> int:
         console.warning(f"{version.film.name} stays, because another program changed it. Delete it yourself")
     removable = [version for version in chosen if version not in changed]
     if not removable:
-        print("There is nothing to remove.")
+        console.show("There is nothing to remove.")
         return 1 if changed else 0
-    print("These versions will be removed for good:")
-    print(console.table(("Film", "Date", "Size", "Note"), [_removal_row(version) for version in removable]))
-    if not yes and not _confirmed(f"Remove {len(removable)} of the saved versions?"):
-        print("Nothing was removed.")
+    rows = [_removal_row(version) for version in removable]
+    table = console.table(("Film", "Date", "Size", "Note"), rows)
+    console.show(
+        f"These versions will be removed for good:\n{table}", to_remove=[version.film for version in removable]
+    )
+    if not yes and not console.confirmed(f"Remove {len(removable)} of the saved versions?", "nothing was removed"):
+        console.show("Nothing was removed.")
         return 0
     for version in removable:
         versions.remove(version)
@@ -224,7 +239,8 @@ def _versions(args: argparse.Namespace) -> int:
     elif saved:
         _list(project, saved)
     else:
-        print(f"There are no saved versions yet: {versions.HOW_TO_KEEP}.")
+        console.show(f"There are no saved versions yet: {versions.HOW_TO_KEEP}.")
+        console.provide(versions=[])
     return 0
 
 

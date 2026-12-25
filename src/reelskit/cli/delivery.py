@@ -3,7 +3,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from reelskit.cli import console
+from reelskit.cli import console, json_data
 from reelskit.cli.arguments import Commands
 from reelskit.delivery.profiles import CONTENT, PLATFORMS, QUALITIES, SIZES
 from reelskit.delivery.settings import Choice, recommend, resolve
@@ -21,7 +21,8 @@ def _recommend(args: argparse.Namespace) -> int:
         ("fps", str(advice.fps), str(settings.fps), settings.fps_source),
         ("size", str(advice.size), str(settings.size), settings.size_source),
     ]
-    print(console.table(("Setting", "Recommended", "Render uses", "Source"), rows))
+    values = {"recommended": json_data.recommendation(advice), "settings": json_data.render_settings(settings)}
+    console.show(console.table(("Setting", "Recommended", "Render uses", "Source"), rows), **values)
     print(f"\n{advice.fps} fps: {advice.fps_reason}.\n{advice.size.name}: {advice.size_reason}.")
     for note in (*advice.warnings, *settings.platform.conflicts(settings.size)):
         print(f"Note: {note}.")
@@ -49,7 +50,8 @@ def _profiles(_: argparse.Namespace) -> int:
         console.table(("Quality", "CRF", "Use it for"), qualities),
         console.table(("Platform", "Max width", "Max bitrate", "Max file", "Covered top / bottom"), platforms),
     )
-    print("\n\n".join(tables))
+    values = {"content": CONTENT, "sizes": SIZES, "qualities": QUALITIES, "platforms": PLATFORMS}
+    console.show("\n\n".join(tables), **values)
     return 0
 
 

@@ -45,18 +45,22 @@ def _describe(film: Path, part: Flashing) -> str:
     )
 
 
+def _moments(check: Check) -> list[dict[str, object]]:
+    return [
+        {
+            "start_s": round(part.span.start, 3),
+            "end_s": round(part.span.start + part.span.duration, 3),
+            "flashes": part.flashes,
+            "red": part.red,
+            "loops": part.loops,
+        }
+        for part in check.parts
+    ]
+
+
 def _report(check: Check) -> int:
     summary = f"{check.film.name} passes: no large area flashes more than {MAX_FLASHES_PER_S} times in one second"
     return console.report([_describe(check.film, part) for part in check.parts], summary)
-
-
-def _agrees(question: str) -> bool:
-    """Ask before writing a film. Without a keyboard the answer is no."""
-    try:
-        return input(f"{question} [y/N] ").strip().lower() in {"y", "yes"}
-    except EOFError:
-        print()
-        return False
 
 
 def _soften(check: Check, *, agreed: bool) -> int:
@@ -66,15 +70,20 @@ def _soften(check: Check, *, agreed: bool) -> int:
     out = flashing.softened_file(check.film)
     older = f" It replaces the older {out.name}." if out.exists() else ""
     question = f"Write a copy with weaker flashes to {out}? {check.film.name} stays as it is.{older}"
-    if not agreed and not _agrees(question):
-        print("Nothing was written. Answer y or add --yes to write the copy.")
+    if not agreed and not console.confirmed(question, "nothing was written"):
+        console.show("Nothing was written. Answer y or add --yes to write the copy.")
         return 1
-    print(f"Writing {out}. This can take as long as a render.")
-    code = _report(flashing.measure(flashing.soften(check)))
+    console.show(f"Writing {out}. This can take as long as a render.")
+    copy = flashing.measure(flashing.soften(check))
+    console.wrote(out)
+    console.provide(softened={"film": out, "moments": _moments(copy)})
+    code = _report(copy)
     if code:
-        print("The copy still flashes too much. Make the flashes smaller, slower or weaker in the film itself.")
+        console.show("The copy still flashes too much. Make the flashes smaller, slower or weaker in the film itself.")
     else:
-        print("Watch the whole copy before you publish it: the filter mixes frames, so fast parts can look gray.")
+        console.show(
+            "Watch the whole copy before you publish it: the filter mixes frames, so fast parts can look gray."
+        )
     return code
 
 
@@ -87,16 +96,20 @@ def _flashing(args: argparse.Namespace) -> int:
 
     check = flashing.measure(film)
     code = _report(check)
+    console.provide(film=film, limit_per_s=MAX_FLASHES_PER_S, moments=_moments(check))
     if check.parts:
         saved = flashing.save_frames(check)
-        print(f"Frames of these moments ({len(saved)}): {saved[0].parent}")
+        for frame in saved:
+            console.wrote(frame)
+        console.show(f"Frames of these moments ({len(saved)}): {saved[0].parent}")
         if args.soften:
             code = _soften(check, agreed=args.yes)
         else:
-            print("Make the flashes smaller, slower or weaker, or add --soften to get a copy with weaker flashes.")
+            advice = "or add --soften to get a copy with weaker flashes"
+            console.show(f"Make the flashes smaller, slower or weaker, {advice}.")
     else:
         flashing.remove_frames(film)
-    print(NOTE)
+    console.show(NOTE)
     return code
 
 

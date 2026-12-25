@@ -45,6 +45,7 @@ flowchart LR
 | `reels webhook serve` | integrations | receives webhooks on 127.0.0.1 |
 | `reels ci` | quality | runs all CI checks |
 | `reels version` | info | shows the version |
+| `reels <any command> --json` | all | prints one JSON object with the messages, their codes, the written files and the values, see [JSON output](08-ui-ux.md#json-output) |
 
 All JSON files are UTF-8. A BOM, the hidden mark that Windows PowerShell 5.1 and some editors put at the start of a file,
 is accepted in the files below and in `manifest.json`. The kit saves its files without it.
@@ -97,9 +98,9 @@ old: the project changed after this render or check, so do it again.
 | `--failed` | only damaged projects and those whose last check or render failed and is not old |
 | `--examples` | also the shared samples in `examples/` |
 | `--projects-root <folder>` | projects in another folder, as in `reels init` |
-| `--json` | one JSON object with `ok`, `messages`, `files` and `data`; `data.projects` has the facts of every project with full names and times, and `status`: `damaged`, `failed`, `outdated`, `unchecked` or `passed` |
 
 The command ends with `0` also when a project is damaged or failed, with `--failed` too. Use `reels check <folder>` when a script needs an exit code.
+For a program, `reels list --json` gives the same facts with full names and times, see [JSON output](08-ui-ux.md#json-output).
 A name that does not fit in the window loses its middle: `a-very-long-...k-version-2`. Outside of a terminal the table has at most 80 columns.
 
 ## Earlier versions of a film

@@ -49,7 +49,7 @@ class Moment:
 
 
 @dataclass(frozen=True, slots=True)
-class _Edge:
+class Edge:
     """Edge of a text that is the farthest outside at one moment. A negative distance means inside."""
 
     distance: float
@@ -65,7 +65,7 @@ class _Edge:
         return f'"{quote}" leaves the safe area by {self.distance:.0f} px at {self.time:g} s: {edge}'
 
 
-_ABSENT = _Edge(-math.inf)
+_ABSENT = Edge(-math.inf)
 _distance = attrgetter("distance")
 
 
@@ -103,26 +103,26 @@ def _outside(moment: Moment) -> set[str]:
     return {element for element, edge in edges if edge.distance > OUTSIDE_TOLERANCE}
 
 
-def _worst_edge(box: TextBox, time: float, zones: Zones) -> _Edge:
+def _worst_edge(box: TextBox, time: float, zones: Zones) -> Edge:
     width, height = LAYOUT_SIZE
     right, bottom = width - SAFE_MARGIN, height - zones.bottom
     edges = (
-        _Edge(SAFE_MARGIN - box.left, "left", box.left, SAFE_MARGIN, time, box.text),
-        _Edge(box.right - right, "right", box.right, right, time, box.text),
-        _Edge(zones.top - box.top, "top", box.top, zones.top, time, box.text),
-        _Edge(box.bottom - bottom, "bottom", box.bottom, bottom, time, box.text),
+        Edge(SAFE_MARGIN - box.left, "left", box.left, SAFE_MARGIN, time, box.text),
+        Edge(box.right - right, "right", box.right, right, time, box.text),
+        Edge(zones.top - box.top, "top", box.top, zones.top, time, box.text),
+        Edge(box.bottom - bottom, "bottom", box.bottom, bottom, time, box.text),
     )
     return max(edges, key=_distance)
 
 
-def _lasting(edges: Sequence[_Edge]) -> list[_Edge]:
+def _lasting(edges: Sequence[Edge]) -> list[Edge]:
     """Return the farthest edge that each text of an element keeps for the whole time limit.
 
     A text that flies through the margin is far outside, but only for a moment, so it does not count. A text that
     changes faster than the limit, such as a counter, gives one edge for all its values.
     """
-    steady: dict[str, _Edge] = {}
-    changing: list[_Edge] = []
+    steady: dict[str, Edge] = {}
+    changing: list[Edge] = []
     for start in range(len(edges) - WINDOW + 1):
         window = edges[start : start + WINDOW]
         edge = min(window, key=_distance)
@@ -135,15 +135,20 @@ def _lasting(edges: Sequence[_Edge]) -> list[_Edge]:
     return list(steady.values()) or ([max(changing, key=_distance)] if changing else [])
 
 
-def problems(moments: Sequence[Moment], zones: Zones) -> list[str]:
-    """Return one message for each text that stays outside the margins or under the interface of the platform."""
-    tracks: dict[str, list[_Edge]] = {}
+def texts_outside(moments: Sequence[Moment], zones: Zones) -> list[Edge]:
+    """Return the worst edge of each text that stays outside the margins or under the interface of the platform."""
+    tracks: dict[str, list[Edge]] = {}
     for index, moment in enumerate(moments):
         for box in moment.boxes:
             track = tracks.setdefault(box.element, [_ABSENT] * len(moments))
             track[index] = _worst_edge(box, moment.time, zones)
     found = [edge for track in tracks.values() for edge in _lasting(track)]
-    messages = [str(edge) for edge in sorted(found, key=attrgetter("time"))]
+    return sorted(found, key=attrgetter("time"))
+
+
+def problems(edges: Sequence[Edge]) -> list[str]:
+    """Return one message for each text, and one for all that are too many to name."""
+    messages = [str(edge) for edge in edges]
     if len(messages) > MAX_MESSAGES:
         messages[MAX_MESSAGES:] = [f"{len(messages) - MAX_MESSAGES} more texts leave the safe area"]
     return messages

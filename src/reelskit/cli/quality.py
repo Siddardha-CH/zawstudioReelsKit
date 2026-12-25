@@ -14,8 +14,9 @@ def _ci(args: argparse.Namespace) -> int:
     root = require_repository("reels ci", Path.cwd())
     with contextlib.chdir(root):
         results = ci.run(root, include_tests=not args.skip_tests)
+    console.provide(checks=results)
     for result in results:
-        print(console.status(result.ok, f"{result.name}: {result.message}"))
+        console.row(result.ok, result.name, result.message)
     failed = [result.name for result in results if not result.ok]
     print(console.status(not failed, f"CI: failed checks: {', '.join(failed)}" if failed else "CI: all checks passed"))
     return 1 if failed else 0
@@ -23,6 +24,8 @@ def _ci(args: argparse.Namespace) -> int:
 
 def _doctor(_: argparse.Namespace) -> int:
     findings = doctor.examine(Path.cwd())
+    ready = doctor.ready_engines(findings)
+    console.provide(checks=findings, ready_engines=ready)
     for finding in findings:
         if finding.optional and not finding.ok:
             print(f"[--] {finding.name}: {finding.message}, optional\n       Install: {finding.fix}")
@@ -30,7 +33,6 @@ def _doctor(_: argparse.Namespace) -> int:
         print(console.status(finding.ok, f"{finding.name}: {finding.message}"))
         if not finding.ok:
             print(f"       Fix: {finding.fix}")
-    ready = doctor.ready_engines(findings)
     print(console.status(bool(ready), f"ready engines: {', '.join(ready) or 'none'}"))
     return 0 if ready else 1
 

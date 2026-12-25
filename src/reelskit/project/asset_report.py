@@ -102,7 +102,7 @@ def _project_folder(root: Path, folder: Path) -> Path:
         raise ValueError(f"cannot find the folder {folder}, give the folder that holds the projects")
     if not place.is_relative_to(root.resolve()):
         raise ValueError(
-            f"{folder} is outside of {root}, run the command in a folder that holds work/ and {folder.name}/"
+            f"the folder {folder} is outside of {root}, run the command in a folder that holds work/ and {folder.name}/"
         )
     return place.relative_to(root.resolve())
 

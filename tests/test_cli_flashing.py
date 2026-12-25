@@ -93,9 +93,9 @@ class FlashingAnswerTests(FlashingCase):
 
     def test_no_keyboard_means_no(self) -> None:
         with mock.patch("builtins.input", side_effect=EOFError):
-            self.assertEqual(main(["flashing", "reel", "--soften"]), 1)
+            self.assertEqual(main(["flashing", "reel", "--soften"]), 2)
         self.soften.assert_not_called()
-        self.assertIn("Nothing was written", self.output.getvalue())
+        self.assertIn("nothing was written, because nobody answered the question", self.errors.getvalue())
 
     def test_question_names_an_older_copy(self) -> None:
         touch(self.copy)

@@ -85,15 +85,18 @@ def run(args: argparse.Namespace, target: Path) -> int:
     if result.problems:
         return _report_problems(result.problems, args.start)
     rows = caption_edit.changes(document, result.parts)
+    values = [dict(zip(("caption", "old_time", "new_time", "text"), row, strict=True)) for row in rows]
+    console.provide(changes=values)
     if not rows:
         return console.report([], f"nothing to change in {target}")
-    print("\n".join([console.table(HEADERS, rows[:limit]), *_rest(len(rows), limit)]))
+    console.show("\n".join([console.table(HEADERS, rows[:limit]), *_rest(len(rows), limit)]), changes=values)
     _warn([f"result: {note}" for note in caption_notes(args.project_dir, result.captions)], limit)
     before, after = len(document["captions"]), len(result.parts)
     change = f"{before} captions became {after}" if after < before else f"{len(rows)} of {before} captions changed"
     if args.dry_run:
         return console.report([], f"{change}, only shown and not saved")
     backup = caption_edit.save(target, document, result.parts)
+    console.wrote(backup)
     return console.report([], f"{change} in {target}, the old version is in {backup.name}")
 
 
