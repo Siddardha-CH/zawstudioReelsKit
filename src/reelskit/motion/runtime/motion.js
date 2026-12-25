@@ -112,10 +112,22 @@ function words(node, { start, end, text }) {
   return spoken;
 }
 
+function timedWords(node, { text, words: timed }) {
+  let rest = text;
+  return timed.map(({ text: part, start }) => {
+    const at = rest.indexOf(part);
+    node.append(rest.slice(0, at));
+    rest = rest.slice(at + part.length);
+    const word = el(node, 'span.word');
+    word.textContent = part;
+    return { word, from: start };
+  });
+}
+
 export function captions(parent, list) {
   const blocks = list.map((caption) => {
     const node = el(parent, 'p.caption');
-    return { ...caption, node, words: words(node, caption) };
+    return { ...caption, node, words: (caption.words?.length ? timedWords : words)(node, caption) };
   });
   return (t) => {
     for (const block of blocks) {

@@ -118,7 +118,7 @@ def _layout_problems(style: Captions, items: list[captions.Caption], font: Font 
 def _load(file: str, root: Path) -> tuple[list[captions.Caption], list[str]]:
     path = root / file
     if path.suffix.lower() != ".json" or not path.is_file():
-        advice = "give the path to a captions.json, `reels captions` makes it from an SRT file"
+        advice = "give the path to a captions.json, `reels captions` makes it from an SRT, WebVTT or ASS file"
         return [], [f"missing captions file: {file} ({advice})"]
     try:
         items = captions.load(path)

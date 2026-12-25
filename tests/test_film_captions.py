@@ -16,7 +16,7 @@ from reelskit.film.captions import with_captions
 from reelskit.film.clips import Part, Source
 from reelskit.film.spec import Clip, FilmSpec
 from reelskit.film.validation import overlapping_texts
-from reelskit.project.captions import Caption, save
+from reelskit.project.captions import Caption, Word, save
 from reelskit.project.config import check_project, warnings
 from reelskit.schema import SpecError
 from support import FONT, film_spec, scene, tiny_font, touch
@@ -105,6 +105,11 @@ class DrawingTests(CaptionTestCase):
     def test_empty_lines_and_spaces_around_a_line_are_not_drawn(self) -> None:
         *_, caption = with_captions(self.film([Caption(0, 1, " one \n\n  two")]), self.root).scenes
         self.assertEqual(caption.lines, ["one", "two"])
+
+    def test_word_times_do_not_change_the_picture(self) -> None:
+        plain = Caption(0, 2, "First words")
+        timed = Caption(0, 2, plain.text, (Word("First", 0), Word("words", 1.25)))
+        self.assertEqual(self.layers(self.film([timed])), self.layers(self.film([plain])))
 
     def test_film_without_captions_stays_the_same(self) -> None:
         spec = film_spec()
@@ -254,6 +259,8 @@ class CheckTests(CaptionTestCase):
         self.assertEqual(self.check([Caption(59, 61, "late")]), [late])
         self.assertIn("overlaps caption 1", "".join(self.check([Caption(0, 2, "one"), Caption(1, 3, "two")])))
         self.assertIn("has no text", "".join(self.check([Caption(0, 2, " ")])))
+        self.assertIn("words must hold every", "".join(self.check([Caption(0, 2, "one two", (Word("one", 0),))])))
+        self.assertIn("the word 'one' must start", "".join(self.check([Caption(0, 2, "one", (Word("one", 2),))])))
         self.assertEqual(self.check([]), ["film.json: captions.json: the file has no captions"])
         touch(self.root / FILE, b'{"captions": [{"start": 0, "text": "x"}]}')
         self.assertEqual(self.check_style(), ["film.json: captions.json: captions item 1: missing fields: end"])

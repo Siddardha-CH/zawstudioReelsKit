@@ -157,6 +157,7 @@ LONGER_PAGE = """
 window.film = { duration: 9, ready: true, seek() { throw new Error('first frame') } };
 """
 CAPTION_SRT = "1\n00:00:00,200 --> 00:00:01,200\nZażółć\nGĘŚLĄ\n"
+CAPTION_VTT = "WEBVTT\n\n00:00.200 --> 00:01.200\nZażółć\n<00:00:01.000>GĘŚLĄ\n"
 CAPTION_STYLE = """
 body { margin: 0; background: #000; color: #808080; font: 700 180px sans-serif; }
 .caption { margin: 700px 0 0 130px; white-space: pre-line; }
@@ -1065,6 +1066,20 @@ class MotionFilmTests(LiveTestCase):
             self.assertEqual((picture["codec_name"], picture["width"], picture["height"]), (codec, 2160, 3840))
             pixels = raw_picture(self.root / name, 0, (90, 160))
             self.assertGreater(max(pixels) - min(pixels), 100, "the cover is empty")
+
+    def test_word_times_of_a_file_decide_when_a_word_is_highlighted(self) -> None:
+        self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 3})
+        self.write("work/projects/motion/film/film.js", CAPTION_FILM)
+        self.write("work/projects/motion/film/style.css", CAPTION_STYLE)
+        self.reels("captions", self.project, self.write("text.vtt", CAPTION_VTT))
+        bright = []
+        for moment in ("0.3", "0.9", "1.1"):
+            out = self.root / f"{moment}.png"
+            self.reels("cover", self.project, "--at", moment, "--size", "1080p", "--out", out)
+            bright.append(sum(value > 200 for value in raw_picture(out, 0, (270, 480))))
+        self.assertGreater(bright[0], 100, "the first word is not highlighted")
+        self.assertEqual(bright[1], bright[0], "the second word is highlighted before its time")
+        self.assertGreater(bright[2], bright[0] * 1.5, "the second word is not highlighted at its time")
 
     def test_imported_captions_are_shown_and_highlighted(self) -> None:
         self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 3})

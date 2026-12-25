@@ -18,7 +18,7 @@ flowchart LR
 | `reels check <folder>` | configuration | checks format, fps, length and margins, and `motion.json` and `film.json` when they exist; warns when there is no film file or one of the two is not used |
 | `reels profiles` | settings | lists the content, size, quality and platform choices |
 | `reels recommend <folder>` | settings | recommends fps and size with reasons |
-| `reels captions <folder> file.srt` | captions | imports an SRT file to `data/captions.json` and checks its timing; without a file it checks the saved captions |
+| `reels captions <folder> <file>` | captions | imports an SRT, WebVTT or ASS file to `data/captions.json` and checks its timing; without a file it checks the saved captions |
 | `reels frames <folder> --at 1 2 3` | review | saves a [review sheet](#review-sheet) of frames to `out/frames.png` without a render; `--zones` shades what the platform covers |
 | `reels render <folder>` | render | validates the spec, renders the MP4 to `out/`, checks its size and measures loudness |
 | `reels render <folder> --from 4 --to 8` | review | renders one range with its sound to `out/<name>.preview.mp4` and never replaces the full render |
@@ -317,7 +317,8 @@ When the text and the picture have similar colors, put a box behind the text. `r
 
 The captions are drawn last, over the scenes and the logo, in the frames from `start` up to, but not including, `end`. `reels frames` and `reels cover` show them too.
 Every caption starts at `y`, and each further line of it stands 1.2 × `size` lower. All lines are centered.
-The kit does not wrap a long line. Put a line break in the text of the caption, in `captions.json` or in the SRT file.
+The kit does not wrap a long line. Put a line break in the text of the caption, in `captions.json` or in the file that you import.
+A text film shows a whole caption at once, so it checks the word times in `words` but does not use them.
 A box is wider than its line by 0.35 × `size` on each side, and it adds 0.15 × `size` above and below the caption.
 
 `reels check` names a caption by its number and its first words:
@@ -377,17 +378,38 @@ A sound shorter than 3 seconds has only the first two lines and a note. A file w
 
 ## `data/captions.json`
 
-`reels captions <folder> file.srt` creates it from an SRT file in UTF-8, UTF-16 or Windows-1250. Styling tags are removed.
+`reels captions <folder> <file>` creates it from an SRT, WebVTT or ASS file in UTF-8, UTF-16 or Windows-1250. The suffix says how to read the file,
+and the same text and times give the same `captions.json` in every format.
 
 ```json
 { "captions": [{ "start": 0.5, "end": 2, "text": "First words" }] }
 ```
+
+| File | What is read | What is left out |
+|---|---|---|
+| `.srt` | captions, also with times without hours (`00:01,500`) | numbers, positions, styling tags |
+| `.vtt` | cues, also with times without hours, and word times | the header, names and settings of cues, `NOTE`, `STYLE` and `REGION` blocks, tags, names of speakers |
+| `.ass`, `.ssa` | `Dialogue` lines sorted by time, with the fields in the order of the `Format` line | styles, `Comment` lines, override tags, drawings (`\p1`), karaoke times (`\k`) |
+
+The rules come from the [WebVTT standard](https://www.w3.org/TR/webvtt1/) and the [Aegisub manual](https://aegisub.org/docs/latest/ass_tags/), checked on
+2026-12-25. An ASS line that stands in several layers with the same text and times is one caption. Automatic captions that repeat each line in the next cue
+are imported as they are, so remove the repeated lines first.
+
+A WebVTT file can hold word times, for example `First <00:00:01.250>words`. They are kept in `words`, a field that other captions do not have:
+
+```json
+{ "start": 0.5, "end": 2, "text": "First words", "words": [{ "text": "First", "start": 0.5 }, { "text": "words", "start": 1.25 }] }
+```
+
+The words together give the whole text. Each one starts during the caption and not before the previous word. When you change the text, change `words` too
+or remove the field.
 
 | Problem | Result |
 |---|---|
 | captions overlap, end before they start or after the film | `[FAIL]`, nothing is imported |
 | a caption without text, or one in `captions.json` that starts before 0 | `[FAIL]` |
 | text without a time, an unreadable time, a missing empty line | `[FAIL]`, nothing is imported |
+| words that differ from the text, or start in the wrong order or outside their caption | `[FAIL]`, nothing is imported |
 | more than 20 characters per second, 17 when the text has Polish letters | `[WARN]`, the import continues |
 | characters that the fonts of the film do not have | `[WARN]`, the import continues |
 
@@ -414,7 +436,8 @@ createFilm({ duration, scenes, always: show, ready: document.fonts.ready });
 ```
 
 Each caption is a `p.caption` with a `span.word` for every word. A word gets the class `spoken` when its turn comes.
-SRT holds one time per caption, so the turns inside a caption follow the length of the words. Use one word per caption for exact highlights.
+With `words` each turn comes at the time from the file. Other captions have one time for the whole text, so the turns follow the length of the words.
+Use a WebVTT file with word times or one word per caption for exact highlights.
 
 ## Events
 

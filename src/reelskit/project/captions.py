@@ -17,17 +17,26 @@ FALLBACK_ENCODING = "cp1250"
 STREAM_WORDS = 3
 STREAM_GAP_S = 0.2
 _ARROW = "-->"
-_TIME = r"(\d+):([0-5]?\d):([0-5]?\d)[,.](\d{1,3})"
+_TIME = r"(?:(\d+):)?([0-5]?\d):([0-5]?\d)[,.](\d{1,3})"
 _TIMES = re.compile(rf"\s*{_TIME}\s*{_ARROW}\s*{_TIME}(\s.*)?")
 _STYLE = re.compile(r"</?[a-zA-Z][^>]*>|\{\\[^}]*\}")
 _POLISH = re.compile("[ąćęłńóśźż]", re.IGNORECASE)
 
 
 @dataclass(frozen=True, slots=True)
+class Word:
+    text: str
+    start: float
+
+
+@dataclass(frozen=True, slots=True)
 class Caption:
+    """One caption. ``words`` holds the start of every word when the source file has word times."""
+
     start: float
     end: float
     text: str
+    words: tuple[Word, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,8 +63,14 @@ def decode(content: bytes) -> tuple[str, str]:
         return content.decode(FALLBACK_ENCODING), "Windows-1250"
 
 
-def _seconds(hours: str, minutes: str, seconds: str, fraction: str) -> float:
-    return int(hours) * 3600 + int(minutes) * 60 + int(seconds) + int(fraction.ljust(3, "0")) / 1000
+def _seconds(hours: str | None, minutes: str, seconds: str, fraction: str) -> float:
+    return int(hours or 0) * 3600 + int(minutes) * 60 + int(seconds) + int(fraction.ljust(3, "0")) / 1000
+
+
+def read_time(text: str) -> float | None:
+    """Return the seconds of one time from an SRT, WebVTT or ASS file, or None when it cannot be read."""
+    found = re.fullmatch(_TIME, text.strip())
+    return _seconds(*found.groups()) if found else None
 
 
 def parse_srt(text: str) -> tuple[list[Caption], list[str]]:
@@ -84,8 +99,34 @@ def parse_srt(text: str) -> tuple[list[Caption], list[str]]:
     return captions, problems
 
 
+def _words_fit(caption: Caption) -> bool:
+    """Tell if the words make up the text in their order. Only spaces and line breaks may stand between them."""
+    rest = caption.text.lstrip()
+    for word in caption.words:
+        if not word.text or not rest.startswith(word.text):
+            return False
+        rest = rest.removeprefix(word.text).lstrip()
+    return not (caption.words and rest)
+
+
 def text_problems(captions: list[Caption]) -> list[str]:
-    return [f"{_label(n, caption)}: has no text" for n, caption in enumerate(captions, 1) if not caption.text.strip()]
+    problems: list[str] = []
+    for number, caption in enumerate(captions, start=1):
+        if not caption.text.strip():
+            problems.append(f"{_label(number, caption)}: has no text")
+        elif not _words_fit(caption):
+            problems.append(f"{_label(number, caption)}: words must hold every word of the text in the same order")
+    return problems
+
+
+def _word_problems(caption: Caption) -> list[str]:
+    earliest = caption.start
+    for word in caption.words:
+        if not earliest <= word.start < caption.end:
+            limits = f"from {clock(earliest)} and before {clock(caption.end)}"
+            return [f"the word '{word.text}' must start {limits}, not at {clock(word.start)}"]
+        earliest = word.start
+    return []
 
 
 def timing_problems(captions: list[Caption], duration: float | None) -> list[str]:
@@ -97,6 +138,7 @@ def timing_problems(captions: list[Caption], duration: float | None) -> list[str
             problems.append(f"{_label(number, caption)}: ends before it starts")
         if duration is not None and caption.end > duration:
             problems.append(f"{_label(number, caption)}: ends after the film, which lasts {clock(duration)}")
+        problems += [f"{_label(number, caption)}: {problem}" for problem in _word_problems(caption)]
     for number, (previous, caption) in enumerate(pairwise(captions), start=2):
         if caption.start < previous.end:
             problems.append(
@@ -164,5 +206,9 @@ def load(path: Path) -> list[Caption]:
 
 
 def save(path: Path, captions: list[Caption]) -> None:
-    content = json.dumps({"captions": [asdict(caption) for caption in captions]}, ensure_ascii=False, indent=2)
+    items = [asdict(caption) for caption in captions]
+    for item in items:
+        if not item["words"]:
+            del item["words"]
+    content = json.dumps({"captions": items}, ensure_ascii=False, indent=2)
     path.write_text(content + "\n", encoding="utf-8")
