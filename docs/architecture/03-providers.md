@@ -133,6 +133,58 @@ tween(t, 0.4, springs.snappy.settle, springs.snappy);
 - A live test compares `bezier`, `steps` and `linear` with the same CSS in Chromium. They must agree within 0.001.
 - The code is in `motion/runtime/easing.js`. After a change of a curve, draw the picture again with `python scripts/easing_curves.py`. A live test compares the picture with the code.
 
+### Video clips in the film
+
+`clip(parent, file, { at, from, duration, speed })` plays a video inside an animated film, for example a phone recording on a tilted card.
+A `<video>` element does not work here, because the browser decides on its own when a new picture of it is ready.
+
+```js
+import { clip, createFilm, el } from 'motion';
+
+const card = el(document.getElementById('stage'), 'div.card');
+const play = clip(card, '../assets/demo.mp4', { at: 1.2, from: 3, duration: 4 });
+createFilm({ duration: 6, scenes: [], always: play });
+```
+
+| Value | Meaning | Default |
+|---|---|---|
+| `parent` | element with a set size. The clip fills it like `object-fit: cover`, and CSS for `img.clip` can change that | |
+| `file` | path from the folder of the film page, or from the repository root when it starts with `/` | |
+| `at` | second of the film at which the clip appears. In a scene that passes `local`, it is counted from the start of the scene | `0` |
+| `from` | second of the video file that is shown first | `0` |
+| `duration` | how many seconds of the film the clip stays visible | as long as the film asks for it |
+| `speed` | `0.5` is slow motion, `2` is twice as fast | `1` |
+
+Create clips before `createFilm`, and call the returned function in `update` or `always`. It depends only on the time that it gets,
+so `play(Math.min(t, 2))` freezes the picture after two seconds.
+
+- **Allowed folders.** The video must be in the project of the film, in `work/assets/` or in a folder named in `allow_folders`,
+  like [every other file of the page](11-security-privacy.md#what-a-film-page-can-read).
+- **One picture per film frame.** The clip shows the picture that belongs to the start of the film frame, and all motion blur samples of this frame use it.
+  The movement of the card is blurred, and two pictures of the video are never mixed.
+- **Same frame every time.** Before the first frame the kit asks the page which moments it shows, cuts only those pictures with `ffmpeg`
+  and waits until the right one is decoded before each screenshot. The number of workers does not change which picture is shown,
+  and `reels cover` and `reels frames` show the same one as the render.
+- **Rounding of the browser.** In a box that is not rotated or scaled, films made with different numbers of workers were identical to the byte in the tests.
+  In a rotated or scaled box the graphics card can round a few pixels differently by one level of 255, with a clip or without one.
+- **Phone recordings.** The rotation, a variable frame rate and HDR (HLG and PQ) are handled. HDR becomes standard color with white at 203 cd/m²,
+  the HDR Reference White of [Report ITU-R BT.2408-9](https://www.itu.int/pub/R-REP-BT.2408), section 2.1 (checked 2026-12-25). This needs an `ffmpeg` with the `zscale` filter.
+- **Disk.** The pictures are JPEG files of high quality (`-q:v 2`, full color resolution), scaled down until they just cover the film, and never up.
+  A very detailed picture of 1080×1920 took 1.9 MB in a test, and 4.7 MB as PNG. So one second at 30 fps needs up to about 60 MB,
+  and a landscape clip about three times as much, because the sides outside the film are kept.
+  The kit counts one byte per pixel and stops before the cut when the disk has less free space.
+- **Cache.** The pictures are in `.cache/clips/` of the project, or next to a page that is in no project, and the kit removes them after the render, after an error and after Ctrl+C.
+  Only a process that was killed leaves them behind. Then delete the folder `.cache`. It is ignored by git.
+- **Formats.** MP4, MOV, WebM, MKV, AVI, MPEG-TS, MPEG-PS, FLV, WMV, OGV, MXF, DV and GIF. The content of the file decides, not its name.
+  Playlists such as `.m3u8` and `.mpd` are refused, because they make `ffmpeg` open other files, also outside the project and on the network.
+- **Clear errors.** A missing or damaged file, a clip that ends before the film stops showing it and a full disk stop the command before the first frame.
+  The same happens when `--out` names a clip of the film, so a render never replaces a recording.
+- The sound of the clip is not used. Add it to the soundtrack.
+
+**Why not WebCodecs?** [WebCodecs](https://www.w3.org/TR/webcodecs/) could decode the exact frame in the page without files on the disk, for example with [Mediabunny](https://mediabunny.dev/guide/supported-formats-and-codecs).
+But browsers do not have to support any codec, and the [Chromium of Playwright](https://playwright.dev/python/docs/browsers) has fewer of them than Google Chrome (checked 2026-12-25).
+The kit needs `ffmpeg` anyway, and `ffmpeg` treats codecs, rotation and HDR the same way on every computer and needs no extra library in the page.
+
 ## `hyperframes` (optional, tested)
 
 Renders films made with [HyperFrames](https://github.com/heygen-com/hyperframes) (HTML and GSAP). `data/film.json` only points to the page:

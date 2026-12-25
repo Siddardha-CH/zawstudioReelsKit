@@ -16,6 +16,7 @@ from reelskit.motion.access import (
     Refused,
     film_access,
     problems,
+    project_folder,
 )
 from reelskit.motion.spec import load_spec
 from support import ROOT, link, touch
@@ -73,6 +74,7 @@ class OpenFolderTests(AccessTestCase):
         inner = f"{PROJECT}/teaser/film/index.html"
         for file in (inner, f"{PROJECT}/teaser/data/motion.json"):
             touch(self.root / file)
+        self.assertEqual(project_folder(self.root, inner), Path(PROJECT, "teaser"))
         self.assert_open(self.access(page=inner), inner)
         self.assert_refused(self.access(page=inner), OUTSIDE, PAGE)
 
@@ -93,6 +95,7 @@ class OpenFolderTests(AccessTestCase):
         for file in ("index.html", PROJECT_FILE, "work/projects/index.html", "work/projects" / PROJECT_FILE):
             touch(self.root / file)
         for page in ("index.html", "work/projects/index.html"):
+            self.assertIsNone(project_folder(self.root, page))
             self.assert_refused(self.access(page=page), OUTSIDE, page, f"{OTHER}/private.txt")
 
     def test_page_that_is_missing_is_left_to_the_other_checks(self) -> None:

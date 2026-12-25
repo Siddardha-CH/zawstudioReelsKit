@@ -19,8 +19,10 @@ from unittest import mock
 
 from live_support import (
     DASH_LIST,
+    STRIPES,
     LiveTestCase,
     bright_rows,
+    numbered_clip,
     picture_distance,
     picture_likeness,
     probe,
@@ -30,6 +32,7 @@ from live_support import (
     shown_colors,
     sound_levels,
     sound_start,
+    stripe_number,
 )
 from reelskit.delivery.profiles import PLATFORMS, QUALITIES, SIZES
 from reelskit.delivery.timing import Span
@@ -357,6 +360,29 @@ REVEAL_LETTERS = """async (delays) => {
     return letters.map((letter) => letter.style.transform);
   });
 }"""
+CLIP_FILM = """
+import { clip, createFilm, el } from 'motion';
+
+const half = (top) => {
+  const box = el(document.getElementById('stage'), 'div');
+  box.style.cssText = `position: absolute; left: 0; top: ${top}px; width: 1080px; height: 960px`;
+  return box;
+};
+const low = half(960);
+const whole = clip(half(0), '../assets/numbers.mp4');
+const slow = clip(low, '../assets/numbers.mp4', { at: 15.42 / 30, from: 1, speed: 0.5 });
+const scene = { root: low, from: 75.32 / 30, to: 4, update: (local, t) => slow(t) };
+createFilm({ duration: 4, scenes: [scene], always: whole });
+"""
+ONE_CLIP_FILM = """
+import { clip, createFilm } from 'motion';
+
+const play = clip(document.getElementById('stage'), '../assets/FILE', OPTIONS);
+createFilm({ duration: LENGTH, scenes: [], always: (t) => { play(t); CODE } });
+"""
+STOPPED_CUT = STOPPED_RENDER.replace(
+    'Path(tempfile.gettempdir()).glob("reels-*/*.mp4")', 'Path(".").glob("work/projects/*/.cache/clips/*/0/*.jpg")'
+)
 
 
 class ExampleTests(LiveTestCase):
@@ -1763,6 +1789,121 @@ class FilmNetworkTests(LiveTestCase):
         self.assertIn(f"blocked {other}/data.json (save it next to the film page). Or allow it", output)
         self.assertIn(f'"allow_network": ["{server}", "{other}"]', output)
         self.assertEqual(asked, [])
+
+
+class ClipFilmTests(LiveTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.reels("init", "clips")
+        self.project = self.root / "work/projects/clips"
+        self.assets = self.project / "assets"
+
+    def tearDown(self) -> None:
+        self.assertFalse((self.project / ".cache").exists(), "the clip pictures are still there")
+
+    def write_film(self, file: str, length: float = 4, options: str = "{}", code: str = "") -> None:
+        film = ONE_CLIP_FILM.replace("FILE", file).replace("OPTIONS", options).replace("CODE", code)
+        self.write("work/projects/clips/film/film.js", film.replace("LENGTH", str(length)))
+        page = "work/projects/clips/film/index.html"
+        self.write("work/projects/clips/data/motion.json", {"page": page, "duration": length})
+
+    def numbers(self, pixels: bytes) -> tuple[int | None, int | None]:
+        return stripe_number(pixels[:STRIPES]), stripe_number(pixels[-STRIPES:])
+
+    def test_frame_100_is_the_same_in_every_command_and_with_any_number_of_workers(self) -> None:
+        numbered_clip(self.assets / "numbers.mp4", 4)
+        self.write_film("numbers.mp4")
+        self.write("work/projects/clips/film/film.js", CLIP_FILM)
+        films = []
+        for workers in ("1", "2"):
+            films.append(self.root / f"{workers}.mp4")
+            options = ("--from", "2.4", "--to", "3.6", "--quality", "standard", "--size", "720p", "--out", films[-1])
+            self.reels("render", self.project, *options, "--workers", workers)
+        shown = [self.numbers(pixels) for pixels in raw_pictures(films[0], (STRIPES, 4))]
+        self.assertEqual([whole for whole, _ in shown], list(range(72, 108)))
+        self.assertEqual([slow for _, slow in shown[4:]], [30 + (frame - 16) // 2 for frame in range(76, 108)])
+        self.assertEqual(films[0].read_bytes(), films[1].read_bytes())
+        cover, sheet = self.root / "cover.png", self.root / "sheet.png"
+        self.reels("frames", self.project, "--at", "3.34", "--out", sheet)
+        self.assertEqual(self.numbers(raw_picture(sheet, 0, (STRIPES, 4), "360:640:0:0")), (100, 72))
+        for moment, expected in (("3.35", (100, 72)), ("3.97", (119, 81))):
+            self.reels("cover", self.project, "--at", moment, "--size", "720p", "--out", cover)
+            self.assertEqual(self.numbers(raw_picture(cover, 0, (STRIPES, 4))), expected, moment)
+
+    def test_clip_from_a_phone_is_turned_and_loses_its_hdr(self) -> None:
+        self.assets.mkdir(exist_ok=True)
+        lying, phone = self.root / "lying.mp4", self.assets / "phone.mp4"
+        source = "color=black:s=320x180:r=30:d=0.5,drawbox=w=iw/2:h=ih:color=white:t=fill,format=yuv420p"
+        run("ffmpeg", "-v", "error", "-f", "lavfi", "-i", source, "-c:v", "libx264", lying)
+        run("ffmpeg", "-v", "error", "-display_rotation", "90", "-i", lying, "-c", "copy", phone)
+        self.write_film(phone.name)
+        cover = self.root / "cover.png"
+        self.reels("cover", self.project, "--at", "0.2", "--size", "720p", "--out", cover)
+        self.assertEqual((probe(phone)["video"]["width"], probe(phone)["video"]["height"]), (320, 180))
+        self.assertLess(picture_distance((cover, 0), (phone, 0)), 3)
+        for transfer, white in (("smpte2084", 143), ("arib-std-b67", 180)):
+            with self.subTest(transfer=transfer):
+                tags = f"setparams=range=tv:colorspace=bt2020nc:color_primaries=bt2020:color_trc={transfer}"
+                source = f"color=gray:s=180x320:r=30:d=0.5,format=yuv420p,geq=lum={white}:cb=128:cr=128,{tags}"
+                hdr = self.assets / f"{transfer}.mp4"
+                run("ffmpeg", "-v", "error", "-f", "lavfi", "-i", source, "-c:v", "libx264", hdr)
+                self.write_film(hdr.name)
+                self.reels("cover", self.project, "--at", "0.2", "--size", "720p", "--out", cover)
+                self.assertAlmostEqual(raw_picture(cover, 0, (1, 1))[0], 230, delta=12)
+
+    def test_unusable_clips_are_explained(self) -> None:
+        numbered_clip(self.assets / "numbers.mp4", 2)
+        self.write("work/projects/clips/assets/broken.mp4", "not a video")
+        for name in ("list.mpd", "list.mp4"):
+            self.write(f"work/projects/clips/assets/{name}", DASH_LIST.format("numbers.mp4"))
+        numbered_clip(self.root / "work/projects/private/1.mp4", 2)
+        for file, options, code, expected in (
+            ("none.mp4", "{}", "", "there is no file work/projects/clips/assets/none.mp4"),
+            ("broken.mp4", "{}", "", "is damaged, not fully copied or not a video"),
+            ("list.mpd", "{}", "", '/list.mpd") is damaged, not fully copied or not a video'),
+            ("list.mp4", "{}", "", '/list.mp4") is damaged, not fully copied or not a video'),
+            ("../../private/1.mp4", "{}", "", "private/1.mp4: it is outside the project and work/assets/"),
+            (
+                "numbers.mp4",
+                "{ from: 1 }",
+                "",
+                "is too short: the film needs it up to 2.53 s, but the video ends at 2.00",
+            ),
+            ("numbers.mp4", "{ speed: 0 }", "", "speed must be a number above 0"),
+            ("numbers.mp4", "{ speed: 0.5 }", "if (t > 1) throw new Error('late scene');", "late scene"),
+        ):
+            with self.subTest(expected=expected):
+                self.write_film(file, options=options, code=code)
+                output = self.reels("frames", self.project, "--at", "0.5", "1.5", code=2)
+                self.assertIn(expected, output)
+
+    def test_render_never_replaces_a_clip_of_the_film(self) -> None:
+        clip = self.assets / "numbers.mp4"
+        numbered_clip(clip, 2)
+        self.write_film(clip.name, length=3)
+        content = clip.read_bytes()
+        options = ("--quality", "draft", "--size", "720p", "--out", clip)
+        output = self.reels("render", self.project, *options, code=2)
+        self.assertIn("and the render would replace it. Choose another --out", output)
+        self.assertEqual(clip.read_bytes(), content)
+
+    def test_folder_and_file_names_can_have_special_characters(self) -> None:
+        numbered_clip(self.assets / "100% C# zdjęcie/1.mp4", 1)
+        self.write_film("100% C# zdjęcie/1.mp4")
+        self.project = self.project.rename(self.project.with_name("50%20 C# żółć"))
+        page = f"work/projects/{self.project.name}/film/index.html"
+        self.write(f"work/projects/{self.project.name}/data/motion.json", {"page": page, "duration": 4})
+        cover = self.root / "cover.png"
+        self.reels("cover", self.project, "--at", "0.7", "--size", "720p", "--out", cover)
+        self.assertEqual(stripe_number(raw_picture(cover, 0, (STRIPES, 1))), 21)
+
+    def test_interrupted_cut_leaves_no_pictures(self) -> None:
+        numbered_clip(self.assets / "numbers.mp4", 30)
+        self.write_film("numbers.mp4", length=30)
+        options = ("render", self.project, "--quality", "draft", "--size", "720p", "--workers", "2")
+        result = run(sys.executable, "-c", STOPPED_CUT, *options, cwd=self.root)
+        self.assertEqual(result.returncode, 130, result.stdout + result.stderr)
+        self.assertLess(float(result.stdout.split()[-2]), 5, result.stdout)
 
 
 class FootageTests(LiveTestCase):

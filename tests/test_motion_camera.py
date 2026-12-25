@@ -1,4 +1,5 @@
 import unittest
+from collections.abc import Callable
 from unittest import mock
 from urllib.parse import urljoin
 
@@ -369,6 +370,68 @@ class SeekTests(unittest.TestCase):
         self.session.send.side_effect = Exception("Target closed")
         with self.assertRaisesRegex(MotionError, "failed at 2 s: Target closed"):
             self.camera._seek(2)
+
+
+class ClipTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.playwright = mock.Mock()
+        self.page = self.playwright.chromium.launch.return_value.new_page.return_value
+        self.session = self.page.context.new_cdp_session.return_value
+        self.session.send.return_value = {"data": "b2s="}
+        self.page.evaluate.side_effect = self.evaluate
+        self.plays, self.drawn = True, True
+        self.calls: list[str] = []
+
+    def evaluate(self, script: str, *values: object) -> object:
+        for name, answer in (("start", self.plays), ("open", None), ("list", [{"path": "/a.mp4"}]), ("draw", None)):
+            if f"filmClips.{name}(" in script or f"filmClips?.{name}(" in script:
+                self.calls.append(" ".join(map(str, (name, *values))))
+                return self.drawn if name == "draw" else answer
+        return True
+
+    def camera(self, cut: Callable[[Camera], str] = lambda _: "/cache") -> Camera:
+        return Camera(self.playwright, PAGE, MotionSpec("work/projects/demo/film/index.html", 3), cut_clips=cut)
+
+    def test_pictures_are_drawn_between_the_seek_and_the_screenshot(self) -> None:
+        def send(name: str, _: object) -> dict[str, str]:
+            self.calls.append(name)
+            return {"data": "b2s="}
+
+        self.session.send.side_effect = send
+        self.assertEqual(self.camera().shoot(1), b"ok")
+        self.assertEqual(
+            self.calls, ["start 30", "open /cache", "Runtime.evaluate", "draw 30000", "Page.captureScreenshot"]
+        )
+        command = {"expression": "void window.filmClips.seek(1)", "timeout": SEEK_TIMEOUT_MS}
+        self.assertEqual(self.session.send.call_args_list[0].args, ("Runtime.evaluate", command))
+
+    def test_film_without_clips_is_captured_as_before(self) -> None:
+        self.plays = False
+        cut = mock.Mock()
+        self.assertEqual(self.camera(cut).shoot(1), b"ok")
+        cut.assert_not_called()
+        self.assertEqual(self.calls, ["start 30"])
+        self.assertEqual(self.session.send.call_args_list[0].args[1]["expression"], "void window.film.seek(1)")
+
+    def test_moments_are_listed_without_a_screenshot(self) -> None:
+        self.camera(lambda camera: camera.list_clips([0.5, 1.0])[0]["path"])
+        self.assertEqual(self.calls, ["start 30", "list", "open /a.mp4"])
+        self.assertEqual([call.args[0] for call in self.session.send.call_args_list], ["Runtime.evaluate"] * 2)
+
+    def test_picture_that_does_not_load_stops_the_film(self) -> None:
+        camera = self.camera()
+        self.drawn = False
+        with self.assertRaisesRegex(MotionError, r"needs more than 30 s to load the clip pictures of 1\.5 s"):
+            camera.shoot(1.5)
+        self.page.evaluate.side_effect = Exception("Page.evaluate: Error: no picture\n    at draw (clip.js:50)")
+        with self.assertRaisesRegex(MotionError, r"^the film page failed at 2 s: no picture$"):
+            camera.shoot(2)
+
+    def test_browser_is_closed_when_the_cut_fails(self) -> None:
+        self.assertRaisesRegex(
+            MotionError, "no file", self.camera, mock.Mock(side_effect=MotionError("there is no file a.mp4"))
+        )
+        self.playwright.chromium.launch.return_value.close.assert_called_once_with()
 
 
 if __name__ == "__main__":

@@ -3,7 +3,7 @@ from __future__ import annotations
 import base64
 import posixpath
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from http import HTTPStatus
 from pathlib import Path
 from time import monotonic
@@ -34,8 +34,11 @@ _READY = """limit => Promise.race([
   Promise.resolve(window.film.ready).then(() => true),
   new Promise((resolve) => setTimeout(resolve, limit, false)),
 ])"""
+_DRAW_CLIPS = _READY.replace("window.film.ready", "window.filmClips.draw()")
 _BROWSER_ARGS = ["--ignore-gpu-blocklist", "--force-color-profile=srgb"]
 _WINDOWS_GPU_ARGS = ["--use-angle=d3d11", "--enable-gpu"]
+
+type ClipCutter = Callable[["Camera"], str]
 
 
 class MotionError(RuntimeError):
@@ -69,9 +72,16 @@ def _launch(playwright: Any, guard: NetworkGuard) -> Any:
 
 
 class Camera:
-    """Headless browser tab that captures the film at arbitrary times."""
+    """Headless browser tab that captures the film at arbitrary times.
 
-    def __init__(self, playwright: Any, url: str, spec: MotionSpec, scale: float = 1.0) -> None:
+    ``cut_clips`` is called when the page plays video clips. It returns the address of the folder with their pictures.
+    """
+
+    _plays_clips = False
+
+    def __init__(
+        self, playwright: Any, url: str, spec: MotionSpec, scale: float = 1.0, cut_clips: ClipCutter | None = None
+    ) -> None:
         self.errors: list[str] = []
         self._url = url
         self._missing: set[str] = set()
@@ -80,6 +90,8 @@ class Camera:
         self._browser = _launch(playwright, self._network)
         try:
             self._start(url, spec, scale)
+            if cut_clips is not None:
+                self._start_clips(spec.fps, cut_clips)
         except Exception:
             self._browser.close()
             raise
@@ -136,6 +148,18 @@ class Camera:
         self._session = self._page.context.new_cdp_session(self._page)
         self._require_files("the film page did not start")
 
+    def _start_clips(self, fps: int, cut_clips: ClipCutter) -> None:
+        self._plays_clips = self._page.evaluate("fps => Boolean(window.filmClips?.start(fps))", fps)
+        if self._plays_clips:
+            self._page.evaluate("folder => window.filmClips.open(folder)", cut_clips(self))
+
+    def list_clips(self, times: Sequence[float]) -> list[dict[str, Any]]:
+        """Go through the moments without a picture, so that the page names the clip pictures that they show."""
+        for time in times:
+            self._seek(time)
+        clips: list[dict[str, Any]] = self._page.evaluate("window.filmClips.list()")
+        return clips
+
     def _note_response(self, response: Any) -> None:
         self._unanswered.discard(response.request)
         if response.status >= 400:
@@ -166,7 +190,8 @@ class Camera:
 
     def _seek(self, time: float) -> None:
         """Show one moment. Only Chrome itself can stop a page that never answers, so it gets the time limit."""
-        command = {"expression": f"void window.film.seek({time})", "timeout": SEEK_TIMEOUT_MS}
+        player = "window.filmClips" if self._plays_clips else "window.film"
+        command = {"expression": f"void {player}.seek({time})", "timeout": SEEK_TIMEOUT_MS}
         try:
             failure = self._session.send("Runtime.evaluate", command).get("exceptionDetails")
         except Exception as error:
@@ -179,12 +204,25 @@ class Camera:
             reason = thrown.get("description") or thrown.get("value") or failure["text"]
             raise MotionError(f"the film page failed at {time:g} s: {reason}")
 
+    def _draw_clips(self, time: float) -> None:
+        """Wait until every clip shows the decoded picture of this moment."""
+        try:
+            drawn = self._page.evaluate(_DRAW_CLIPS, SEEK_TIMEOUT_MS)
+        except Exception as error:
+            reason = str(error).partition("\n")[0].removeprefix("Page.evaluate: Error: ")
+            raise MotionError(f"the film page failed at {time:g} s: {reason}") from error
+        if not drawn:
+            limit = f"more than {SEEK_TIMEOUT_MS // 1000} s"
+            raise MotionError(f"the film page needs {limit} to load the clip pictures of {time:g} s")
+
     def _screenshot(self, time: float, options: dict[str, Any]) -> bytes:
         """Capture one moment. Chrome ignores the device scale here, so the clip sets the output size.
 
         Chrome sometimes refuses a single screenshot, so a refused one is taken again after a short pause.
         """
         self._seek(time)
+        if self._plays_clips:
+            self._draw_clips(time)
         for attempt in range(1, CAPTURE_ATTEMPTS + 1):
             try:
                 answer = self._session.send("Page.captureScreenshot", options | {"clip": self._clip})

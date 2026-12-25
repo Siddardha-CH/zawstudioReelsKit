@@ -51,6 +51,10 @@ sys.exit(main(sys.argv[2:]))
 """
 
 
+STRIPES = 8
+NUMBERED = f"geq=lum='if(mod(floor(N/pow(2,floor(X*{STRIPES}/W))),2),235,16)':cb=128:cr=128"
+
+
 def run(*command: str | Path, cwd: Path = ROOT) -> subprocess.CompletedProcess[str]:
     environment = os.environ | {"PYTHONUTF8": "1"}
     return subprocess.run(
@@ -73,6 +77,21 @@ def raw_pictures(file: Path, size: tuple[int, int], pixels: str = "gray") -> lis
     data = subprocess.run([*command, "-f", "rawvideo", "-"], capture_output=True, check=True).stdout
     length = size[0] * size[1] * (3 if pixels == "rgb24" else 1)
     return [data[start : start + length] for start in range(0, len(data), length)]
+
+
+def numbered_clip(file: Path, seconds: float) -> Path:
+    """Make a clip with 30 fps. Its frames show their number as stripes: white is 1 and the lowest bit is first."""
+    file.parent.mkdir(parents=True, exist_ok=True)
+    source = f"color=gray:s=180x320:r=30:d={seconds},{NUMBERED}"
+    run("ffmpeg", "-v", "error", "-f", "lavfi", "-i", source, "-c:v", "libx264", "-pix_fmt", "yuv420p", file)
+    return file
+
+
+def stripe_number(stripes: bytes) -> int | None:
+    """Read the number of a clip frame, or None when two frames are mixed."""
+    if any(50 < value < 205 for value in stripes):
+        return None
+    return sum((value > 128) << bit for bit, value in enumerate(stripes))
 
 
 def shown_colors(file: Path, moment: float, points: Iterable[tuple[int, int]]) -> list[tuple[int, ...]]:

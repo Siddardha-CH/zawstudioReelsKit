@@ -152,6 +152,8 @@ export function captions(parent, list) {
   };
 }
 
+export { clip } from './clip.js';
+
 export function createFilm({ duration, scenes, always, ready }) {
   window.film = {
     duration,

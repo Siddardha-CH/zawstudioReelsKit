@@ -13,6 +13,7 @@ work/
     assets/            images used only by this reel
     video/             source footage
     out/               finished films and previews
+    .cache/            pictures of video clips, only during a render
   assets/              files shared by all reels
     manifest.json      list with licenses and sums
     brand/ fonts/ music/ photos/ video/ copy/

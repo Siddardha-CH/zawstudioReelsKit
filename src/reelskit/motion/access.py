@@ -63,11 +63,10 @@ def _holds_projects(root: Path, folder: Path) -> bool:
     return projects.is_dir() and projects.is_relative_to(folder)
 
 
-def _project(root: Path, page: str) -> Path | None:
-    """Return the project of a page: the nearest folder above it with ``data/motion.json``."""
-    folders = (root / folder for folder in Path(page).parents)
-    project = next((_resolve(folder) for folder in folders if (folder / PROJECT_FILE).is_file()), None)
-    return None if project is None or _holds_projects(root, project) else project
+def project_folder(root: Path, page: str) -> Path | None:
+    """Return the project of a page as a path from the root: the nearest folder above it with ``data/motion.json``."""
+    project = next((folder for folder in Path(page).parents if (root / folder / PROJECT_FILE).is_file()), None)
+    return None if project is None or _holds_projects(root, _resolve(root / project)) else project
 
 
 def _named_folder(root: Path, name: str) -> Path:
@@ -116,8 +115,8 @@ def film_access(root: Path, page: str, allow_folders: Sequence[str] = ()) -> Acc
     """Open the project of the page, the shared files, the animation library and the named folders."""
     root = root.resolve()
     named = [_named_folder(root, name) for name in allow_folders]
-    project = _project(root, page)
-    own = [] if project is None else [project]
+    project = project_folder(root, page)
+    own = [] if project is None else [_resolve(root / project)]
     return Access(root, (*own, _resolve(root / ASSETS), RUNTIME.resolve(), *named))
 
 

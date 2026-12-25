@@ -70,6 +70,7 @@ Every other address gets the status 403, whether a file is there or not. The ren
 - **Names that start with a dot** stay closed in every folder, for example `.env` and `.git`. Only `.cache` is open, the folder reserved for files that the kit makes for the page.
 - **Paths** with `..` are refused, and on Windows also a backslash, a drive, `file::$DATA`, a dot or a space at the end of a name and names such as `NUL`.
 - **Folders** are never listed. The address of a folder gets 404, so a page asks for `intro/index.html` and not for `intro/`.
+- **The video of `clip()`** follows the same rules, although ffmpeg opens it and not the browser. A playlist such as `.m3u8` is refused, also under another name, because it can name any file.
 - **`allow_folders`** cannot open the main folder, `work` or `work/projects` as a whole, or a folder that is reached through a link to the outside. `reels check` reports such an entry.
   `reels check` and every render, review sheet and cover name them before the first frame: `The film page may also read: work/brand/fonts`.
 

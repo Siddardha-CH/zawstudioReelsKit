@@ -49,7 +49,7 @@ src/reelskit/
   project/         scaffold, configuration, margins, workspace, assets
   delivery/        fps, size and quality: profiles, footage analysis, advice, encoder settings
   film/            data/film.json: spec, validation, ffmpeg render, providers
-  motion/          data/motion.json: spec, page server, camera, render, JS runtime
+  motion/          data/motion.json: spec, page server, camera, video clips, render, JS runtime
   sound/           synthesis, mixing, loudness
   agents/          skill discovery and copies
   integrations/    tokens, events, webhooks
