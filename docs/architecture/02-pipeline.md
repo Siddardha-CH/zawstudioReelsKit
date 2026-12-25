@@ -73,7 +73,7 @@ The loudness target of a film is `audio_lufs` in `motion.json` or `film.json`.
 | Field | Required | Rule |
 |---|---|---|
 | `page` | yes | film page, path from the folder where you run `reels`; `reels init` writes it |
-| `duration` | yes | length in seconds |
+| `duration` | yes | length of the film, from 3 to 180 s |
 | `score` | no | Python file with a `compose()` function that returns 48 kHz sound as a NumPy array of shape `(samples,)` or `(samples, 1)` for mono, or `(samples, 2)` for stereo |
 | `fps` | no | 24, 25, 30, 50 or 60, default from `reel.json` or the recommendation |
 | `width`, `height` | no | layout of the page, always 1080 and 1920 |
@@ -159,6 +159,25 @@ Scenes that only follow each other, texts at different heights and empty lines g
 
 The track is cut to the film, measured, and brought to `audio_lufs` with one constant gain when its peaks allow it. A shorter track ends in silence.
 `reels check` reports a missing file and prints `[WARN]` when the track has no license in the nearest `manifest.json`.
+
+## One film length
+
+The length of a film is written in up to three places. The render uses `motion.json` or `film.json`, and the others must agree with it.
+
+| Place | Field | Compared by |
+|---|---|---|
+| `data/reel.json` | `duration_s` | `reels check` and `reels render` |
+| `data/motion.json` or `data/film.json` | `duration` or `duration_s` | `reels check` and `reels render` |
+| page of an animated film | `duration` in `createFilm` | `reels render` |
+
+A difference above one frame gives a `[WARN]` with every place and its value. The command continues.
+
+- **Page:** only a browser can run the page, and `reels check` works without one. It does not guess the length from the source.
+  `reels render` asks the page once, before the first frame is drawn. `reels render <folder> --from 0 --to 0.1 --quality draft` is the quickest way to compare all three places.
+- **One frame** follows the frame rate of the render. `reels check` reads `fps` from `motion.json` or `film.json`, then from `reel.json`.
+  With `auto` it counts with 24 fps, the lowest rate with the longest frame, so it never warns about a difference that the render accepts.
+- When a project has both `motion.json` and `film.json`, only `motion.json` is compared.
+- A HyperFrames composition is not compared here. Its render reports a composition that is [too short](03-providers.md#hyperframes-optional-tested).
 
 ## `data/captions.json`
 

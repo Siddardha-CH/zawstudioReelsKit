@@ -4,8 +4,10 @@ import unittest
 from pathlib import Path
 from typing import Any
 
+from reelskit.film.validation import validate_film
 from reelskit.motion.spec import MotionSpec, load_spec, problems
-from support import ROOT
+from reelskit.project.config import warnings
+from support import ROOT, film_spec, scene, touch
 
 
 class MotionSpecTests(unittest.TestCase):
@@ -44,12 +46,22 @@ class MotionSpecTests(unittest.TestCase):
         self.assertLess(times[-1], 0.5 + 0.5 / 60)
 
     def test_missing_files_and_wrong_format_are_reported(self) -> None:
-        spec = MotionSpec("a.html", 1, score="s.py", width=1920, fps=29)
+        spec = MotionSpec("a.html", 4, score="s.py", width=1920, fps=29)
         self.assertEqual(len(problems(spec, self.root)), 4)
+
+    def test_length_has_the_same_limit_as_a_text_film(self) -> None:
+        touch(self.root / "a.html")
+        message = "motion.json: duration must be from 3 to 180 seconds"
+        for seconds, expected in ((2.9, [message]), (3, []), (180, []), (180.1, [message]), (600, [message])):
+            with self.subTest(seconds=seconds):
+                self.assertEqual(problems(MotionSpec("a.html", seconds), self.root), expected)
+                text_film = validate_film(film_spec(duration_s=seconds, scenes=[scene()]), self.root)
+                self.assertEqual(any("from 3 to 180 seconds" in text for text in text_film), bool(expected))
 
     def test_template_film_is_complete(self) -> None:
         spec = load_spec(ROOT / "templates" / "project" / "data" / "motion.json")
         self.assertEqual(problems(spec, ROOT), [])
+        self.assertEqual(warnings(ROOT / "templates" / "project"), [])
 
 
 if __name__ == "__main__":

@@ -13,7 +13,7 @@ from reelskit.delivery.profiles import AUTO, CONTENT, PLATFORMS
 from reelskit.project import captions
 from reelskit.project import scaffold as scaffolding
 from reelskit.project.assets import AssetRecord, load_manifest, save_manifest
-from reelskit.project.config import check_project, default_config, validate_config, warnings
+from reelskit.project.config import check_project, default_config, length_notes, validate_config, warnings
 from reelskit.project.margins import Element, covered, violations
 from reelskit.project.scaffold import CLONED_SAMPLE, FOLDERS, PACKED_SAMPLE, run_folder, sample_folder, scaffold
 from support import ROOT, scene, tiny_font, touch
@@ -100,7 +100,7 @@ class ConfigTests(unittest.TestCase):
 
     def test_missing_and_unused_film_files_give_a_warning(self) -> None:
         text, animation = (self.project / "data" / name for name in ("film.json", "motion.json"))
-        film = {"duration_s": 15, "size": [1080, 1920], "background": "#000000", "font": "Main.ttf"}
+        film = {"duration_s": 4, "size": [1080, 1920], "background": "#000000", "font": "Main.ttf"}
         text.write_text(json.dumps(film | {"scenes": [scene()]}), encoding="utf-8")
         self.assertEqual(
             warnings(self.project),
@@ -214,7 +214,7 @@ class ConfigTests(unittest.TestCase):
         touch(Path("Main.ttf"), tiny_font("AHi"))
         film = {"duration_s": 15, "size": [1080, 1920], "background": "#000000", "font": "Main.ttf"}
         files = {
-            "data/reel.json": default_config("reel"),
+            "data/reel.json": default_config("reel") | {"duration_s": 15},
             "data/film.json": film | {"scenes": [scene()], "audio": {"file": "work/assets/music/song.mp3"}},
             "data/motion.json": {"page": "film.html", "duration": 15},
             "data/captions.json": {"captions": [{"start": 0, "end": 2, "text": "Hi"}]},
@@ -282,6 +282,7 @@ class ConfigTests(unittest.TestCase):
 
     def test_characters_missing_in_a_font_are_problems_and_an_unreadable_font_is_a_warning(self) -> None:
         self.enterContext(contextlib.chdir(self.project))
+        self.configure(duration_s=15)
         film = {"duration_s": 15, "size": [1080, 1920], "background": "#000000", "font": "Main.ttf"}
         touch(self.project / "Main.ttf", tiny_font("A"))
         problems = self.film_problems(film | {"scenes": [scene(), scene(text="Ą")]})
@@ -294,8 +295,57 @@ class ConfigTests(unittest.TestCase):
             ["film.json: Main.ttf is not a TrueType or OpenType font, so its characters were not checked"],
         )
 
+    def test_different_film_lengths_give_one_warning_with_every_place(self) -> None:
+        self.configure()
+        (self.project / "data" / "motion.json").unlink()
+        cases = (
+            ("motion.json", "duration", {"duration": 1}),
+            ("film.json", "duration_s", {"duration_s": 1}),
+        )
+        for name, field, content in cases:
+            with self.subTest(name):
+                path = touch(self.project / "data" / name, json.dumps(content).encode())
+                self.assertEqual(
+                    length_notes(self.project, 30),
+                    [
+                        f"different film lengths: 30 s in reel.json (duration_s), 1 s in {name} ({field}). "
+                        f"The render uses {name}, set the same length everywhere"
+                    ],
+                )
+                path.unlink()
+
+    def test_length_of_the_page_is_named_when_a_render_knows_it(self) -> None:
+        self.configure()
+        touch(self.project / "data" / "motion.json", b'{"duration": 30}')
+        for page in (None, 30):
+            self.assertEqual(length_notes(self.project, 30, page), [])
+        notes = length_notes(self.project, 30, 9)
+        self.assertEqual(len(notes), 1)
+        self.assertIn("30 s in motion.json (duration), 9 s in the film page (duration in createFilm).", notes[0])
+
+    def test_only_a_difference_above_one_frame_is_reported(self) -> None:
+        for engine_fps, project_fps, longest in (
+            (None, "auto", 1 / 24),
+            (None, 60, 1 / 60),
+            (50, "auto", 1 / 50),
+            (25, 60, 1 / 25),
+        ):
+            for difference, expected in ((longest, 0), (-longest, 0), (longest + 0.001, 1), (-longest - 0.001, 1)):
+                with self.subTest(engine=engine_fps, project=project_fps, difference=difference):
+                    self.configure(fps=project_fps, duration_s=4)
+                    film = {"duration": 4 + difference} | ({"fps": engine_fps} if engine_fps else {})
+                    touch(self.project / "data" / "motion.json", json.dumps(film).encode())
+                    self.assertEqual(len(warnings(self.project)), expected)
+
+    def test_lengths_are_not_compared_without_a_second_place(self) -> None:
+        self.assertEqual(warnings(self.project), [])
+        (self.project / "data" / "reel.json").unlink()
+        touch(self.project / "data" / "motion.json", b'{"duration": 4}')
+        self.assertEqual(length_notes(self.project, 30), [])
+
     def test_audio_without_a_license_gives_a_warning(self) -> None:
         self.enterContext(contextlib.chdir(self.project))
+        self.configure(duration_s=15)
         film = {"duration_s": 15, "size": [1080, 1920], "background": "#000000", "font": "Main.ttf"}
         track, assets = touch(Path("work/assets/music/song.mp3")), Path("work/assets")
         self.assertEqual(self.film_problems(film | {"scenes": [scene()]})[1:], [])
@@ -311,6 +361,7 @@ class ConfigTests(unittest.TestCase):
 
     def test_overlapping_texts_give_a_warning(self) -> None:
         self.enterContext(contextlib.chdir(self.project))
+        self.configure(duration_s=15)
         touch(self.project / "Main.ttf", tiny_font("AB"))
         film = {"duration_s": 15, "size": [1080, 1920], "background": "#000000", "font": "Main.ttf"}
         first = scene(end=4, size=100, y=800)

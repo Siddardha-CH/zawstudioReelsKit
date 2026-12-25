@@ -15,7 +15,10 @@ from reelskit.project import captions
 from reelskit.project.assets import has_license
 from reelskit.project.margins import Element, covered, violations
 from reelskit.schema import OBSOLETE, SpecError, build, read_object
-from reelskit.standards import MAX_DURATION_S, MIN_DURATION_S, TARGET_LUFS
+from reelskit.standards import FRAME_RATES, MAX_DURATION_S, MIN_DURATION_S, TARGET_LUFS
+
+LENGTH_FIELDS = {"reel.json": "duration_s", "motion.json": "duration", "film.json": "duration_s"}
+PAGE_LENGTH = "the film page (duration in createFilm)"
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,11 +95,39 @@ def _film_problems(path: Path) -> list[str]:
 ENGINES = {"motion.json": _motion_problems, "film.json": _film_problems}
 
 
+def _written_length(path: Path) -> float | None:
+    value = settings.read_json(path).get(LENGTH_FIELDS[path.name])
+    return float(value) if isinstance(value, (int, float)) else None
+
+
 def film_length(project_dir: Path) -> float | None:
     """Return the length of the film that a render would make, or the planned length."""
-    path = settings.engine_file(project_dir) or project_dir / "data" / "reel.json"
-    value = settings.read_json(path).get("duration" if path.name == "motion.json" else "duration_s")
-    return float(value) if isinstance(value, (int, float)) else None
+    return _written_length(settings.engine_file(project_dir) or project_dir / "data" / "reel.json")
+
+
+def length_notes(project_dir: Path, fps: int, page: float | None = None) -> list[str]:
+    """Name every place that holds the film length when two of them differ by more than one frame.
+
+    ``page`` is the length set by the page of an animated film. Only a browser can read it, so a check has none.
+    """
+    engine = settings.engine_file(project_dir)
+    if engine is None:
+        return []
+    files = (engine.with_name("reel.json"), engine)
+    found = {f"{path.name} ({LENGTH_FIELDS[path.name]})": _written_length(path) for path in files} | {PAGE_LENGTH: page}
+    lengths = {place: length for place, length in found.items() if length is not None}
+    difference = max(lengths.values(), default=0) - min(lengths.values(), default=0)
+    if round(difference * fps, 6) <= 1:
+        return []
+    places = ", ".join(f"{length:g} s in {place}" for place, length in lengths.items())
+    return [f"different film lengths: {places}. The render uses {engine.name}, set the same length everywhere"]
+
+
+def _written_fps(project_dir: Path) -> int:
+    """Return the frame rate set in the files. ``auto`` counts as the lowest rate, whose frame is the longest."""
+    paths = (settings.engine_file(project_dir), project_dir / "data" / "reel.json")
+    choices = (settings.read_json(path).get("fps", AUTO) for path in paths if path is not None)
+    return next((int(fps) for fps in choices if fps != AUTO), min(FRAME_RATES))
 
 
 def _captions_problems(path: Path) -> list[str]:
@@ -145,7 +176,7 @@ def warnings(project_dir: Path) -> list[str]:
     if audio is not None and not has_license(Path.cwd(), Path(audio.file)):
         advice = "run `reels assets scan` and fill in its license"
         notes.append(f"film.json: {audio.file} has no license in an asset manifest, {advice}")
-    return notes
+    return notes + length_notes(project_dir, _written_fps(project_dir))
 
 
 def check_project(project_dir: Path) -> list[str]:

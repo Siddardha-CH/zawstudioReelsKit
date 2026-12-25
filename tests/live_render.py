@@ -35,8 +35,8 @@ from reelskit.sound import mix, synth
 
 
 def compose():
-    track = mix.Bus(2.0)
-    for beat in range(4):
+    track = mix.Bus(3.0)
+    for beat in range(6):
         track.add(synth.kick(), beat * 0.5)
         track.add(synth.pluck(60 + beat), beat * 0.5 + 0.25)
     return mix.master(track.data)
@@ -48,7 +48,7 @@ from reelskit.sound import mix, synth
 
 
 def compose():
-    track = mix.Bus(2.0)
+    track = mix.Bus(3.0)
     track.add(synth.kick(), 1.2)
     return mix.master(track.data)
 """
@@ -135,6 +135,9 @@ code = main(sys.argv[1:])
 print(f"ended after {time.monotonic() - stopped[0]:.1f} s")
 sys.exit(code)
 """
+LONGER_PAGE = """
+window.film = { duration: 9, ready: true, seek() { throw new Error('first frame') } };
+"""
 CAPTION_SRT = "1\n00:00:00,200 --> 00:00:01,200\nZażółć\nGĘŚLĄ\n"
 CAPTION_STYLE = """
 body { margin: 0; background: #000; color: #808080; font: 700 180px sans-serif; }
@@ -172,7 +175,9 @@ class ExampleTests(LiveTestCase):
         shutil.copytree(ROOT / "examples", self.root / "examples", ignore=shutil.ignore_patterns("out"))
         for name, frames in (("text-film", "300"), ("animated-film", "360")):
             with self.subTest(name):
-                self.assertIn("[OK] loudness", self.reels("render", Path("examples") / name))
+                output = self.reels("render", Path("examples") / name)
+                self.assertIn("[OK] loudness", output)
+                self.assertNotIn("[WARN]", output)
                 streams = probe(self.root / f"examples/{name}/out/{name}.mp4")
                 self.assertEqual((streams["video"]["width"], streams["video"]["nb_frames"]), (1080, frames))
                 self.assertEqual(streams["audio"]["sample_rate"], "48000")
@@ -511,19 +516,31 @@ class MotionFilmTests(LiveTestCase):
     def test_animated_film_moves_and_plays_its_score(self) -> None:
         score = "work/projects/motion/film/score.py"
         self.write(score, SCORE)
-        self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 2, "score": score})
+        self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 3, "score": score})
         output = self.reels("render", self.project, "--quality", "draft", "--size", "720p", "--workers", "2")
         self.assertIn("[OK] loudness", output)
         out = self.project / "out/motion.mp4"
         streams = probe(out)
-        self.assertEqual((streams["video"]["width"], streams["video"]["nb_frames"]), (720, "60"))
+        self.assertEqual((streams["video"]["width"], streams["video"]["nb_frames"]), (720, "90"))
         self.assertEqual(streams["audio"]["channels"], 2)
         self.assertGreater(picture_distance((out, 0), (out, 1.5)), 2)
+
+    def test_different_lengths_give_one_warning_before_the_first_frame(self) -> None:
+        self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 3})
+        self.write("work/projects/motion/film/film.js", LONGER_PAGE)
+        output = self.reels("render", self.project, "--quality", "draft", "--workers", "2", code=2)
+        self.assertEqual(output.count("[WARN]"), 1)
+        self.assertIn("4 s in reel.json (duration_s), 3 s in motion.json (duration), 9 s in the film page", output)
+
+    def test_template_has_the_same_length_in_every_place(self) -> None:
+        shutil.copytree(ROOT / "templates", self.root / "templates")
+        options = ("--from", "0", "--to", "0.1", "--quality", "draft", "--workers", "1")
+        self.assertNotIn("[WARN]", self.reels("render", Path("templates/project"), *options))
 
     def test_preview_keeps_picture_and_sound_in_sync(self) -> None:
         score = "work/projects/motion/film/score.py"
         self.write(score, CLICK)
-        self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 2, "score": score})
+        self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 3, "score": score})
         options = ("--quality", "draft", "--size", "720p", "--workers", "2")
         self.reels("render", self.project, *options)
         self.reels("render", self.project, *options, "--from", "0.4", "--to", "1.6")
@@ -536,7 +553,7 @@ class MotionFilmTests(LiveTestCase):
         self.assertAlmostEqual(sound_start(preview), 0.8, delta=0.02)
 
     def test_old_film_survives_an_encoder_error_and_a_stop(self) -> None:
-        self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 2})
+        self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 3})
         old, broken = self.old_film(self.project), replace(QUALITIES["draft"], preset="unknown")
         with self.assertRaisesRegex(MotionError, "unknown"):
             motion.render(MotionSpec(self.page, 0.2, samples=1), self.root, old, quality=broken, workers=1)
@@ -544,7 +561,7 @@ class MotionFilmTests(LiveTestCase):
         self.assert_survives_a_stop(old, "--quality", "draft", "--size", "1080p", "--workers", "2")
 
     def test_4k_film_is_sharper_than_an_enlarged_one(self) -> None:
-        self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 2})
+        self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 3})
         sharpness = {}
         for size in ("1080p", "4k"):
             out = self.root / f"{size}.mp4"
@@ -555,13 +572,13 @@ class MotionFilmTests(LiveTestCase):
         self.assertGreater(sharpness["4k"], sharpness["1080p"] * 1.3)
 
     def test_review_sheet_has_every_requested_frame(self) -> None:
-        self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 2})
+        self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 3})
         self.reels("frames", self.project, "--at", "0.5", "1", "1.5")
         sheet = probe(self.project / "out/frames.png")["video"]
         self.assertEqual((sheet["codec_name"], sheet["width"]), ("png", 6 * 360 + 5 * 8))
 
     def test_review_sheet_shades_the_covered_zones(self) -> None:
-        self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 2})
+        self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 3})
         self.write("work/projects/motion/data/reel.json", {"platform": "tiktok"})
         for name, options in (("plain.png", ()), ("zones.png", ("--zones",))):
             self.reels("frames", self.project, "--at", "0", "--out", self.root / name, *options)
@@ -587,7 +604,7 @@ class MotionFilmTests(LiveTestCase):
         )
 
     def test_cover_is_drawn_at_the_output_size(self) -> None:
-        self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 2})
+        self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 3})
         for name, codec in (("cover.png", "png"), ("cover.jpg", "mjpeg")):
             self.reels("cover", self.project, "--at", "1.9", "--size", "4k", "--out", self.root / name)
             picture = probe(self.root / name)["video"]
@@ -596,7 +613,7 @@ class MotionFilmTests(LiveTestCase):
             self.assertGreater(max(pixels) - min(pixels), 100, "the cover is empty")
 
     def test_imported_captions_are_shown_and_highlighted(self) -> None:
-        self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 2})
+        self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 3})
         self.write("work/projects/motion/film/film.js", CAPTION_FILM)
         self.write("work/projects/motion/film/style.css", CAPTION_STYLE)
         srt = self.write("text.srt", "")
@@ -616,7 +633,7 @@ class MotionFilmTests(LiveTestCase):
         self.assertEqual((bright_3, dim_3), (0, 0), "a caption stays after its time")
 
     def test_split_keeps_each_visible_character_whole(self) -> None:
-        self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 2})
+        self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 3})
         self.write("work/projects/motion/film/film.js", SPLIT_FILM)
         self.reels("frames", self.project, "--at", "0.5")
 
@@ -640,7 +657,7 @@ class MotionFilmTests(LiveTestCase):
 
     def test_page_that_breaks_during_the_film_is_explained(self) -> None:
         self.write("work/projects/motion/film/film.js", LATE_FAILURE)
-        self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 2})
+        self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 3})
         self.assertIn("late scene", self.reels("frames", self.project, "--at", "1.5", code=2))
         output = self.reels("render", self.project, "--quality", "draft", "--workers", "2", code=2)
         self.assertRegex(output, r"the film page failed at 1[.\d]* s: .*late scene")
@@ -661,7 +678,7 @@ class MotionFilmTests(LiveTestCase):
 
     def test_broken_page_reports_its_own_error(self) -> None:
         self.write("work/projects/motion/film/film.js", "throw new Error('broken scene');")
-        self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 2})
+        self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 3})
         started = time.monotonic()
         self.assertIn("broken scene", self.reels("frames", self.project, code=2))
         self.assertLess(time.monotonic() - started, 20, "the error waits for the start timeout")
@@ -712,7 +729,7 @@ class FootageTests(LiveTestCase):
         self.reels("init", "clip")
         project = self.root / "work/projects/clip"
         shutil.copytree(ROOT / "templates/project/film", project / "film", dirs_exist_ok=True)
-        self.write("work/projects/clip/data/motion.json", {"page": "work/projects/clip/film/index.html", "duration": 2})
+        self.write("work/projects/clip/data/motion.json", {"page": "work/projects/clip/film/index.html", "duration": 4})
         self.write("work/projects/clip/video/broken.mp4", "not a film")
         good = project / "video/good.mp4"
         run("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=24:duration=2", good)

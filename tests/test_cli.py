@@ -16,6 +16,7 @@ from reelskit.delivery.profiles import PLATFORMS
 from reelskit.delivery.timing import Span
 from reelskit.film.providers import FfmpegProvider
 from reelskit.integrations.events import Event, EventLog
+from reelskit.motion.render import LengthReport
 from reelskit.project import workspace
 from reelskit.sound.loudness import NoSoundTrackError
 from support import scene, tiny_font, touch
@@ -278,7 +279,7 @@ class CommandTests(unittest.TestCase):
         main(["init", "reel"])
         project = workspace.PROJECTS / "reel"
         page = touch(project / "film" / "index.html").as_posix()
-        touch(project / "data" / "motion.json", json.dumps({"page": page, "duration": 2}).encode())
+        touch(project / "data" / "motion.json", json.dumps({"page": page, "duration": 4}).encode())
         touch(project / "video" / "broken.mp4")
         for name, output in (("render", 2), ("still", 3)):
             engine = mock.patch(f"reelskit.motion.render.{name}", side_effect=lambda *a, at=output, **_: touch(a[at]))
@@ -427,8 +428,14 @@ class RenderEventTests(unittest.TestCase):
         (workspace.PROJECTS / "reel" / "data" / "motion.json").unlink()
         touch(Path("Main.ttf"))
         film = {"duration_s": 5, "size": [1080, 1920], "background": "#000000", "font": "Main.ttf"}
-        path = workspace.PROJECTS / "reel" / "data" / "film.json"
-        path.write_text(json.dumps(film | {"scenes": [scene()]}), encoding="utf-8")
+        self.data = workspace.PROJECTS / "reel" / "data"
+        (self.data / "film.json").write_text(json.dumps(film | {"scenes": [scene()]}), encoding="utf-8")
+        self.plan(5)
+
+    def plan(self, seconds: float) -> None:
+        path = self.data / "reel.json"
+        config = json.loads(path.read_text(encoding="utf-8")) | {"duration_s": seconds}
+        path.write_text(json.dumps(config), encoding="utf-8")
 
     def render(self, outcome: Any, *options: str) -> list[dict[str, Any]]:
         with (
@@ -479,6 +486,45 @@ class RenderEventTests(unittest.TestCase):
         self.job.assert_not_called()
         message = "characters missing in Main.ttf, use another font or change the text: A (U+0041)"
         self.assertEqual(errors.getvalue(), f"[FAIL] scene 1: {message}\n")
+
+    def test_another_planned_length_gives_a_warning_and_the_render_goes_on(self) -> None:
+        out = touch(workspace.PROJECTS / "reel" / "out" / "reel.mp4")
+        for seconds, expected in ((5, 0), (30, 1)):
+            self.plan(seconds)
+            with self.subTest(seconds=seconds), contextlib.redirect_stderr(io.StringIO()) as errors:
+                self.render([out])
+                self.assertEqual(self.code, 0)
+                self.assertEqual(errors.getvalue().count("[WARN] different film lengths: "), expected)
+
+    def test_animated_film_names_the_length_that_its_page_reports(self) -> None:
+        out = touch(workspace.PROJECTS / "reel" / "out" / "reel.mp4")
+        page = touch(Path("page.html"))
+        film = {"page": page.as_posix(), "duration": 5}
+        (self.data / "motion.json").write_text(json.dumps(film), encoding="utf-8")
+
+        def draw(*_: Any, on_length: LengthReport, **options: Any) -> Path:
+            on_length(9)
+            return out
+
+        with (
+            mock.patch("reelskit.motion.render.render", side_effect=draw),
+            contextlib.redirect_stderr(io.StringIO()) as errors,
+        ):
+            self.assertEqual(main(["render", str(workspace.PROJECTS / "reel")]), 0)
+        self.assertEqual(
+            errors.getvalue(),
+            "[WARN] different film lengths: 5 s in reel.json (duration_s), 5 s in motion.json (duration), "
+            "9 s in the film page (duration in createFilm). "
+            "The render uses motion.json, set the same length everywhere\n",
+        )
+
+    def test_animated_film_above_the_limit_is_refused_like_a_text_film(self) -> None:
+        (self.data / "motion.json").write_text('{"page": "page.html", "duration": 600}', encoding="utf-8")
+        touch(Path("page.html"))
+        for command, code in (("check", 1), ("render", 2)):
+            with self.subTest(command), contextlib.redirect_stderr(io.StringIO()) as errors:
+                self.assertEqual(main([command, str(workspace.PROJECTS / "reel")]), code)
+                self.assertIn("[FAIL] motion.json: duration must be from 3 to 180 seconds", errors.getvalue())
 
     def test_failed_render_is_recorded_without_the_message(self) -> None:
         events = self.render([RuntimeError("ffmpeg failed: C:/Users/someone/film.mp4")])

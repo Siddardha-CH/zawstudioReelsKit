@@ -48,6 +48,7 @@ Goal: a film where everything has weight, depth and a reason to move.
 - Flash, shake and color split only on strong hits, fading in under 0.2 s.
 - No more than three full flashes per second, for viewers sensitive to light.
 - Text and key elements stay between x 130 and 950 px (`reel-safe-margins`).
+- Set the same length in `duration_s` of `reel.json`, `duration` of `motion.json` and `createFilm`. A `[WARN]` about different film lengths names the places to correct.
 - Leave `fps` and `samples` out of `motion.json`. `reel-render-settings` chooses them, and `--quality draft` gives a fast preview.
 - Three.js: call `renderer.setPixelRatio(devicePixelRatio)`, so that 3D stays sharp in 4K.
 - **Logo:** keep the flat mark in its own colors. Move the camera, light or background, not the shape. Avoid thick extrusion, glossy or

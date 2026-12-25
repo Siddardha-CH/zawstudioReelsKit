@@ -5,6 +5,7 @@ import math
 import time
 from collections.abc import Callable
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 
 from reelskit.cli import checks, console
@@ -20,6 +21,7 @@ from reelskit.integrations.events import Event, EventLog
 from reelskit.motion import render as motion_render
 from reelskit.motion import spec as motion
 from reelskit.project import workspace
+from reelskit.project.config import length_notes
 from reelskit.sound.loudness import NoSoundTrackError, measure_integrated_lufs, within_target
 from reelskit.standards import FRAME_RATES, TARGET_LUFS
 
@@ -94,6 +96,11 @@ def _measures_loudness(args: argparse.Namespace) -> bool:
     return not args.skip_loudness and not _is_preview(args)
 
 
+def _warn_about_length(project: Path, fps: int, page: float | None = None) -> None:
+    for note in length_notes(project, fps, page):
+        console.warning(note)
+
+
 def _render_motion(args: argparse.Namespace, path: Path, out: Path, settings: Settings) -> float | None:
     root = Path.cwd()
     spec = replace(motion.load_spec(path), fps=settings.fps)
@@ -102,9 +109,12 @@ def _render_motion(args: argparse.Namespace, path: Path, out: Path, settings: Se
     checks.require_renderable(spec)
     span = choose_span(args.start, args.end, spec.duration, spec.fps) if _is_preview(args) else None
     size, quality, workers = settings.size, settings.quality, args.workers or DEFAULT_WORKERS
+    warn = partial(_warn_about_length, args.project_dir, spec.fps)
 
     def job() -> Path:
-        return motion_render.render(spec, root, out, size=size, quality=quality, workers=workers, span=span)
+        return motion_render.render(
+            spec, root, out, size=size, quality=quality, workers=workers, span=span, on_length=warn
+        )
 
     _logged(args.project_dir.name, "motion", settings, span, job)
     return spec.audio_lufs if spec.score is not None and _measures_loudness(args) else None
@@ -117,6 +127,7 @@ def _render_film(args: argparse.Namespace, path: Path, out: Path, settings: Sett
     checks.require_renderable(spec)
     provider = require_provider(spec.provider)
     span = choose_span(args.start, args.end, spec.duration_s, spec.fps) if _is_preview(args) else None
+    _warn_about_length(args.project_dir, spec.fps)
 
     def job() -> Path:
         return provider.render(spec, root, out, settings.size, settings.quality, span)

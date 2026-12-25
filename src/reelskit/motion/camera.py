@@ -157,6 +157,13 @@ class Camera:
         """Capture one moment as a lossless PNG."""
         return self._screenshot(time, {"format": "png"})
 
+    def film_length(self) -> float | None:
+        """Return the length that the page gives to the film, or None when it is not a number."""
+        length: float | None = self._page.evaluate(
+            "Number.isFinite(window.film.duration) ? window.film.duration : null"
+        )
+        return length
+
     def expose(self, times: Sequence[float]) -> list[bytes]:
         """Capture the samples of one frame. Equal first and last samples mean that nothing moves in between."""
         first = self.shoot(times[0])

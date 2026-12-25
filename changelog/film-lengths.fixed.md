@@ -1,0 +1,1 @@
+`reels check` and `reels render` warn when `reel.json`, `motion.json` or `film.json` hold different film lengths, and `reels render` also compares the length set in the film page. The `duration` in `motion.json` must be from 3 to 180 seconds, as in `film.json`.
