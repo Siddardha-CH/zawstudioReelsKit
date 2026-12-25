@@ -1,0 +1,1 @@
+`reels assets scan` recognizes a renamed or moved file by its content, keeps its license, source, tags and id, and prints `moved: music/song.mp3 -> music/theme.mp3`. An entry that you filled in stays in the manifest with a `[WARN]` when its file is gone, and never disappears without a message.

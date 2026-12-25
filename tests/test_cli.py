@@ -248,6 +248,29 @@ class CommandTests(unittest.TestCase):
             self.assertEqual(main(["webhook", "serve", "--port", "0"]), 0)
         self.assertIn("listening on http://127.0.0.1:49152", self.output.getvalue())
 
+    def test_asset_scan_tells_what_happened_to_old_entries(self) -> None:
+        music, manifest = workspace.ASSETS / "music", workspace.ASSETS / "manifest.json"
+        for name in ("song", "theme", "lost", "empty"):
+            touch(music / f"{name}.mp3", name.encode())
+        self.assertEqual(main(["assets", "scan"]), 0)
+        content = json.loads(manifest.read_text(encoding="utf-8"))
+        for entry in content["assets"]:
+            if entry["path"] != "music/empty.mp3":
+                entry |= {"license": f"CC0 {entry['id']}", "tags": ["a", "b"]}
+        manifest.write_text(json.dumps(content), encoding="utf-8")
+        (music / "song.mp3").replace(music / "theme.mp3")
+        (music / "lost.mp3").unlink()
+        (music / "empty.mp3").unlink()
+        self.assertEqual(main(["assets", "scan"]), 0)
+        for line in ("moved: music/song.mp3 -> music/theme.mp3", "removed: music/empty.mp3", "saved 2 entries."):
+            self.assertIn(f"[OK] {line}", self.output.getvalue())
+        warnings = self.errors.getvalue().splitlines()
+        self.assertEqual(len(warnings), 2)
+        removed = "removed the old entry of music/theme.mp3 (license: CC0 music-theme; tags: a, b), another entry has"
+        self.assertIn(f"[WARN] {removed}", warnings[0])
+        self.assertIn("[WARN] the scan did not find music/lost.mp3", warnings[1])
+        self.assertIn("stays in manifest.json (license: CC0 music-lost; tags: a, b)", warnings[1])
+
     def test_events_are_empty_at_first(self) -> None:
         self.assertEqual(main(["events"]), 0)
         self.assertEqual(self.output.getvalue(), "No events.\n")

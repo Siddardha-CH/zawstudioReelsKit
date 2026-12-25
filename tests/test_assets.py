@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from hashlib import sha256
 from pathlib import Path
 
 from reelskit.project.assets import (
@@ -31,25 +32,110 @@ class AssetTests(unittest.TestCase):
 
     def test_scan_keeps_metadata_from_the_manifest(self) -> None:
         save_manifest(self.root, [AssetRecord("mine", "font", "fonts/a.ttf", "0" * 64, license="OFL-1.1")])
-        records = scan(self.root)
+        records = scan(self.root).records
         self.assertEqual((records[0].id, records[0].license), ("mine", "OFL-1.1"))
         self.assertEqual(verify(self.root, records), [])
+
+    def save_entries(self, *paths: str, content: bytes = b"song") -> list[AssetRecord]:
+        """Write entries as after a scan and filled in by hand. The files themselves are not created."""
+        sha, kinds = sha256(content).hexdigest(), {"music": "music", "photos": "photo"}
+        records = [
+            AssetRecord(f"id-{path}", kinds[path.split("/")[0]], path, sha, f"CC-{path}", "me", ("calm",))
+            for path in paths
+        ]
+        save_manifest(self.root, [*load_manifest(self.root), *records])
+        return records
+
+    def test_a_renamed_or_moved_file_keeps_its_entry(self) -> None:
+        for path in ("music/theme.mp3", "music/2026/song.mp3"):
+            with self.subTest(path=path):
+                self.save_entries("music/song.mp3")
+                file = touch(self.root / path, b"song")
+                result = scan(self.root)
+                record = next(record for record in result.records if record.path == path)
+                self.assertEqual((record.id, record.license), ("id-music/song.mp3", "CC-music/song.mp3"))
+                self.assertEqual((record.source, record.tags), ("me", ("calm",)))
+                self.assertEqual(result[1:], ([("music/song.mp3", path)], [], []))
+                file.unlink()
+                (self.root / "manifest.json").unlink()
+
+    def test_a_file_moved_to_another_folder_gets_its_kind_and_keeps_the_id(self) -> None:
+        self.save_entries("photos/logo.png")
+        touch(self.root / "brand" / "logo.png", b"song")
+        record = scan(self.root).records[0]
+        self.assertEqual((record.id, record.kind, record.path), ("id-photos/logo.png", "brand", "brand/logo.png"))
+
+    def test_a_copy_next_to_the_original_is_a_new_entry(self) -> None:
+        original = self.save_entries("music/song.mp3")[0]
+        for name in ("a-copy.mp3", "song.mp3"):
+            touch(self.root / "music" / name, b"song")
+        result = scan(self.root)
+        records = {record.path: record for record in result.records}
+        self.assertEqual(records["music/song.mp3"], original)
+        self.assertEqual((records["music/a-copy.mp3"].id, records["music/a-copy.mp3"].notes), ("music-a-copy", {}))
+        self.assertEqual(result.moved, [])
+
+    def test_a_new_file_at_the_old_path_does_not_get_the_license(self) -> None:
+        self.save_entries("music/song.mp3")
+        touch(self.root / "music" / "theme.mp3", b"song")
+        touch(self.root / "music" / "song.mp3", b"another song")
+        result = scan(self.root)
+        records = {record.path: record for record in result.records}
+        self.assertEqual(records["music/theme.mp3"].license, "CC-music/song.mp3")
+        self.assertEqual((records["music/song.mp3"].id, records["music/song.mp3"].notes), ("music-song", {}))
+        self.assertEqual(result.moved, [("music/song.mp3", "music/theme.mp3")])
+
+    def test_an_entry_goes_when_another_known_file_takes_its_path(self) -> None:
+        self.save_entries("music/song.mp3")
+        replaced = self.save_entries("music/theme.mp3", content=b"old theme")
+        touch(self.root / "music" / "theme.mp3", b"song")
+        result = scan(self.root)
+        self.assertEqual([record.license for record in result.records], ["", "CC-music/song.mp3"])
+        self.assertEqual(result[1:], ([("music/song.mp3", "music/theme.mp3")], [], replaced))
+
+    def test_entries_with_the_same_content_prefer_the_file_name(self) -> None:
+        first, second = self.save_entries("music/intro.mp3", "music/loop.mp3")
+        touch(self.root / "music" / "2026" / "loop.mp3", b"song")
+        result = scan(self.root)
+        self.assertEqual(result.moved, [(second.path, "music/2026/loop.mp3")])
+        self.assertEqual(result.missing, [first])
+        touch(self.root / "music" / "opening.mp3", b"song")
+        self.assertEqual(
+            scan(self.root).moved, [(second.path, "music/2026/loop.mp3"), (first.path, "music/opening.mp3")]
+        )
+
+    def test_only_an_entry_filled_in_by_hand_outlives_its_file(self) -> None:
+        filled = self.save_entries("music/song.mp3")[0]
+        empty = AssetRecord("music-empty", "music", "music/empty.mp3", "0" * 64)
+        sourced = AssetRecord("music-song", "music", "music/sourced.mp3", "1" * 64, source="me")
+        save_manifest(self.root, [filled, empty, sourced])
+        touch(self.root / "music" / "song.wav", b"new")
+        result = scan(self.root)
+        self.assertEqual(result[1:], ([], [filled, sourced], [empty]))
+        self.assertEqual([record.id for record in result.records], ["font-a", "music-song-wav", filled.id, sourced.id])
+        problems = verify(self.root, result.records, require_files=False)
+        self.assertFalse([problem for problem in problems if filled.id in problem])
+        save_manifest(self.root, result.records)
+        touch(self.root / "music" / "song.mp3", b"song")
+        again = scan(self.root)
+        self.assertIn(filled, again.records)
+        self.assertEqual(again[1:], ([], [sourced], []))
 
     def test_files_with_the_same_name_get_unique_ids(self) -> None:
         for name in ("logo.svg", "logo.png", "dark/logo.png", "light/logo.png", "logo"):
             touch(self.root / "brand" / name)
         self.font.unlink()
-        records = scan(self.root)
+        records = scan(self.root).records
         self.assertEqual(len({record.id for record in records}), 5)
         self.assertEqual(verify(self.root, records), [])
         save_manifest(self.root, records)
-        self.assertEqual(scan(self.root), records)
+        self.assertEqual(scan(self.root).records, records)
 
     def test_a_new_file_never_takes_an_id_from_the_manifest(self) -> None:
         touch(self.root / "brand" / "logo.svg")
-        save_manifest(self.root, scan(self.root))
+        save_manifest(self.root, scan(self.root).records)
         touch(self.root / "brand" / "logo.png")
-        ids = {record.path: record.id for record in scan(self.root)}
+        ids = {record.path: record.id for record in scan(self.root).records}
         self.assertEqual((ids["brand/logo.svg"], ids["brand/logo.png"]), ("brand-logo", "brand-logo-png"))
 
     def test_repeated_ids_from_an_older_manifest_are_repaired(self) -> None:
@@ -58,13 +144,13 @@ class AssetTests(unittest.TestCase):
             touch(self.root / path)
         self.font.unlink()
         save_manifest(self.root, [AssetRecord("brand-logo", "brand", path, "", source="me") for path in paths])
-        records = scan(self.root)
+        records = scan(self.root).records
         self.assertEqual([record.id for record in records], ["brand-logo", "brand-logo-svg"])
         self.assertEqual([record.source for record in records], ["me", "me"])
 
     def test_missing_files_are_optional_in_clean_clones(self) -> None:
         save_manifest(self.root, [AssetRecord("mine", "font", "fonts/a.ttf", "0" * 64, license="OFL-1.1")])
-        records = scan(self.root)
+        records = scan(self.root).records
         self.font.unlink()
         self.assertEqual(verify(self.root, records), ["mine: missing file fonts/a.ttf"])
         self.assertEqual(verify(self.root, records, require_files=False), [])
@@ -91,7 +177,7 @@ class AssetTests(unittest.TestCase):
                 AssetRecord("photo-thumbs", "photo", "photos/Thumbs.db", "0" * 64),
             ],
         )
-        records = scan(self.root)
+        records = scan(self.root).records
         self.assertEqual([record.path for record in records], ["fonts/a.ttf"])
 
     def test_damaged_manifests_name_the_file_the_entry_and_the_field(self) -> None:

@@ -43,7 +43,7 @@ e.g. `/work/assets/fonts/brand.ttf`.
 
 | Field | Rule |
 |---|---|
-| `id` | unique; `scan` adds the file type or a number when two files share a name, and never changes an id you already have |
+| `id` | unique; `scan` adds the file type or a number when two files share a name, and never changes an id you already have, also when the file moves |
 | `kind` | `brand`, `font`, `music`, `photo`, `video` or `copy` |
 | `path` | relative, without `..` or a drive |
 | `sha256` | sum of the file, compared on every check |
@@ -56,6 +56,23 @@ e.g. `/work/assets/fonts/brand.ttf`.
 2. Run `reels assets scan` to build the entries with their sums.
 3. Fill in `license` and `source`.
 4. Run `reels assets verify` or `reels ci`.
+
+## Renaming, replacing and deleting files
+
+`reels assets scan` recognizes a file by its content first and by its path second. It prints every change of an old entry.
+
+| What you did | What happens to the entry |
+|---|---|
+| renamed or moved a file | keeps its id, license, source and tags; `moved: music/song.mp3 -> music/theme.mp3` |
+| moved it to the folder of another kind | the same, and `kind` follows the folder |
+| copied a file | stays with the original; the copy gets a new, empty entry |
+| renamed a file and put another one at the old path | goes to the new name; the other file gets a new, empty entry |
+| changed a file at the same path | stays, with a new sum |
+| deleted a file | a license, source or tags: stays, with a `[WARN]`; none of them: `removed: photos/old.png` |
+| replaced a file with another one from the manifest | removed, with a `[WARN]` that prints its license, source and tags |
+
+An entry that you filled in stays because the file can be somewhere else: files are often not copied to another computer together with the manifest.
+`reels ci` accepts such an entry, and `reels assets verify` reports the missing file until you put it back or delete the entry.
 
 ## Protection
 

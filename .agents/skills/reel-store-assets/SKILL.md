@@ -19,6 +19,9 @@ The whole `work/` folder is private. Details: `docs/architecture/09-store-assets
 4. Fill in `license` (name and link) and `source` in the manifest. Fonts, music, photos and video require a license.
 5. Run `reels assets verify`. It must print `[OK]`.
 
+After you rename, move or delete a file, run `reels assets scan` again. The entry follows the content of the file and keeps its license, source, tags and id.
+Read every `[WARN]`: an entry without a file stays in the manifest, and only the user decides whether to delete it.
+
 ## Rules
 
 - Do not save files outside `work/` and do not use paths with `..`. The code rejects them.
