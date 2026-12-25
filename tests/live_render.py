@@ -2,7 +2,9 @@ import itertools
 import json
 import os
 import shutil
+import socket
 import subprocess
+import sys
 import time
 import unittest
 from dataclasses import replace
@@ -101,6 +103,13 @@ body { margin: 0; background: #1E7F4F; }
 </div>
 <script>window.film = { duration: 3, ready: Promise.resolve(), seek() {} };</script>
 </body></html>
+"""
+SHORT_WAIT = """
+from reelskit.cli.app import main
+from reelskit.motion import camera
+
+camera.READY_TIMEOUT_MS = 1000
+raise SystemExit(main())
 """
 LATE_FAILURE = """
 window.film = { ready: true, seek(t) { if (t >= 1) throw new Error('late scene'); } };
@@ -616,6 +625,31 @@ class MotionFilmTests(LiveTestCase):
         self.reels("render", self.project, "--quality", "draft", "--workers", "1", code=2)
         event = json.loads(self.reels("events", "--last", "1"))
         self.assertEqual((event["event"], event["properties"]["reason"]), ("render_failed", "engine error"))
+
+    def test_page_that_never_gets_ready_is_explained(self) -> None:
+        silent = self.enterContext(socket.create_server(("127.0.0.1", 0)))
+        address = f"http://127.0.0.1:{silent.getsockname()[1]}/slow.json"
+        self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 3})
+        late = "[FAIL] the film page did not start: window.film.ready did not finish within 1 s."
+        for command, ready, code, expected in (
+            ("render", "ready: new Promise(() => {}),", 2, f"{late} No request is open, so check the promises"),
+            ("frames", f"ready: fetch('{address}'),", 2, f"{late} Check the requests that are still open: {address}"),
+            ("cover", "ready: Promise.reject(new Error('no data')),", 2, "[FAIL] the film page did not start: no data"),
+            ("cover", "", 0, "[OK] saved the cover"),
+        ):
+            with self.subTest(command=command, ready=ready):
+                self.write("work/projects/motion/film/film.js", f"window.film = {{ {ready} seek() {{}} }};")
+                options = ("--quality", "draft", "--workers", "2") if command == "render" else ("--at", "1")
+                result = run(sys.executable, "-c", SHORT_WAIT, command, self.project, *options, cwd=self.root)
+                output = result.stdout + result.stderr
+                self.assertEqual(result.returncode, code, output)
+                self.assertIn(expected, output)
+                self.assertNotIn("Traceback", output)
+        self.write("work/projects/motion/film/index.html", f"<script src='{address}'></script>")
+        start_wait = SHORT_WAIT.replace("READY", "START")
+        result = run(sys.executable, "-c", start_wait, "frames", self.project, "--at", "1", cwd=self.root)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn(f"exceeded. Check the requests that are still open: {address}", result.stdout + result.stderr)
 
 
 class FootageTests(LiveTestCase):

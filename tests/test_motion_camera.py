@@ -20,6 +20,95 @@ class FakeCamera(Camera):
         return str(min(time, 1.0)).encode()
 
 
+class PageStartTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.playwright = mock.Mock()
+        self.browser = self.playwright.chromium.launch.return_value
+        self.page = self.browser.new_page.return_value
+
+    def start(self) -> None:
+        Camera(self.playwright, "http://127.0.0.1:5000/film/index.html", mock.Mock(width=1080, height=1920))
+
+    def emit(self, event: str, value: object) -> None:
+        for name, listener in [call.args for call in self.page.on.call_args_list]:
+            if name == event:
+                listener(value)
+
+    def test_ready_that_never_ends_names_the_open_requests(self) -> None:
+        requests = [mock.Mock(url=f"https://example.com/{name}.json") for name in ("slow", "loaded", "late")]
+
+        def evaluate(script: str, limit: int = 0) -> bool:
+            if "film.ready" in script:
+                self.assertEqual(limit, 1500)
+                for request in requests[:opened]:
+                    self.emit("request", request)
+                self.emit("requestfinished", requests[1])
+            return False
+
+        self.page.evaluate.side_effect = evaluate
+        for opened, hint in (
+            (0, "No request is open, so check the promises in ready"),
+            (3, "Check the requests that are still open: https://example.com/late.json, https://example.com/slow.json"),
+        ):
+            with (
+                self.subTest(opened=opened),
+                mock.patch.object(motion_camera, "READY_TIMEOUT_MS", 1500),
+                self.assertRaises(MotionError) as error,
+            ):
+                self.start()
+            message = "the film page did not start: window.film.ready did not finish within 1.5 s. "
+            self.assertEqual(str(error.exception), message + hint)
+
+    def test_rejected_ready_keeps_its_reason_next_to_other_errors(self) -> None:
+        def evaluate(script: str, limit: int = 0) -> None:
+            if "film.ready" in script:
+                for problem in problems:
+                    self.emit("pageerror", problem)
+                raise ValueError("Page.evaluate: Error: no data")
+
+        self.page.evaluate.side_effect = evaluate
+        for problems, expected in (
+            ([], "Page.evaluate: Error: no data"),
+            (["no data"], "no data"),
+            (["bad scene"], "bad scene; Page.evaluate: Error: no data"),
+        ):
+            with self.subTest(problems=problems), self.assertRaises(MotionError) as error:
+                self.start()
+            self.assertEqual(str(error.exception), f"the film page did not start: {expected}")
+
+    def test_page_that_does_not_load_names_the_open_requests(self) -> None:
+        def goto(url: str, timeout: int) -> None:
+            for request in requests:
+                self.emit("request", request)
+            raise ValueError("Page.goto: Timeout 30000ms exceeded.\nCall log:\n  - navigating")
+
+        self.page.goto.side_effect = goto
+        reason = "the film page did not start: Page.goto: Timeout 30000ms exceeded."
+        script = mock.Mock(url="https://example.com/slow.js")
+        for requests, expected in (
+            ([], reason),
+            ([script], f"{reason} Check the requests that are still open: https://example.com/slow.js"),
+        ):
+            with self.subTest(requests=requests), self.assertRaises(MotionError) as error:
+                self.start()
+            self.assertEqual(str(error.exception), expected)
+
+    def test_browser_is_closed_after_every_failed_start(self) -> None:
+        self.start()
+        self.browser.close.assert_not_called()
+        for step in (
+            self.browser.new_page,
+            self.page.goto,
+            self.page.evaluate,
+            self.page.wait_for_function,
+            self.page.context.new_cdp_session,
+        ):
+            with self.subTest(step=step), mock.patch.object(step, "side_effect", ValueError("no page")):
+                self.assertRaisesRegex(Exception, "no page", self.start)
+                self.browser.close.assert_called_once_with()
+            self.browser.close.reset_mock()
+
+
 class ExposureTests(unittest.TestCase):
     def setUp(self) -> None:
         self.camera = FakeCamera()
