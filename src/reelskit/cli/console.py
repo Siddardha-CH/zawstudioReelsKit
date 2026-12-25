@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import contextlib
 import sys
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 
 from reelskit.cli import json_output
 from reelskit.cli.columns import width
+from reelskit.progress import shown
 from reelskit.schema import SpecError
 
 GAP = 2
@@ -72,6 +74,13 @@ def provide(**values: object) -> None:
     """Give structured values to the ``data`` of ``--json``. Without the option it does nothing."""
     if report := json_output.active():
         report.add_data(values)
+
+
+@contextlib.contextmanager
+def progress() -> Iterator[None]:
+    """Show the progress of a render in this block, but not with ``--json``, where the object is the only output."""
+    with contextlib.nullcontext() if json_output.active() else shown():
+        yield
 
 
 def wrote(path: Path) -> None:

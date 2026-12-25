@@ -620,6 +620,10 @@ class HyperframesTests(PaletteTestCase):
         self.assert_tags(out)
         self.assert_palette(out, self.TOLERANCE)
 
+    def test_progress_counts_the_captured_frames(self) -> None:
+        output = self.reels("render", self.project, *self.SHORT)
+        self.assert_progress(output, "frames 15/15, 100%", "joining 15/15, 100%")
+
     def test_silent_film_passes_and_a_short_one_is_explained(self) -> None:
         self.assertNotIn("loudness", self.reels("render", self.project, "--quality", "draft", "--fps", "30"))
         self.assertNotIn("audio", probe(self.project / "out/page.mp4"))
@@ -777,6 +781,12 @@ class TextFilmTests(PaletteTestCase):
             self.reels("versions", self.project, "--remove", number, "--yes")
         (out / "text.mp4").write_bytes(b"old film")
         self.assert_survives_a_stop(out / "text.mp4", *options)
+
+    def test_progress_counts_the_frames_of_a_film_and_of_a_preview(self) -> None:
+        self.write("work/projects/text/data/film.json", self.film)
+        options = ("--quality", "draft", "--size", "720p")
+        self.assert_progress(self.reels("render", self.project, *options), "frames 120/120, 100%", "checks")
+        self.assert_progress(self.reels("render", self.project, *options, "--from", "2.5"), "frames 45/45, 100%")
 
     def test_scenes_that_touch_never_share_a_frame(self) -> None:
         logo = self.write("logo.png", "")
@@ -1695,6 +1705,14 @@ class MotionFilmTests(LiveTestCase):
         self.assertEqual([Path(file).name for file in content["files"]], ["motion.preview.mp4"])
         data = content["data"]
         self.assertEqual((data["engine"], data["preview"]), ("motion", {"from_s": 1, "to_s": 2}))
+
+    def test_progress_names_every_stage(self) -> None:
+        score = "work/projects/motion/film/score.py"
+        self.write(score, SCORE)
+        self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 3, "score": score})
+        options = ("--from", "0", "--to", "1", "--quality", "draft", "--size", "720p", "--workers", "2")
+        output = self.reels("render", self.project, *options)
+        self.assert_progress(output, "sound", "frames 30/30, 100%", "joining 30/30, 100%")
 
     def test_different_lengths_give_one_warning_before_the_first_frame(self) -> None:
         self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 3})

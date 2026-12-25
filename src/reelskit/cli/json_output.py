@@ -10,7 +10,6 @@ import json
 import math
 import os
 import re
-import stat
 import sys
 import threading
 import traceback
@@ -20,6 +19,7 @@ from datetime import datetime
 from typing import Any, Literal, NoReturn
 
 from reelskit.cli import codes
+from reelskit.progress import leave_closed_pipe
 
 type Level = Literal["ok", "warn", "fail", "note"]
 
@@ -188,15 +188,12 @@ def _exit_code(command: Callable[[], int], report: Report) -> int:
 
 
 def _print_object(text: str) -> None:
-    """Print the object. A reader may close the pipe early, which is no error. Windows reports it in two ways."""
+    """Print the object. A reader may close the pipe early, which is no error."""
     try:
         print(text, flush=True)
     except OSError as error:
-        target = sys.stdout.fileno()
-        if not isinstance(error, BrokenPipeError) and not stat.S_ISFIFO(os.fstat(target).st_mode):
+        if not leave_closed_pipe(sys.stdout, error):
             raise
-        with open(os.devnull, "wb") as nowhere:
-            os.dup2(nowhere.fileno(), target)
 
 
 def print_json(command: Callable[[], int]) -> int:

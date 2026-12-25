@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import BinaryIO, cast
 from urllib.parse import quote
 
+from reelskit import progress
 from reelskit.delivery.encoding import video_arguments, video_filter
 from reelskit.delivery.output import replacing
 from reelskit.delivery.profiles import QUALITIES, SIZES, Quality, Size, Zones
@@ -33,6 +34,7 @@ POLL_S = 0.1
 INTERRUPT_GRACE_S = 0.5
 STOP_LIMIT_S = 3.0
 REMOVE_ATTEMPTS = 10
+JOINING_SHARE = 0.3
 FFMPEG = ["ffmpeg", "-v", "error", "-y"]
 
 type LengthReport = Callable[[float | None], None]
@@ -63,7 +65,10 @@ def _await_interrupt() -> None:
 @contextlib.contextmanager
 def _ffmpeg(command: list[str], stdin: int | None = None) -> Iterator[subprocess.Popen[bytes]]:
     """Run ffmpeg. An error or a stop in the block ends the process first, so it holds no file afterwards."""
-    with subprocess.Popen(command, stdin=stdin, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE) as process:
+    with (
+        progress.read_frames() as output,
+        subprocess.Popen(command, stdin=stdin, stdout=output, stderr=subprocess.PIPE) as process,
+    ):
         try:
             yield process
         except BaseException:
@@ -185,6 +190,7 @@ def _encode_chunk(camera: Camera, frames: range, spec: MotionSpec, target: Path,
                 pipe.write(samples)
             except OSError:
                 break
+            progress.advance()
         errors = _errors(process, check=stop.check)
     if process.returncode != 0:
         raise MotionError(f"ffmpeg failed: {errors}")
@@ -315,6 +321,7 @@ def _clip_pictures(
 def compose_score(spec: MotionSpec, root: Path, target: Path) -> Path | None:
     if spec.score is None:
         return None
+    progress.start("sound")
     from reelskit.sound.mix import write_wav
 
     sound = run_score(root / spec.score, spec.score)
@@ -342,11 +349,14 @@ def render(
     with replacing(out) as target, _render_folder() as temporary:
         folder = Path(temporary)
         audio = compose_score(spec, root, folder / "score.wav")
+        progress.start("frames", len(span.frames), later=JOINING_SHARE / spec.samples)
         segments = _capture(spec, span.frames, root, folder, workers, size.scale, out, on_length, inspect)
+        progress.start("joining", len(span.frames))
         command = [*FFMPEG, "-f", "concat", "-safe", "0", "-i", str(_segment_list(folder, segments))]
         if audio is not None:
             command += ["-ss", f"{span.start:.6f}", "-i", str(audio), "-c:a", "aac", "-b:a", "320k", "-ar", "48000"]
-        command += ["-vf", video_filter(size.width, size.height), *video_arguments(spec.fps, size, quality)]
+        picture = f"{video_filter(size.width, size.height)},{progress.FRAME_FILTER}"
+        command += ["-vf", picture, *video_arguments(spec.fps, size, quality)]
         command += ["-t", f"{span.duration:.6f}", "-movflags", "+faststart", str(target)]
         _run(command)
     return out

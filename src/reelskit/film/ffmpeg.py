@@ -6,8 +6,10 @@ import subprocess
 import tempfile
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
+from itertools import accumulate
 from pathlib import Path
 
+from reelskit import progress
 from reelskit.delivery.encoding import video_arguments, video_filter
 from reelskit.delivery.output import replacing
 from reelskit.delivery.profiles import QUALITIES, SIZES, Quality, Size
@@ -19,6 +21,7 @@ from reelskit.film.ducking import film_sound
 from reelskit.film.soundtrack import Track, mix, tone
 from reelskit.film.spec import FilmSpec, Scene
 
+BOX_WORK = 2
 LOGO_FILE = "logo.png"
 GRAPH_FILE = "graph.txt"
 MAX_GRAPH_LENGTH = 30_000 if os.name == "nt" else 120_000
@@ -103,7 +106,7 @@ def build_filter_graph(spec: FilmSpec, track: Track | None = None, parts: Sequen
         sound = tone(spec.duration_s, spec.audio_lufs)
     else:
         sound = [f"[{_logo_inputs(spec) + len(parts)}:a:0]{track.filters}[aout]"]
-    return ";".join([*_picture(spec, video_filter(*spec.size), parts), *sound])
+    return ";".join([*_picture(spec, f"{video_filter(*spec.size)},{progress.FRAME_FILTER}", parts), *sound])
 
 
 def _start_command(spec: FilmSpec, parts: Sequence[Part]) -> list[str]:
@@ -181,11 +184,22 @@ def soundtrack(spec: FilmSpec, root: Path, parts: Sequence[Part]) -> Iterator[Tr
             yield own
 
 
+def _work(spec: FilmSpec, frames: range) -> list[float]:
+    """Add up the work of the frames. A box as large as the picture takes about twice as long as the rest of a frame."""
+    picture = spec.size[0] * spec.size[1]
+    drawn = ((scene.frames(spec.fps), scene.boxes) for scene in spec.scenes if scene.boxes)
+    boxes = [(shown, sum(box.w * box.h for box in found) / picture) for shown, found in drawn]
+    shares = (sum(share for shown, share in boxes if frame in shown) for frame in frames)
+    return list(accumulate((1 + BOX_WORK * share for share in shares), initial=0.0))
+
+
 def render(spec: FilmSpec, root: Path, out: Path, size: Size, quality: Quality, span: Span | None = None) -> Path:
     spec = with_captions(spec, root)
     parts = clips.read_parts(spec, root)
     with soundtrack(spec, root, parts) as track, replacing(out) as target:
-        _run(spec, root, build_command(spec, target, size, quality, span, track, parts), target)
+        frames = span.frames if span else range(round(spec.duration_s * spec.fps))
+        progress.start("frames", len(frames), work=_work(spec, frames).__getitem__)
+        _run(spec, root, build_command(spec, target, size, quality, span, track, parts), target, frames.start)
     return out.resolve()
 
 
@@ -213,17 +227,19 @@ def stills(spec: FilmSpec, root: Path, frames: list[int], folder: Path) -> list[
     return sorted(folder.glob("*.png"))
 
 
-def _run(spec: FilmSpec, root: Path, command: list[str], out: Path) -> Path:
+def _run(spec: FilmSpec, root: Path, command: list[str], out: Path, first_frame: int = 0) -> Path:
     if shutil.which("ffmpeg") is None:
         raise RuntimeError("ffmpeg was not found in PATH")
     out.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="reels-render-") as temporary:
+    counted = progress.read_frames(first=first_frame)
+    with tempfile.TemporaryDirectory(prefix="reels-render-") as temporary, counted as output:
         folder = Path(temporary)
         _collect_inputs(spec, root, folder)
         result = subprocess.run(
             _with_graph_file(command, folder),
             cwd=folder,
-            capture_output=True,
+            stdout=output,
+            stderr=subprocess.PIPE,
             text=True,
             encoding="utf-8",
             errors="replace",

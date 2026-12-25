@@ -11,7 +11,7 @@ One file per topic. Each one says what the part is, how it works in the code and
 | [05-access-tokens.md](05-access-tokens.md) | access tokens and redaction | `integrations/tokens.py` |
 | [06-analytics-events.md](06-analytics-events.md) | analytics events | `integrations/events.py` |
 | [07-webhooks.md](07-webhooks.md) | signatures and the receiver | `integrations/webhooks.py` |
-| [08-ui-ux.md](08-ui-ux.md) | terminal output | `cli/console.py` |
+| [08-ui-ux.md](08-ui-ux.md) | terminal output | `cli/console.py`, `progress.py` |
 | [09-store-assets.md](09-store-assets.md) | the `work/` folder and asset storage | `project/workspace.py`, `project/assets.py` |
 | [10-ci-runner.md](10-ci-runner.md) | local and GitHub checks | `ci.py` |
 | [11-security-privacy.md](11-security-privacy.md) | security and privacy | whole package |

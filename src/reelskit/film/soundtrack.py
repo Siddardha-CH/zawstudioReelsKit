@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from math import isinf
 from pathlib import Path
 
+from reelskit import progress
 from reelskit.film.spec import Audio
 from reelskit.sound.loudness import TRUE_PEAK_DB, analyse, loudnorm, loudnorm_after
 
@@ -76,6 +77,7 @@ def cut(audio: Audio, length: float, duration: float) -> list[str]:
 
 def chosen_part(audio: Audio, root: Path, duration: float) -> tuple[Path, list[str]]:
     """Return the file of a track with the filters of ``cut``."""
+    progress.start("sound")
     file = (root / audio.file).resolve()
     return file, cut(audio, _length(file), duration)
 

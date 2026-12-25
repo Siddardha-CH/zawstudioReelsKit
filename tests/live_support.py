@@ -177,6 +177,13 @@ class LiveTestCase(unittest.TestCase):
         self.assertEqual(result.returncode, 130, result.stdout + result.stderr)
         self.assert_old_film(film)
 
+    def assert_progress(self, output: str, *expected: str) -> None:
+        """Compare the last line of every stage, and check that the log has only a few lines about each of them."""
+        lines = [line.removeprefix("Render: ") for line in output.splitlines() if line.startswith("Render: ")]
+        last = {line.split()[0]: ", ".join(line.split(", ")[:2]) for line in lines}
+        self.assertEqual(list(last.values()), list(expected))
+        self.assertLessEqual(len(lines), 11 * len(expected))
+
     def write(self, name: str, content: str | dict[str, Any]) -> Path:
         path = self.root / name
         path.parent.mkdir(parents=True, exist_ok=True)

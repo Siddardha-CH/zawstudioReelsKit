@@ -117,6 +117,15 @@ class FilterGraphTests(unittest.TestCase):
         graph = build_filter_graph(film_spec(scenes=[scene(start=1, end=3, boxes=[box])]))
         self.assertIn("drawbox=x=130:y=620:w=140:h=8:color=0x2563EB:t=fill:enable=gte(n\\,30)*lt(n\\,90)", graph)
 
+    def test_large_boxes_count_as_work_for_the_time_left(self) -> None:
+        box = {"x": 0, "y": 0, "w": 1080, "h": 1920, "color": "#2563EB"}
+        boxes = [box, box | {"h": 960}]
+        scenes = [scene(end=1), scene(start=1, end=2, boxes=[box]), scene(start=2, end=3, boxes=boxes)]
+        spec = film_spec(duration_s=4, scenes=scenes)
+        work = ffmpeg._work(spec, range(120))
+        self.assertEqual([work[frames] for frames in (0, 30, 60, 90, 120)], [0, 30, 120, 240, 270])
+        self.assertEqual(ffmpeg._work(spec, range(59, 62)), [0, 3, 7, 11])
+
     def test_every_frame_shows_exactly_one_of_the_scenes_that_touch(self) -> None:
         for cuts in ((0, 0.1, 0.7, 1.1, 1.5, 3), (0, 1 / 3, 2 / 3, 4 / 3, 11 / 3), (0, 0.333, 2.9999, 100 / 3, 177.7)):
             for fps in FRAME_RATES:

@@ -55,6 +55,8 @@ In PowerShell 5.1 use `Set-Content -Encoding utf8`, because `>` saves UTF-16, wh
 `preview-image` one that ends like its format, `review` one that ends with `.html`, and `credits` one that ends with `.txt`.
 Another name or a folder stops the command before any work starts.
 
+During a render one line shows the stage, the finished frames, the speed and the time left. See [08-ui-ux.md](08-ui-ux.md#progress-of-a-render).
+
 `reels render` writes the new film to a hidden file next to the old one, for example `.my-film-1a2b3c4d.mp4`, and replaces the old film only when the new one is complete.
 A clip, the sound, the voice and the music of a text film cannot be replaced: when `--out` names a file that the film uses, the render stops before it starts.
 After an error or Ctrl+C the hidden file is removed and the old film stays as it was, also with `--out`. A program that is ended by force or a power cut can leave the hidden file behind, and you can delete it.

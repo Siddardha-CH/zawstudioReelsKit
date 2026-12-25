@@ -531,6 +531,14 @@ class RenderEventTests(unittest.TestCase):
         details = events[-1]["properties"]
         self.assertEqual((details["preview"], details["from"], details["to"]), (True, 1, 3))
 
+    def test_checks_are_the_last_stage_of_a_whole_film(self) -> None:
+        for options, expected in (((), 1), (("--from", "1", "--to", "3"), 0)):
+            with self.subTest(options=options), contextlib.redirect_stdout(io.StringIO()) as output:
+                self.render(lambda *arguments: touch(arguments[2]), *options)
+                self.assertEqual(self.code, 0)
+                self.assertEqual(output.getvalue().count("Render: checks\n[OK] file size"), expected)
+                self.assertEqual(output.getvalue().count("Render: "), expected)
+
     def test_wrong_output_stops_before_the_render_and_its_events(self) -> None:
         for name in ("films", "films.mp4"):
             Path(name).mkdir()

@@ -201,6 +201,7 @@ Renders films made with [HyperFrames](https://github.com/heygen-com/hyperframes)
   The file is always SDR. An HDR clip in the page is converted to SDR by HyperFrames, so the colors around it stay the same.
 - **Sound** comes from the `<audio>` elements of the page. A whole film is brought to `audio_lufs`. A preview keeps its own volume, because the rest of the film is unknown.
 - **Length:** a composition longer than `duration_s` is cut there. A shorter one gives an error with both lengths.
+- **Progress** counts the captured frames, but it has no time left: HyperFrames encodes the frames afterwards, and that can take longer than the capture.
 - `scenes`, `logo`, `audio`, `voice`, `music` and `captions` are not used with a composition, and its page does not get the variables of the brand theme.
 - Telemetry and update checks of HyperFrames are turned off during a render. It leaves a `.hyperframes` folder next to the page.
 - **Review sheet:** `reels frames` takes all pictures with one `hyperframes snapshot`, which starts the browser once.
@@ -214,6 +215,7 @@ The live tests render a short film with it on every system in CI. On your comput
 
 1. Write the rendering in `src/reelskit/film/<name>.py` and a class in `providers.py` with `name`, `setup`, `available`, `render`, `still` and `stills`.
    Take the encoder settings from `video_arguments` and write the film inside `with replacing(out) as target:`.
+   Name each stage with `progress.start("frames", number_of_frames)` and count with `progress.advance()`, or let `progress.read_frames()` read the frame numbers from the output of a program.
 2. Add it to `PROVIDERS`.
 3. Test at least `available` and the error for a missing program.
 4. Describe it here and in a file in `changelog/`.

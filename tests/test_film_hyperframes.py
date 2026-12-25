@@ -132,6 +132,24 @@ class ProgramTests(unittest.TestCase):
         for name in ("HYPERFRAMES_NO_TELEMETRY", "HYPERFRAMES_NO_WARM_CHECK"):
             self.assertEqual(run.call_args.kwargs["env"][name], "1")
 
+    def test_only_the_reason_of_an_error_is_shown(self) -> None:
+        report = "[INFO] Compiling\n[WARN] Slow font\n\n\N{BALLOT X}  Render failed\n\n   No page\n"
+        long = f"No page. {'Hint. ' * 200}"
+        reasons = {report: "Render failed\n\n   No page", "unknown option\n": "unknown option", "": "exit code 1"}
+        reasons |= {
+            f"\N{BALLOT X}  {long}": long[:600],
+            f"{'at line 1. ' * 200}no page": f"{'at line 1. ' * 200}no page"[-600:],
+        }
+        for errors, expected in reasons.items():
+            answer = mock.Mock(returncode=1, stderr=errors, stdout=None)
+            with (
+                self.subTest(expected=expected),
+                mock.patch("reelskit.film.hyperframes.subprocess.run", return_value=answer),
+                self.assertRaises(RuntimeError) as caught,
+            ):
+                hyperframes._run([], "hyperframes")
+            self.assertEqual(str(caught.exception), f"hyperframes failed: {expected}")
+
     def test_composition_shorter_than_the_film_is_reported(self) -> None:
         with (
             mock.patch("reelskit.film.hyperframes._run", return_value="90\n"),
