@@ -1,3 +1,4 @@
+import contextlib
 import json
 import re
 import tempfile
@@ -14,6 +15,9 @@ GENERATED = frozenset({"out", "__pycache__"})
 
 
 class ExampleTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.enterContext(contextlib.chdir(ROOT))
+
     def test_both_engines_have_an_example(self) -> None:
         engines = {path.name for path in EXAMPLES.glob("*/data/*.json")}
         self.assertLessEqual({"film.json", "motion.json"}, engines)
