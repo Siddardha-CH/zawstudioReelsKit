@@ -15,7 +15,8 @@ The interface is the terminal, because the agent and the human work in the same 
 
 ## Tables
 
-`console.table(headers, rows)` aligns columns to the widest cell.
+`console.table(headers, rows)` aligns columns to the widest cell. It counts the columns of a terminal, because a Chinese or Japanese letter and most emoji take two.
+Names of folders can hold anything, so `cli/columns.py` replaces control characters with `?` and cuts the middle out of a name that does not fit: `a-very-long-...k-version-2`.
 
 ```text
 Skill          Description

@@ -26,6 +26,7 @@ from reelskit.motion import render as motion_render
 from reelskit.motion import spec as motion
 from reelskit.project import workspace
 from reelskit.project.config import length_notes
+from reelskit.project.scaffold import path_from_run_folder
 from reelskit.standards import FRAME_RATES, MIN_VOICE_OVER_MUSIC_DB, TARGET_LUFS
 
 REVIEW_FRAMES = 24
@@ -62,9 +63,13 @@ def _failure_reason(error: BaseException) -> str:
     return next((reason for kind, reason in FAILURE_REASONS if isinstance(error, kind)), "unexpected error")
 
 
-def _logged(project: str, provider: str, settings: Settings, span: Span | None, job: Callable[[], Path]) -> Path:
+def _logged(
+    args: argparse.Namespace, provider: str, settings: Settings, span: Span | None, job: Callable[[], Path]
+) -> Path:
     """Run a render and record how it started and ended."""
+    project = _project_name(args)
     details: dict[str, str | int | float | bool] = {
+        "folder": path_from_run_folder(args.project_dir),
         "provider": provider,
         "fps": settings.fps,
         "size": settings.size.name,
@@ -121,7 +126,7 @@ def _render_motion(args: argparse.Namespace, path: Path, out: Path, settings: Se
             spec, root, out, size=size, quality=quality, workers=workers, span=span, on_length=warn, inspect=inspect
         )
 
-    _logged(_project_name(args), "motion", settings, span, job)
+    _logged(args, "motion", settings, span, job)
     return spec.audio_lufs if spec.score is not None and _measures_loudness(args) else None
 
 
@@ -153,7 +158,7 @@ def _render_film(args: argparse.Namespace, path: Path, out: Path, settings: Sett
         _report_voice(spec, root)
         return provider.render(spec, root, out, settings.size, settings.quality, span)
 
-    _logged(_project_name(args), provider.name, settings, span, job)
+    _logged(args, provider.name, settings, span, job)
     return spec.expected_lufs if _measures_loudness(args) and has_sound(out) else None
 
 

@@ -7,6 +7,7 @@ from reelskit import doctor
 from reelskit.cli import console, safe_area
 from reelskit.cli.arguments import Commands
 from reelskit.cli.checks import name_access
+from reelskit.cli.overview import record_check
 from reelskit.delivery.profiles import AUTO, CONTENT, PLATFORMS
 from reelskit.motion.spec import load_spec
 from reelskit.project import workspace
@@ -49,6 +50,7 @@ def _check(args: argparse.Namespace) -> int:
         console.warning(note)
     if args.deep and not problems:
         problems = safe_area.film_problems(args.project_dir)
+    record_check(args.project_dir, problems)
     return console.report(problems, "configuration and margins are valid")
 
 

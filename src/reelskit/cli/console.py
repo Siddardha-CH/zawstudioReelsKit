@@ -3,6 +3,10 @@ from __future__ import annotations
 import sys
 from collections.abc import Sequence
 
+from reelskit.cli.columns import width
+
+GAP = 2
+
 
 def status(ok: bool, message: str) -> str:
     return f"{'[OK]' if ok else '[FAIL]'} {message}"
@@ -21,10 +25,11 @@ def warning(message: str) -> None:
 
 
 def table(headers: Sequence[str], rows: Sequence[Sequence[str]]) -> str:
-    widths = [max(map(len, column)) for column in zip(headers, *rows, strict=True)]
-    lines = [headers, ["-" * width for width in widths], *rows]
+    widths = [max(map(width, column)) for column in zip(headers, *rows, strict=True)]
+    lines = [headers, ["-" * size for size in widths], *rows]
     return "\n".join(
-        "  ".join(cell.ljust(width) for cell, width in zip(line, widths, strict=True)).rstrip() for line in lines
+        "".join(cell + " " * (size - width(cell) + GAP) for cell, size in zip(line, widths, strict=True)).rstrip()
+        for line in lines
     )
 
 

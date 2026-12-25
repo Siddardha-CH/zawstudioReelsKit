@@ -5,7 +5,7 @@ Events are a local log of actions in `work/analytics/events.jsonl` (JSON Lines).
 ## Record format
 
 ```json
-{"event": "render_finished", "occurred_at": "2026-12-22T10:00:00+00:00", "project": "summer-in-gdansk", "properties": {"provider": "ffmpeg", "fps": 30, "size": "1080p", "quality": "standard", "seconds": 42.5}}
+{"event": "render_finished", "occurred_at": "2026-12-22T10:00:00+00:00", "project": "summer-in-gdansk", "properties": {"folder": "work/projects/summer-in-gdansk", "provider": "ffmpeg", "fps": 30, "size": "1080p", "quality": "standard", "seconds": 42.5}}
 ```
 
 | Field | Rule |
@@ -22,13 +22,17 @@ Events are a local log of actions in `work/analytics/events.jsonl` (JSON Lines).
 | `render_started` | before the first frame | yes |
 | `render_finished` | after a successful render, with its time in `seconds` | yes |
 | `render_failed` | after a failed or stopped render, with `seconds` and `reason` | yes |
+| `check_passed` | after `reels check` without a problem | yes |
+| `check_failed` | after `reels check` with problems, with their number in `problems` | yes |
 | `webhook_received` | after a correctly signed webhook | yes |
 | `project_created` | after `reels init` | reserved |
-| `check_passed`, `check_failed` | after `reels check` | reserved |
 | `loudness_measured` | after a loudness measurement | reserved |
 | `publish_requested` | when the user asks to publish; the code itself never publishes | reserved |
 
 Every `render_started` is followed by `render_finished` or `render_failed`. A start without an end means that the render is still running or that the whole process was killed.
+
+Events of renders and checks have `folder`, the path of the project from the folder where `reels` runs, so that two projects with the same name are not mixed up.
+For a project outside of that folder it is only the name of its own folder. [`reels list`](02-pipeline.md#list-of-projects) reads these events. `reels ci` records no checks.
 
 A preview of a range also records `preview`, `from` and `to`.
 

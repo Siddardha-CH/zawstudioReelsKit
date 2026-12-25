@@ -17,6 +17,7 @@ flowchart LR
 | `reels init <slug> --content brand` | start | creates `brief.md`, the project folders and a sample film (`film/`, `data/motion.json`) that renders at once, with its length in `data/reel.json` |
 | `reels check <folder>` | configuration | checks format, fps, length and margins, and `motion.json` and `film.json` when they exist; warns when there is no film file or one of the two is not used |
 | `reels check <folder> --deep` | configuration | also opens the page of an animated film in a browser and finds [text outside the safe area](13-render-settings.md#text-in-animated-films) |
+| `reels list` | overview | shows every project with its length, last render and last check, see [below](#list-of-projects) |
 | `reels profiles` | settings | lists the content, size, quality and platform choices |
 | `reels recommend <folder>` | settings | recommends fps and size with reasons |
 | `reels captions <folder> <file>` | captions | imports an SRT, WebVTT or ASS file to `data/captions.json` and checks its timing; without a file it checks the saved captions |
@@ -46,6 +47,49 @@ Another name or a folder stops the command before any work starts.
 A clip, the sound, the voice and the music of a text film cannot be replaced: when `--out` names a file that the film uses, the render stops before it starts.
 After an error or Ctrl+C the hidden file is removed and the old film stays as it was, also with `--out`. A program that is ended by force or a power cut can leave the hidden file behind, and you can delete it.
 A write-protected film is refused before the render starts. The same happens on Windows when another program has the film open, but some players allow the render to start, and then the command reports the open film at the end and keeps it.
+
+## List of projects
+
+`reels list` reads the files of every project in `work/projects/` and the [event log](06-analytics-events.md) of the folder where you run it.
+It starts no check and no render, so it is quick and changes nothing.
+
+```text
+Name              Engine    Length  Last render      Last check   Platform
+----------------  --------  ------  ---------------  -----------  --------
+autumn-sale       text      12 s    2026-12-20, old  passed, old  tiktok
+opening-hours     animated  -       never            damaged      all
+summer-in-gdansk  animated  4 s     2026-12-22       passed       all
+
+old: the project changed after this render or check, so do it again.
+[WARN] opening-hours: motion.json: duration must be a number
+```
+
+| Column | Meaning |
+|---|---|
+| Engine | `animated` for `motion.json` or a HyperFrames composition, `text` for another `film.json`, `-` without a film file |
+| Length | the length in the film file, `-` when it cannot be read; for an animation the page can say [something else](#one-film-length) |
+| Last render | the day of the last full render, `failed` when the last one failed, `never` when none is known |
+| Last check | `passed`, `failed` or `never`: the result of the last `reels check` |
+| Platform | `platform` in `reel.json` |
+
+- **`, old`** means that a file of the project is newer than the start of the render or the check. All files in the folders of the project count, except `out/` and hidden files,
+  and so do the files that the film names, such as a shared font. `brief.md` does not count. A deleted file and a change inside a page of another folder are not noticed.
+- **`damaged`** stands in the column of the check when `reel.json` is missing, when it or the film file cannot be used, or when a file that the film names does not exist.
+  A `[WARN]` line gives the reason, and the other projects are still listed. Margins, fonts and the other rules of a film are left to `reels check`.
+- **Last render** comes from the film in `out/` and from the event log, which also knows a film saved with `--out` and a failed render.
+  Previews and stopped renders do not count. Events written by version 0.2.1 or older do not say which folder they belong to, so they are not used.
+- **A project** is a folder with `data/` or `brief.md`. Other folders are left out, for example shared pictures.
+
+| Option | Result |
+|---|---|
+| `--sort` | `name` from A to Z (default), `date` with the newest render first, `length` with the shortest film first, `status` with damaged and failed projects first, then old, unchecked and passed ones |
+| `--failed` | only damaged projects and those whose last check or render failed and is not old |
+| `--examples` | also the shared samples in `examples/` |
+| `--projects-root <folder>` | projects in another folder, as in `reels init` |
+| `--json` | one JSON object with `ok`, `messages`, `files` and `data`; `data.projects` has the facts of every project with full names and times, and `status`: `damaged`, `failed`, `outdated`, `unchecked` or `passed` |
+
+The command ends with `0` also when a project is damaged or failed, with `--failed` too. Use `reels check <folder>` when a script needs an exit code.
+A name that does not fit in the window loses its middle: `a-very-long-...k-version-2`. Outside of a terminal the table has at most 80 columns.
 
 ## `data/reel.json`
 
@@ -545,4 +589,4 @@ names both numbers.
 
 ## Events
 
-`render` writes `render_started` and `render_finished` to `work/analytics/events.jsonl`. See [06-analytics-events.md](06-analytics-events.md).
+`render` writes `render_started` and `render_finished` or `render_failed`, and `check` writes `check_passed` or `check_failed`, to `work/analytics/events.jsonl`. See [06-analytics-events.md](06-analytics-events.md).

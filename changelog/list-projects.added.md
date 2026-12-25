@@ -1,0 +1,1 @@
+`reels list` shows every project with its length, last render, last check and platform, and marks results that are older than the project. `reels check` now saves its result in the local event log for this list.
