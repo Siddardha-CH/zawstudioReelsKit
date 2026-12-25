@@ -60,4 +60,6 @@ def problems(spec: MotionSpec, root: Path) -> list[str]:
     for source in (spec.page, spec.score):
         if source is not None and not (root / source).is_file():
             found.append(f"motion.json: missing file {source}")
+    if spec.score is not None and Path(spec.score).suffix.lower() != ".py":
+        found.append(f"motion.json: score must be a Python file with a compose() function, not {spec.score}")
     return found

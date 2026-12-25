@@ -65,6 +65,15 @@ class MotionSpecTests(unittest.TestCase):
                 found = problems(MotionSpec("a.html", 3, audio_lufs=lufs), self.root)
                 self.assertEqual(found, [f"motion.json: audio_lufs must be from -70 to -5, not {lufs:g}"] * expected)
 
+    def test_score_that_is_not_a_python_file_is_reported(self) -> None:
+        for name in ("a.html", "song.mp3", "score.PY"):
+            touch(self.root / name)
+        self.assertEqual(problems(MotionSpec("a.html", 3, score="score.PY"), self.root), [])
+        self.assertEqual(
+            problems(MotionSpec("a.html", 3, score="song.mp3"), self.root),
+            ["motion.json: score must be a Python file with a compose() function, not song.mp3"],
+        )
+
     def test_template_film_is_complete(self) -> None:
         spec = load_spec(ROOT / "templates" / "project" / "data" / "motion.json")
         self.assertEqual(problems(spec, ROOT), [])

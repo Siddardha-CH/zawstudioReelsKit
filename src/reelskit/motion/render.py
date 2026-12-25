@@ -5,7 +5,6 @@ import contextlib
 import importlib.util
 import math
 import queue
-import runpy
 import shutil
 import signal
 import subprocess
@@ -22,6 +21,7 @@ from reelskit.delivery.output import replacing
 from reelskit.delivery.profiles import QUALITIES, SIZES, Quality, Size, Zones
 from reelskit.delivery.timing import Span
 from reelskit.motion.camera import Camera, MotionError
+from reelskit.motion.score import run_score
 from reelskit.motion.server import serve
 from reelskit.motion.spec import MotionSpec
 from reelskit.standards import SAFE_MARGIN
@@ -272,11 +272,11 @@ def _compose_score(spec: MotionSpec, root: Path, target: Path) -> Path | None:
         return None
     from reelskit.sound.mix import write_wav
 
-    sound = runpy.run_path(str(root / spec.score))["compose"]()
+    sound = run_score(root / spec.score, spec.score)
     try:
         return write_wav(target, sound)
-    except ValueError as error:
-        raise ValueError(f"compose() in {spec.score}: {error}") from None
+    except (TypeError, ValueError) as error:
+        raise ValueError(f"compose() in {spec.score} returns no usable sound: {error}") from None
 
 
 def render(
