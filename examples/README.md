@@ -4,7 +4,7 @@ Two finished films to learn from. Run the commands from the main folder of the r
 
 | Example | Engine | What it shows |
 |---|---|---|
-| [text-film](text-film/) | `ffmpeg` | scenes, fades and coloured backgrounds in one `film.json`, without any code |
+| [text-film](text-film/) | `ffmpeg` | scenes, fades, coloured backgrounds and captions from JSON files, without any code |
 | [animated-film](animated-film/) | `motion` | five animated scenes cut to the beat, music written in Python and highlighted captions |
 
 ```sh
@@ -26,7 +26,7 @@ Each film is saved in the `out/` folder of its example, which git ignores.
 
 ## Make it yours
 
-Copy a folder to `work/projects/<name>/` and correct the paths in `data/`: `font` in `film.json`, or `page` and `score` in `motion.json`. In the animated film, change the font address in `film/style.css` to `/examples/assets/fonts/ArchivoBlack-Regular.ttf` or to your own font.
+Copy a folder to `work/projects/<name>/` and correct the paths in `data/`: `font` and the `file` of the captions in `film.json`, or `page` and `score` in `motion.json`. In the animated film, change the font address in `film/style.css` to `/examples/assets/fonts/ArchivoBlack-Regular.ttf` or to your own font.
 
 ## Licenses
 

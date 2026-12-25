@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import tempfile
@@ -11,11 +12,14 @@ from reelskit.delivery.output import replacing
 from reelskit.delivery.profiles import QUALITIES, SIZES, Quality, Size
 from reelskit.delivery.timing import Span
 from reelskit.film import clips
+from reelskit.film.captions import CaptionScene, caption_layers, with_captions
 from reelskit.film.clips import Part
 from reelskit.film.soundtrack import Track, mix, prepare, tone
 from reelskit.film.spec import FilmSpec, Scene
 
 LOGO_FILE = "logo.png"
+GRAPH_FILE = "graph.txt"
+MAX_GRAPH_LENGTH = 30_000 if os.name == "nt" else 120_000
 
 
 def _color(value: str) -> str:
@@ -54,6 +58,10 @@ def _scene_layers(spec: FilmSpec) -> list[str]:
     layers: list[str] = []
     for index, scene in enumerate(spec.scenes):
         enable = _visible(scene, spec.fps)
+        if isinstance(scene, CaptionScene):
+            files = [_line_file(index, line_index) for line_index in range(len(scene.lines))]
+            layers += caption_layers(scene, spec.fonts[scene.font or spec.font], files, enable)
+            continue
         for box in scene.boxes:
             layers.append(
                 f"drawbox=x={box.x}:y={box.y}:w={box.w}:h={box.h}:color={_color(box.color)}:t=fill:enable={enable}"
@@ -160,6 +168,7 @@ def _soundtrack(spec: FilmSpec, root: Path, parts: Sequence[Part], folder: Path)
 
 
 def render(spec: FilmSpec, root: Path, out: Path, size: Size, quality: Quality, span: Span | None = None) -> Path:
+    spec = with_captions(spec, root)
     parts = clips.read_parts(spec, root)
     with replacing(out) as target, tempfile.TemporaryDirectory(prefix="reels-sound-") as folder:
         track = _soundtrack(spec, root, parts, Path(folder))
@@ -169,8 +178,19 @@ def render(spec: FilmSpec, root: Path, out: Path, size: Size, quality: Quality, 
 
 def still(spec: FilmSpec, root: Path, frame: Span, out: Path, size: Size) -> Path:
     """Save one frame of the film as PNG, without video compression."""
+    spec = with_captions(spec, root)
     command = build_still_command(spec, frame, out.resolve(), size, clips.read_parts(spec, root))
     return _run(spec, root, command, out.resolve())
+
+
+def _with_graph_file(command: list[str], folder: Path) -> list[str]:
+    """Move a long filter graph to a file, because a system limits the length of a command. It needs ffmpeg 7."""
+    index = command.index("-filter_complex")
+    before, graph, after = command[:index], command[index + 1], command[index + 2 :]
+    if len(graph) <= MAX_GRAPH_LENGTH:
+        return command
+    (folder / GRAPH_FILE).write_text(graph, encoding="utf-8")
+    return [*before, "-/filter_complex", GRAPH_FILE, *after]
 
 
 def _run(spec: FilmSpec, root: Path, command: list[str], out: Path) -> Path:
@@ -181,7 +201,7 @@ def _run(spec: FilmSpec, root: Path, command: list[str], out: Path) -> Path:
         folder = Path(temporary)
         _collect_inputs(spec, root, folder)
         result = subprocess.run(
-            command,
+            _with_graph_file(command, folder),
             cwd=folder,
             capture_output=True,
             text=True,

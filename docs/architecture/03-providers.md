@@ -48,6 +48,10 @@ A cover from `film.json` keeps the exact hex value, because it never becomes YUV
   White is 203 cd/m² and the brightest highlight 1000 cd/m², the reference levels of [Report ITU-R BT.2408](https://www.itu.int/pub/R-REP-BT.2408).
   A video without color tags counts as BT.601 up to 576 lines and below 1280 px of width, and as BT.709 above that, the [rule of libplacebo](https://raw.githubusercontent.com/haasn/libplacebo/master/src/colorspace.c).
   Both sources were checked on 2026-12-25. The kit does not recognize log recordings without tags and Dolby Vision profile 5, so save them with BT.709 colors first.
+- Captions: the last layers, one `drawtext` per line with the same time limits and without a fade. The lines stand on a common baseline, so the text does not jump between captions.
+  Boxes are filters of their own below all lines of the caption, so a box never covers the letters of the line above it.
+- Long films: Windows limits a command to 32,767 characters. A filter graph above 30,000 characters, or 120,000 on other systems, goes to ffmpeg in a file.
+  The option for it, [`-/filter_complex`](https://ffmpeg.org/ffmpeg.html#Options), needs ffmpeg 7.0 or newer (checked on 2026-12-25). Shorter graphs also work with older versions.
 - Sound: your own track from `audio` and the clips with a `volume` above 0, each measured first and then brought to `audio_lufs`. A mix gets one gain and a limiter at the end.
   Without any of them, two sine waves at 110 and 165 Hz.
 - Positions and font sizes are multiplied by the output size, so text stays sharp in 4K.
@@ -99,7 +103,7 @@ Renders films made with [HyperFrames](https://github.com/heygen-com/hyperframes)
   The file is always SDR. An HDR clip in the page is converted to SDR by HyperFrames, so the colors around it stay the same.
 - **Sound** comes from the `<audio>` elements of the page. A whole film is brought to `audio_lufs`. A preview keeps its own volume, because the rest of the film is unknown.
 - **Length:** a composition longer than `duration_s` is cut there. A shorter one gives an error with both lengths.
-- `scenes`, `logo` and `audio` are not used with a composition.
+- `scenes`, `logo`, `audio` and `captions` are not used with a composition.
 - Telemetry and update checks of HyperFrames are turned off during a render. It leaves a `.hyperframes` folder next to the page.
 
 The live tests render a short film with it on every system in CI. On your computer they are skipped when HyperFrames is not installed.

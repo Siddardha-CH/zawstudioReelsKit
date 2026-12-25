@@ -1,0 +1,1 @@
+Text films show captions: add `captions` with the path of a `captions.json` to `film.json` and choose the size, color, place, font and box. `reels check` names a caption that is too wide or that the apps would cover.

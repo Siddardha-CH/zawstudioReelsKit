@@ -4,7 +4,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from reelskit.film.spec import CHAR_WIDTH_RATIO, FilmSpec
+from reelskit.film.layout import CHAR_WIDTH_RATIO
+from reelskit.film.spec import FilmSpec
 from reelskit.film.validation import font_notes, overlapping_texts, validate_film
 from reelskit.standards import (
     DEFAULT_FADE_S,

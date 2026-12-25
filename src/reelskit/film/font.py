@@ -195,6 +195,13 @@ def load_font(path: Path) -> Font:
         raise FontError("is damaged") from None
 
 
+def readable_font(path: Path) -> Font | None:
+    try:
+        return load_font(path)
+    except FontError:
+        return None
+
+
 def describe(font: str, characters: Sequence[str], place: str = "") -> str:
     """Say what is missing in a font. The codes are for consoles that cannot show the characters either."""
     names = [f"{char} (U+{ord(char):04X})" if _is_visible(char) else f"U+{ord(char):04X}" for char in characters]

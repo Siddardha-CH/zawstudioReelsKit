@@ -6,15 +6,18 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
 from reelskit.delivery.profiles import Platform
+from reelskit.film.font import Font
 from reelskit.standards import (
     DEFAULT_FADE_S,
     DEFAULT_LINE_HEIGHT,
+    KERNING_RESERVE,
     LAYOUT_SIZE,
     MAX_LINE_HEIGHT,
     MIN_LINE_HEIGHT,
     SAFE_MARGIN,
 )
 
+CHAR_WIDTH_RATIO = 0.56
 DEFAULT_Y = 860
 ALIGNMENTS = ("left", "center", "right")
 PLACES = {"top": 0.0, "middle": 0.5, "lower-third": 1.0}
@@ -98,6 +101,15 @@ class TextBlock:
         """Return the area of each line with text. Its letters are about as high as the font size."""
         lines = zip(self.lines, self.line_tops, widths, strict=True)
         return [Area(self.left(width), top, width, self.size) for line, top, width in lines if line.strip()]
+
+
+def line_widths(block: TextBlock, font: Font | None) -> list[float]:
+    """Measure each line. Without a readable font the width is an estimate from the number of characters."""
+    measured = [font.width(line, block.size) if font else None for line in block.lines]
+    return [
+        len(line) * block.size * CHAR_WIDTH_RATIO if width is None else width * KERNING_RESERVE
+        for line, width in zip(block.lines, measured, strict=True)
+    ]
 
 
 def free_height(platform: Platform) -> int:

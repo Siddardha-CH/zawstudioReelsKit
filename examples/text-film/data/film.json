@@ -3,6 +3,13 @@
   "size": [1080, 1920],
   "background": "#14120F",
   "font": "examples/assets/fonts/ArchivoBlack-Regular.ttf",
+  "captions": {
+    "file": "examples/text-film/data/captions.json",
+    "size": 48,
+    "color": "#F3EAD7",
+    "y": 1120,
+    "box_color": "#14120F"
+  },
   "scenes": [
     {
       "start": 0, "end": 2, "text": "Three checks\nbefore\nyou post", "size": 104, "color": "#F3EAD7", "y": 640, "fade_s": 0.15,

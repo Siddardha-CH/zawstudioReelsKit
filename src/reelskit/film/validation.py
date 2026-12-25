@@ -1,19 +1,21 @@
 from __future__ import annotations
 
-from dataclasses import replace
-from itertools import combinations
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, replace
+from itertools import combinations, product
 from pathlib import Path
 
+from reelskit.film.captions import caption_blocks, caption_problems
 from reelskit.film.clips import clip_problems
-from reelskit.film.font import Font, FontError, describe, load_font
+from reelskit.film.font import Font, FontError, describe, load_font, readable_font
 from reelskit.film.hyperframes import PROGRAM as HYPERFRAMES
+from reelskit.film.layout import Area, line_widths
 from reelskit.film.picture import picture_size, scaled_height
-from reelskit.film.spec import CHAR_WIDTH_RATIO, FilmSpec, Logo, Scene, is_hex_color
+from reelskit.film.spec import FilmSpec, Logo, Scene, is_hex_color
 from reelskit.project.margins import Element, violations
 from reelskit.standards import (
     DEFAULT_FADE_S,
     FRAME_RATES,
-    KERNING_RESERVE,
     LAYOUT_SIZE,
     MAX_DURATION_S,
     MAX_LUFS,
@@ -43,7 +45,7 @@ def _composition_problems(spec: FilmSpec, page: Path) -> list[str]:
         problems.append(f"composition needs the provider '{HYPERFRAMES}', not '{spec.provider}'")
     if page.suffix.lower() != ".html" or not page.is_file():
         problems.append(f"missing composition: {spec.composition} (give the path to its HTML file)")
-    if unused := [name for name in ("scenes", "logo", "audio") if getattr(spec, name)]:
+    if unused := [name for name in ("scenes", "logo", "audio", "captions") if getattr(spec, name)]:
         problems.append(f"{', '.join(unused)}: not used with a composition, put them in its HTML file")
     return problems
 
@@ -100,13 +102,7 @@ def _scene_problems(index: int, scene: Scene, spec: FilmSpec, picture: tuple[int
 
 def _load_fonts(spec: FilmSpec, root: Path) -> dict[str, Font | None]:
     """Read each font of the film once. A font that cannot be read is None, and ``font_notes`` names it."""
-    fonts: dict[str, Font | None] = {}
-    for name in spec.fonts:
-        try:
-            fonts[name] = load_font(root / name)
-        except FontError:
-            fonts[name] = None
-    return fonts
+    return {name: readable_font(root / name) for name in spec.fonts}
 
 
 def _character_problems(spec: FilmSpec, fonts: dict[str, Font | None]) -> list[str]:
@@ -117,15 +113,6 @@ def _character_problems(spec: FilmSpec, fonts: dict[str, Font | None]) -> list[s
         if font is not None and (missing := font.missing(block.text)):
             problems.append(f"{name}: {describe(file, missing)}")
     return problems
-
-
-def _line_widths(block: Scene, font: Font | None) -> list[float]:
-    """Measure each line. Without a readable font the width is an estimate from the number of characters."""
-    measured = [font.width(line, block.size) if font else None for line in block.lines]
-    return [
-        len(line) * block.size * CHAR_WIDTH_RATIO if width is None else width * KERNING_RESERVE
-        for line, width in zip(block.lines, measured, strict=True)
-    ]
 
 
 def font_notes(spec: FilmSpec, root: Path) -> list[str]:
@@ -176,24 +163,49 @@ def validate_film(spec: FilmSpec, root: Path) -> list[str]:
     for name, block in spec.blocks.items():
         problems += [f"{name}: {problem}" for problem in _range_problems(block)]
         if _has_valid_size(block):
-            width = max(_line_widths(block, fonts[block.font or spec.font]))
+            width = max(line_widths(block, fonts[block.font or spec.font]))
             elements.append(Element(name=name, x=block.left(width), width=width))
-    return problems + violations(elements)
+    return problems + violations(elements) + caption_problems(spec, root)
+
+
+@dataclass(frozen=True, slots=True)
+class _Shown:
+    """Text with its name and the areas of its lines."""
+
+    name: str
+    block: Scene
+    areas: list[Area]
+
+    def crosses(self, other: _Shown) -> bool:
+        """Say whether both texts are on screen together and have lines that cross."""
+        together = max(self.block.start, other.block.start) < min(self.block.end, other.block.end)
+        return together and any(area.meets(other_area) for area, other_area in product(self.areas, other.areas))
+
+
+def _overlap_note(text: _Shown, others: Sequence[_Shown], advice: str) -> str:
+    first, last, more = others[0], others[-1], len(others) - 1
+    start, end = max(text.block.start, first.block.start), min(text.block.end, last.block.end)
+    names = f"{text.name} and {first.name}" + (f" and {more} more" if more else "")
+    return f"{names}: the texts overlap from {start:g} to {end:g} s, {advice}"
 
 
 def overlapping_texts(spec: FilmSpec, root: Path) -> list[str]:
-    """Name each pair of texts that are on screen together and have lines that cross."""
+    """Name each pair of texts that are on screen together and have lines that cross.
+
+    One message for each text covers all captions, because they stand in the same place.
+    """
     fonts = _load_fonts(spec, root)
-    texts = [
-        (name, block, block.areas(_line_widths(block, fonts[block.font or spec.font])))
-        for name, block in spec.blocks.items()
-    ]
-    notes: list[str] = []
-    for (name, block, areas), (other_name, other, other_areas) in combinations(texts, 2):
-        start, end = max(block.start, other.start), min(block.end, other.end)
-        if start < end and any(area.meets(other_area) for area in areas for other_area in other_areas):
-            notes.append(
-                f"{name} and {other_name}: the texts overlap from {start:g} to {end:g} s, "
-                "change y, place or align of one of them, or its time"
-            )
+
+    def shown(blocks: Mapping[str, Scene]) -> list[_Shown]:
+        return [
+            _Shown(name, block, block.areas(line_widths(block, fonts[block.font or spec.font])))
+            for name, block in blocks.items()
+        ]
+
+    texts, captions = shown(spec.blocks), shown(caption_blocks(spec, root))
+    advice = "change y, place or align of one of them, or its time"
+    notes = [_overlap_note(text, [other], advice) for text, other in combinations(texts, 2) if text.crosses(other)]
+    for text in texts:
+        if found := [caption for caption in captions if text.crosses(caption)]:
+            notes.append(_overlap_note(text, found, "change y of the text or of the captions"))
     return notes

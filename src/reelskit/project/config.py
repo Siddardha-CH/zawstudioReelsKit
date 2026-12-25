@@ -7,6 +7,7 @@ from typing import Any
 from reelskit.delivery import settings
 from reelskit.delivery.profiles import AUTO
 from reelskit.film import spec as film
+from reelskit.film.captions import covered_captions
 from reelskit.film.clips import clip_notes
 from reelskit.film.providers import get_provider
 from reelskit.film.validation import font_notes, overlapping_texts, validate_film
@@ -83,9 +84,15 @@ def _motion_problems(path: Path) -> list[str]:
     return motion.problems(motion.load_spec(path), Path.cwd())
 
 
+def _covered_captions(spec: film.FilmSpec, config: dict[str, Any]) -> list[str]:
+    """Compare captions with the interface of the platform. Wrong settings in ``reel.json`` have their own message."""
+    return [] if settings.problems(config) else covered_captions(spec, Path.cwd(), settings.target_platform(config))
+
+
 def _film_problems(path: Path) -> list[str]:
     spec = film.load_spec(path)
     problems = validate_film(spec, Path.cwd())
+    problems += _covered_captions(spec, settings.read_json(path.with_name("reel.json")))
     try:
         get_provider(spec.provider)
     except ValueError as error:
@@ -138,13 +145,15 @@ def _captions_problems(path: Path) -> list[str]:
 
 
 def _engine_problems(data: Path) -> list[str]:
+    """Check each engine and the captions. A text film already reports the captions that it shows."""
     problems: list[str] = []
     for name, find in (ENGINES | {captions.FILE_NAME: _captions_problems}).items():
         if (data / name).is_file():
             try:
-                problems += find(data / name)
+                found = find(data / name)
             except SpecError as error:
-                problems += error.problems
+                found = error.problems
+            problems += [problem for problem in found if not any(problem in earlier for earlier in problems)]
     return problems
 
 
@@ -153,6 +162,8 @@ def caption_notes(project_dir: Path, items: list[captions.Caption]) -> list[str]
     root, path = Path.cwd(), settings.engine_file(project_dir)
     spec = settings.read_json(path) if path else {}
     page, font = (str(spec.get(key, "")) for key in ("page", "font"))
+    if isinstance(style := spec.get("captions"), dict):
+        font = str(style.get("font") or font)
     files = font_files(page, root) if page else [font] if (root / font).is_file() else []
     return captions.reading_problems(items) + captions.font_problems(items, root, files)
 
@@ -177,11 +188,14 @@ def _film_notes(spec: film.FilmSpec) -> list[str]:
 def warnings(project_dir: Path) -> list[str]:
     """Return what a person should look at in a project without problems. It does not stop a render."""
     texts, path = (project_dir / "data" / name for name in (captions.FILE_NAME, "film.json"))
+    spec = film.load_spec(path) if path.is_file() else None
+    if spec and spec.captions:
+        texts = Path(spec.captions.file)
     items = captions.load(texts) if texts.is_file() else []
     notes = [f"{texts.name}: {note}" for note in caption_notes(project_dir, items)]
     notes += _film_file_notes(project_dir)
-    if path.is_file():
-        notes += [f"film.json: {note}" for note in _film_notes(film.load_spec(path))]
+    if spec:
+        notes += [f"film.json: {note}" for note in _film_notes(spec)]
     return notes + length_notes(project_dir, _written_fps(project_dir))
 
 

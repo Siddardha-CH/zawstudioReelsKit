@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 from reelskit import ci
+from reelskit.film.spec import load_spec
 from reelskit.project import assets, captions, config
 from support import ROOT, touch
 
@@ -37,6 +38,13 @@ class ExampleTests(unittest.TestCase):
         project = EXAMPLES / "animated-film"
         texts, problems = captions.parse_srt((project / "captions.srt").read_text(encoding="utf-8"))
         self.assertEqual((problems, texts), ([], captions.load(project / "data" / captions.FILE_NAME)))
+
+    def test_text_film_shows_its_captions(self) -> None:
+        project = EXAMPLES / "text-film"
+        style = load_spec(project / "data/film.json").captions
+        assert style is not None
+        self.assertEqual(ROOT / style.file, project / "data" / captions.FILE_NAME)
+        self.assertGreater(len(captions.load(ROOT / style.file)), 1)
 
     def test_every_file_that_is_not_text_has_a_license(self) -> None:
         store = EXAMPLES / "assets"

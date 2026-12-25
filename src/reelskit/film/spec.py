@@ -20,7 +20,6 @@ COMPOSITION_DEFAULTS = {
     "font": "",
     "scenes": [],
 }
-CHAR_WIDTH_RATIO = 0.56
 _HEX_COLOR = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
 
@@ -147,6 +146,23 @@ class Audio:
 
 
 @dataclass(frozen=True, slots=True)
+class Captions:
+    """Captions of a text film from a ``captions.json`` file. ``y`` is the top of the first line, as for a scene."""
+
+    file: str
+    size: int = 56
+    color: str = "#FFFFFF"
+    y: int = 1100
+    font: str | None = None
+    box_color: str | None = None
+
+    def __post_init__(self) -> None:
+        for name, value in (("color", self.color), ("box_color", self.box_color)):
+            if value is not None and not is_hex_color(value):
+                raise ValueError(f"invalid {name}: {value}")
+
+
+@dataclass(frozen=True, slots=True)
 class FilmSpec:
     """Text film made of scenes, or a HyperFrames film whose picture and sound come from its ``composition``."""
 
@@ -160,6 +176,7 @@ class FilmSpec:
     audio_lufs: float = TARGET_LUFS
     logo: str | None = None
     audio: Audio | None = None
+    captions: Captions | None = None
     composition: str | None = None
 
     @property
@@ -213,6 +230,8 @@ class FilmSpec:
     def fonts(self) -> dict[str, str]:
         """Map each font path to its file name inside the render directory."""
         paths = dict.fromkeys([self.font, *(block.font for block in self.blocks.values() if block.font)])
+        if self.captions and self.captions.font:
+            paths[self.captions.font] = None
         return {path: f"font{index}.ttf" for index, path in enumerate(paths)}
 
 

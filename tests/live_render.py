@@ -528,6 +528,50 @@ class TextFilmTests(PaletteTestCase):
         self.write("work/projects/text/data/film.json", self.film | {"audio": audio | {"start_s": 60}})
         self.assertIn("starts at 60 s", self.reels("render", self.project, code=2))
 
+    def write_captions(self, spans: list[tuple[float, float, str]], **film: object) -> None:
+        """Give the film dark captions in white boxes, which cover whole pixels of a small picture."""
+        items = [{"start": start, "end": end, "text": text} for start, end, text in spans]
+        self.write("work/projects/text/data/captions.json", {"captions": items})
+        style = {"file": "work/projects/text/data/captions.json", "size": 60, "color": "#000000", "y": 1000}
+        captions = {"captions": style | {"box_color": "#FFFFFF"}}
+        self.write("work/projects/text/data/film.json", self.film | captions | film)
+
+    def caption_lines(self, pixels: bytes) -> int:
+        """Count the caption lines in a picture that is 20 times smaller than the layout."""
+        return sum(min(pixels[54 * (top // 20) + 25 :][:4]) > 60 for top in (1040, 1112))
+
+    def test_captions_follow_the_voice(self) -> None:
+        voice = "volume=0:enable=not(between(t\\,0.5\\,1.2)+between(t\\,1.3\\,2.5))"
+        self.track("voice.wav", voice, seconds=4)
+        spans = [(0.5, 1.2, "MMMMMMMM"), (1.3, 2.5, "MMMMMMMM\nMMMMMMMM")]
+        self.write_captions(spans, audio={"file": "voice.wav"})
+        self.assertNotIn("[FAIL]", self.reels("check", self.project))
+        self.assertIn("[OK] loudness", self.reels("render", self.project, "--quality", "draft", "--size", "720p"))
+        out = self.project / "out/text.mp4"
+        shown = list(map(self.caption_lines, raw_pictures(out, (54, 96))))
+        self.assertEqual(shown, [0] * 15 + [1] * 21 + [0] * 3 + [2] * 36 + [0] * 45)
+        self.assertAlmostEqual(sound_start(out), 0.5, delta=1 / 30)
+
+    def test_cover_shows_the_caption_of_its_moment(self) -> None:
+        self.write_captions([(0.5, 1, "MMMMMMMM"), (1, 1.5, "MMMMMMMM\nMMMMMMMM")])
+        for moment, size, lines in (("0.4", "720p", 0), ("0.99", "1080p", 1), ("1", "4k", 2)):
+            with self.subTest(moment=moment):
+                self.reels("cover", self.project, "--at", moment, "--size", size)
+                self.assertEqual(self.caption_lines(raw_picture(self.project / "out/cover.png", 0, (54, 96))), lines)
+
+    def test_every_one_of_many_captions_is_drawn(self) -> None:
+        spans = [(index / 10, index / 10 + 0.06, "MMMMMMMM") for index in range(150)]
+        self.write_captions(spans, duration_s=15, scenes=[{"start": 0, "end": 15, "text": "Many", "y": 600}])
+        self.reels("render", self.project, "--quality", "draft", "--size", "720p")
+        shown = list(map(self.caption_lines, raw_pictures(self.project / "out/text.mp4", (54, 96))))
+        self.assertEqual(shown, [1, 1, 0] * 150)
+
+    def test_check_names_the_caption_outside_the_safe_area(self) -> None:
+        self.write_captions([(0, 1, "Short"), (1, 2, "Much too long for one line of a film")])
+        wide = "film.json: caption 2 'Much too long for one line of...': left edge at"
+        self.assertIn(wide, self.reels("check", self.project, code=1))
+        self.assertIn("caption 2 'Much too long", self.reels("render", self.project, code=2))
+
     def track(self, name: str, filters: str, seconds: int = 10) -> None:
         path = self.write(name, "")
         source = f"sine=frequency=330:duration={seconds}:sample_rate=44100"
