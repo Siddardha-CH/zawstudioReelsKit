@@ -1,3 +1,5 @@
+export * from './easing.js';
+
 export const clamp = (v, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
 export const lerp = (a, b, p) => a + (b - a) * p;
 

@@ -1,0 +1,1 @@
+Animated films have new curves in `motion.js`: `bezier()`, `steps()` and `linear()` give the same movement as in CSS, and the springs `soft`, `snappy`, `bouncy` and `heavy` settle in a known time. `docs/architecture/03-providers.md` shows all of them in one picture.

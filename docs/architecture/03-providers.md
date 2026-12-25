@@ -96,6 +96,39 @@ flowchart LR
 - Ctrl+C ends a render within five seconds: the workers stop, the browsers and `ffmpeg` of the render are closed, and the temporary files are removed. When one worker fails, the others stop too.
 - It needs `ffmpeg`, `numpy`, `scipy`, `playwright` and Chromium.
 
+### Curves and springs
+
+A curve turns the progress of a movement, from 0 to 1, into the part of the way that is done. `tween(t, at, duration, curve)` and the keys of `track(t, keys)` accept every curve of `motion.js`:
+
+| Curve | What it is |
+|---|---|
+| `ease.linear`, `in`, `out`, `inOut`, `expoIn`, `expoOut`, `expoInOut`, `backOut` | ready curves; without a curve `tween` uses `expoOut` and `track` uses `inOut` |
+| `bezier(x1, y1, x2, y2)` | the same as `cubic-bezier()` in CSS, with the four numbers from a design tool |
+| `steps(count)` | equal jumps, each at the end of its step, the same as `steps()` in CSS |
+| `linear('linear(0, 0.8 30%, 1)')` | any curve written as a CSS text, also with missing or double positions |
+| `springs.soft`, `snappy`, `bouncy`, `heavy` | named springs, see below |
+
+```js
+tween(t, 0.4, 0.6, bezier(0.2, 0, 0, 1));
+tween(t, 0.4, springs.snappy.settle, springs.snappy);
+```
+
+![Every curve and spring drawn from 0 to 1](../assets/easing-curves.svg)
+
+| Spring | Settles in | Overshoot | Use |
+|---|---|---|---|
+| `soft` | 1 s | 0% | backgrounds, cards and long text that should not draw attention |
+| `snappy` | 0.5 s | 7% | buttons, labels and short words |
+| `bouncy` | 1.2 s | 31% | one playful element, such as a sticker or a reaction |
+| `heavy` | 1.6 s | 9% | large objects and full-screen headings |
+
+- `settle` is the time in seconds after which a spring stays within 0.1 percent of the way from its end. Another duration plays the same movement faster or slower.
+- Named springs start from rest. `spring(t, at)` starts at full speed, as after a hit.
+- `linear()` reads the text by the rules of [CSS Easing Functions Level 2](https://www.w3.org/TR/css-easing-2/), read on 2026-12-25. `calc()` is not supported.
+- A wrong value stops the film with the name of the function, for example `bezier(): x1 must be a number from 0 to 1, not 25`.
+- A live test compares `bezier`, `steps` and `linear` with the same CSS in Chromium. They must agree within 0.001.
+- The code is in `motion/runtime/easing.js`. After a change of a curve, draw the picture again with `python scripts/easing_curves.py`. A live test compares the picture with the code.
+
 ## `hyperframes` (optional, tested)
 
 Renders films made with [HyperFrames](https://github.com/heygen-com/hyperframes) (HTML and GSAP). `data/film.json` only points to the page:

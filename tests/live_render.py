@@ -37,8 +37,9 @@ from reelskit.motion.camera import MotionError
 from reelskit.motion.spec import MotionSpec
 from reelskit.sound.loudness import analyse
 from reelskit.standards import KERNING_RESERVE, LAYOUT_SIZE
-from support import ROOT
+from support import ROOT, load_script
 
+easing_curves = load_script("easing_curves")
 SCORE = """
 from reelskit.sound import mix, synth
 
@@ -179,6 +180,87 @@ for (const [text, expected] of samples) {
   if (pieces.length !== expected) throw new Error(`split gave ${pieces.length} pieces: ${pieces.join('|')}`);
 }
 createFilm({ duration: 2, scenes: [], ready: document.fonts.ready });
+"""
+CSS_CURVES = {
+    **{
+        f"cubic-bezier({points})": f"bezier({points})"
+        for points in (
+            "0.25, 0.1, 0.25, 1",
+            "0.42, 0, 0.58, 1",
+            "0, 0, 1, 1",
+            "1, 0, 0, 1",
+            "0, 1, 1, 0",
+            "1, 0, 1, 0",
+            "0, 0, 0, 0",
+            "0, 0, 0, 1",
+            "0.99, 0, 0.01, 1",
+            "0.68, -0.55, 0.27, 1.55",
+            "1, -2, 0, 3",
+        )
+    },
+    **{f"steps({count})": f"steps({count})" for count in (1, 2, 5, 30)},
+    **{
+        text: f"linear('{text}')"
+        for text in (
+            "linear(0, 1)",
+            "linear(0, 0.2, 0.9, 0.4, 1)",
+            "linear(0, 1 36%, 0.75 55%, 1 73%, 0.94 87%, 1)",
+            "linear(0, 0.3 20% 40%, 0.5, 0.8, 1 90%, 1)",
+            "linear(0, 60% 25% 0.7, 0.1, 1)",
+            "linear(0 0% 50%, 1 50% 100%)",
+            "linear(0, 0.2 20%, 0.6 10%, 1 30%, 0.5)",
+            "linear(0.3 20%, 1 80%)",
+            "linear(0.1 15% 15%, 0.7, 0.9 75% 75%)",
+            "linear(-0.2 -10%, 1.3 50%, 1 120%)",
+            " LINEAR( +.1 , /* (back) */ -5e-1 2.5e1% , 1 ) ",
+        )
+    },
+}
+CSS_CURVE = """(() => {
+  const marker = el(document.body, 'i');
+  const timing = { duration: 1000, easing: `EASING`, fill: 'both' };
+  const animation = marker.animate({ translate: ['0px', '1000px'] }, timing);
+  const curve = CURVE;
+  animation.pause();
+  return Array.from({ length: 401 }, (_, i) => {
+    animation.currentTime = i * 2.5;
+    return [parseFloat(getComputedStyle(marker).translate) / 1000, curve(i / 400)];
+  });
+})()"""
+WRONG_CURVES = {
+    "bezier(1.2, 0, 0, 1)": "bezier(): x1 must be a number from 0 to 1, not 1.2",
+    "bezier(0, 0, -0.1, 1)": "bezier(): x2 must be a number from 0 to 1, not -0.1",
+    "bezier(0, NaN, 0, 1)": "bezier(): y1 must be a number, not NaN",
+    "bezier(0, 0, 1)": "bezier(): y2 must be a number, not undefined",
+    "bezier('0.2', 0, 0, 1)": "bezier(): x1 must be a number from 0 to 1, not 0.2",
+    "tween(0.5, 0, 1, bezier)": "bezier(): x2 must be a number from 0 to 1, not undefined",
+    "steps(0)": "steps(): the count must be a whole number above 0, not 0",
+    "steps(2.5)": "steps(): the count must be a whole number above 0, not 2.5",
+    "steps()": "steps(): the count must be a whole number above 0, not undefined",
+    "linear()": "linear(): write the curve as in CSS, for example 'linear(0, 0.8 30%, 1)', not undefined",
+    "linear('0, 1')": "linear(): write the curve as in CSS, for example 'linear(0, 0.8 30%, 1)', not 0, 1",
+    "linear('linear(0.5)')": "linear(): the curve needs at least two values, not linear(0.5)",
+    **{
+        f"linear('linear(0,{item}, 1)')": f"linear(): '{item}' must be a number with up to two positions"
+        for item in ("", "50%", "0.5 1", "10% 0.5 20%", "0.5 1% 2% 3%", "0.5 20 %", "1.", "0x1", "a", "0.5 b%")
+    },
+}
+EASING_FILM = """
+import { bezier, createFilm, el, linear, pose, springs, steps, track, tween } from 'motion';
+
+const stage = document.getElementById('stage');
+const bars = [
+  (t) => tween(t, 0, 2, bezier(0.25, 0.1, 0.25, 1)),
+  (t) => track(t, [[0, 0], [2, 1, steps(4)]]),
+  (t) => track(t, [[0, 0], [2, 1, linear('linear(0, 0.25 50%, 1)')]]),
+  (t) => tween(t, 0, springs.snappy.settle, springs.snappy),
+].map((width) => ({ width, node: el(stage, 'div.bar') }));
+const always = (t) => bars.forEach(({ width, node }) => pose(node, { sx: width(t) }));
+createFilm({ duration: 3, scenes: [], always, ready: document.fonts.ready });
+"""
+EASING_STYLE = """
+body { margin: 0; background: #000; }
+.bar { width: 1080px; height: 480px; background: #fff; transform-origin: left; }
 """
 CAPTION_FILM = """
 import { captions, createFilm } from 'motion';
@@ -1105,6 +1187,71 @@ class MotionFilmTests(LiveTestCase):
         self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 3})
         self.write("work/projects/motion/film/film.js", SPLIT_FILM)
         self.reels("frames", self.project, "--at", "0.5")
+
+    def test_curves_agree_with_the_browser(self) -> None:
+        with easing_curves.library_page() as page:
+            for easing, code in CSS_CURVES.items():
+                with self.subTest(easing=easing):
+                    values = easing_curves.evaluate(page, CSS_CURVE.replace("EASING", easing).replace("CURVE", code))
+                    self.assertLess(max(abs(browser - own) for browser, own in values), 0.001)
+
+    def test_jumps_stay_on_the_exact_frame(self) -> None:
+        frames = "Array.from({ length: 51 }, (_, i) => tween((4 + i) / 25, 4 / 25, 2, CURVE))"
+        jumps = {"steps(2)": (0, 0.5, 1), "linear('linear(0 0% 50%, 1 50% 100%)')": (0, 1, 1)}
+        with easing_curves.library_page() as page:
+            for curve, (first, second, last) in jumps.items():
+                with self.subTest(curve=curve):
+                    values = easing_curves.evaluate(page, frames.replace("CURVE", curve))
+                    self.assertEqual(values, [first] * 25 + [second] * 25 + [last])
+
+    def test_named_springs_settle_in_the_documented_time(self) -> None:
+        documentation = (ROOT / "docs/architecture/03-providers.md").read_text(encoding="utf-8")
+        sample = "[name, curve.settle, Array.from({ length: 1001 }, (_, i) => curve(i / 1000))]"
+        with easing_curves.library_page() as page:
+            springs = easing_curves.evaluate(page, f"Object.entries(springs).map(([name, curve]) => {sample})")
+        self.assertEqual([name for name, *_ in springs], ["soft", "snappy", "bouncy", "heavy"])
+        for name, settle, values in springs:
+            with self.subTest(spring=name):
+                self.assertEqual((values[0], values[-1]), (0, 1))
+                self.assertLess(values[1], 0.001, "the spring does not start from rest")
+                moving = max(index for index, value in enumerate(values) if abs(1 - value) > 0.001)
+                self.assertIn(moving, range(800, 1000), "the spring settles at another time")
+                self.assertIn(f"| `{name}` | {settle:g} s | {max(values) - 1:.0%} |", documentation)
+
+    def test_older_curves_keep_their_values(self) -> None:
+        expected = {"linear": 0.3, "in": 0.027, "out": 0.657, "inOut": 0.108, "expoIn": 0.0078125}
+        expected |= {"expoOut": 0.875, "expoInOut": 0.03125, "backOut": 0.9069}
+        with easing_curves.library_page() as page:
+            values = easing_curves.evaluate(page, "Object.entries(ease).map(([name, curve]) => [name, curve(0.3)])")
+            spring = easing_curves.evaluate(page, "spring(0.3, 0)")
+        self.assertEqual({name: round(value, 9) for name, value in values}, expected)
+        self.assertAlmostEqual(spring, 1.022946, places=6)
+
+    def test_wrong_curves_are_explained(self) -> None:
+        with easing_curves.library_page() as page:
+            for code, message in WRONG_CURVES.items():
+                with self.subTest(code=code), self.assertRaisesRegex(Exception, re.escape(message)):
+                    easing_curves.evaluate(page, code)
+
+    def test_picture_of_the_curves_matches_the_code(self) -> None:
+        saved = easing_curves.PICTURE.read_text(encoding="utf-8")
+        self.assertEqual(saved, easing_curves.draw(), "run python scripts/easing_curves.py")
+
+    def test_curves_move_a_film(self) -> None:
+        self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 3})
+        self.write("work/projects/motion/film/style.css", EASING_STYLE)
+        script = self.write("work/projects/motion/film/film.js", EASING_FILM)
+        out = self.root / "bars.png"
+        self.reels("cover", self.project, "--at", "1", "--size", "1080p", "--out", out)
+        pixels = raw_picture(out, 0, (1080, 4))
+        shares = [sum(value > 127 for value in pixels[row * 1080 :][:1080]) / 1080 for row in range(4)]
+        for share, expected in zip(shares, (0.8024, 0.5, 0.25, 1), strict=True):
+            self.assertAlmostEqual(share, expected, delta=0.002)
+        script.write_text(EASING_FILM.replace("bezier(0.25", "bezier(25"), encoding="utf-8")
+        output = self.reels("cover", self.project, "--at", "1", code=2)
+        self.assertIn(
+            "the film page failed at 1 s: RangeError: bezier(): x1 must be a number from 0 to 1, not 25", output
+        )
 
     def test_missing_files_stop_every_command_before_the_first_frame(self) -> None:
         self.write(self.page, MISSING_FILES)
