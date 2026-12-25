@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import importlib.util
-import math
 import queue
 import shutil
 import signal
@@ -19,12 +18,12 @@ from urllib.parse import quote
 from reelskit.delivery.encoding import video_arguments, video_filter
 from reelskit.delivery.output import replacing
 from reelskit.delivery.profiles import QUALITIES, SIZES, Quality, Size, Zones
+from reelskit.delivery.sheet import sheet_filter
 from reelskit.delivery.timing import Span
 from reelskit.motion.camera import Camera, MotionError
 from reelskit.motion.score import run_score
 from reelskit.motion.server import serve
 from reelskit.motion.spec import MotionSpec
-from reelskit.standards import SAFE_MARGIN
 
 PACKAGES = ("numpy", "scipy", "playwright")
 PACKAGES_FIX = 'python -m pip install -e ".[motion]"'
@@ -34,7 +33,6 @@ INTERRUPT_GRACE_S = 0.5
 STOP_LIMIT_S = 3.0
 REMOVE_ATTEMPTS = 10
 FFMPEG = ["ffmpeg", "-v", "error", "-y"]
-ZONE_COLOR = "color=red@0.35:t=fill"
 
 type LengthReport = Callable[[float | None], None]
 
@@ -319,18 +317,6 @@ def still(spec: MotionSpec, root: Path, second: float, out: Path, size: Size) ->
     return out
 
 
-def _zone_filter(zones: Zones) -> str:
-    """Shade the zones that an app covers and the side margins."""
-    side = f"y={zones.top}:w={SAFE_MARGIN}:h=ih-{zones.top + zones.bottom}"
-    boxes = (
-        f"x=0:y=0:w=iw:h={zones.top}",
-        f"x=0:y=ih-{zones.bottom}:w=iw:h={zones.bottom}",
-        f"x=0:{side}",
-        f"x=iw-{SAFE_MARGIN}:{side}",
-    )
-    return "format=yuv444p," + "".join(f"drawbox={box}:{ZONE_COLOR}," for box in boxes)
-
-
 def contact_sheet(
     spec: MotionSpec, root: Path, times: list[float], out: Path, zones: Zones | None = None, columns: int = 6
 ) -> Path:
@@ -343,8 +329,7 @@ def contact_sheet(
         camera = Camera(playwright, _page_url(base, spec), spec)
         shots = [camera.shoot(time) for time in times]
         camera.close()
-    shade = _zone_filter(zones) if zones else ""
-    tiles = f"{shade}scale=360:-2,tile={columns}x{math.ceil(len(times) / columns)}:padding=8"
+    tiles = sheet_filter(len(times), zones, columns)
     command = [*FFMPEG, "-f", "image2pipe", "-c:v", "mjpeg", "-i", "-", "-vf", tiles, "-frames:v", "1", str(out)]
     _run(command, b"".join(shots))
     return out

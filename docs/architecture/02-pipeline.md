@@ -19,7 +19,7 @@ flowchart LR
 | `reels profiles` | settings | lists the content, size, quality and platform choices |
 | `reels recommend <folder>` | settings | recommends fps and size with reasons |
 | `reels captions <folder> file.srt` | captions | imports an SRT file to `data/captions.json` and checks its timing; without a file it checks the saved captions |
-| `reels frames <folder> --at 1 2 3` | review | saves a sheet of frames of a film with `motion.json` to `out/frames.png`; `--zones` shades what the platform covers |
+| `reels frames <folder> --at 1 2 3` | review | saves a [review sheet](#review-sheet) of frames to `out/frames.png` without a render; `--zones` shades what the platform covers |
 | `reels render <folder>` | render | validates the spec, renders the MP4 to `out/`, checks its size and measures loudness |
 | `reels render <folder> --from 4 --to 8` | review | renders one range with its sound to `out/<name>.preview.mp4` and never replaces the full render |
 | `reels cover <folder> --at 2.5 --grid` | publishing | saves a PNG or JPEG cover at the output size, and the part that a 3:4 profile grid shows |
@@ -86,7 +86,24 @@ When a project has both files, `reels render` uses `motion.json`. `reels cover` 
 A new project has it, so delete `data/motion.json` to make a film from `film.json`.
 
 These three commands check the project before they draw: `reel.json`, the rules of the film file, and every file that it names.
-`reels frames` needs `motion.json`. For a project with only `film.json` it stops and names the commands to use instead.
+
+## Review sheet
+
+`reels frames <folder>` draws moments of the film side by side in one PNG, so you can look at the whole film before you render it.
+It works the same for both kinds of films: six frames in a row, each 360 px wide, in the order of time or of `--at`.
+
+| Film | Moments without `--at` |
+|---|---|
+| `motion.json` | 24 at even distances |
+| `film.json` with scenes | three of every scene: the first frame that shows every text after its fade, the middle and the last frame |
+| `film.json` with a `composition` | 24 at even distances, because the scenes are inside the page |
+
+Without `--at` a sheet has at most 24 frames. A text film with too many scenes for three frames each shows two of every scene, after the fades and at the end.
+When these are still too many, it shows only the middle of every scene, and from the 25th scene on it leaves some scenes out at even distances.
+`--at` takes any number of moments. A text film shows the frame that is on screen at each of them, at the fps of its render.
+
+A text film is drawn with the same filters as its render, so texts, fades, boxes, the logo, clips and captions look as in the finished film. It needs only `ffmpeg`, and `ffprobe` for clips.
+A composition is drawn by [HyperFrames](03-providers.md#hyperframes-optional-tested). The sheet shows no compression, so look for that in the finished file.
 
 ## `data/film.json`
 
@@ -134,7 +151,7 @@ It must end before the film does, and its text must stay in the safe area betwee
 The check adds 2 %, because ffmpeg can also move single pairs of letters apart. For a font that cannot be read, the width is estimated as characters × size × 0.56.
 Each line of multi-line text becomes its own filter, because `drawtext` does not wrap lines.
 
-`drawtext` draws an empty box for a character that the font does not have. `reels check`, `reels render` and `reels cover` therefore stop with `[FAIL]` and
+`drawtext` draws an empty box for a character that the font does not have. `reels check`, `reels frames`, `reels render` and `reels cover` therefore stop with `[FAIL]` and
 name the scene, the font and the missing characters. Characters that draw nothing, such as joiners and line breaks, are not reported.
 The check reads TrueType and OpenType files, and the first font of a `.ttc` file. `reels check` prints `[WARN]` for a font that it cannot read.
 It looks at single characters, so it does not find Arabic letters whose joined forms are missing in the font.
@@ -174,7 +191,7 @@ With `align`, every line starts at 130 px (`left`), ends at 950 px (`right`) or 
 | `middle` | same distance to both zones, so a little above the middle of the frame | center at 768 px |
 | `lower-third` | the text ends where the lower zone starts, because the apps cover the real lower third of the frame | ends at 1248 px |
 
-`reels check`, `reels render` and `reels cover` use the same position, and stop with `[FAIL]` when the text is higher than the free part between the zones or has `place` and `y`.
+`reels check`, `reels frames`, `reels render` and `reels cover` use the same position, and stop with `[FAIL]` when the text is higher than the free part between the zones or has `place` and `y`.
 A text with its own `y` is not compared with the covered zones.
 
 Each of the `texts` has its own `text`, `size`, `color`, `y` or `place`, `align`, `line_height`, `fade_s` and `font`, with the defaults from the table above. The scene itself then has none of these fields.
@@ -298,7 +315,7 @@ When the text and the picture have similar colors, put a box behind the text. `r
 | `font` | relative path to an existing file, default the `font` of the film |
 | `box_color` | `#RRGGBB` of a box behind every line; without it there is no box |
 
-The captions are drawn last, over the scenes and the logo, in the frames from `start` up to, but not including, `end`. `reels cover` shows them too.
+The captions are drawn last, over the scenes and the logo, in the frames from `start` up to, but not including, `end`. `reels frames` and `reels cover` show them too.
 Every caption starts at `y`, and each further line of it stands 1.2 × `size` lower. All lines are centered.
 The kit does not wrap a long line. Put a line break in the text of the caption, in `captions.json` or in the SRT file.
 A box is wider than its line by 0.35 × `size` on each side, and it adds 0.15 × `size` above and below the caption.
@@ -311,7 +328,7 @@ A box is wider than its line by 0.35 × `size` on each side, and it adds 0.15 ×
 
 It reports a caption, with its box, that is wider than the safe area or enters a [covered zone](13-render-settings.md#covered-zones) of the platform in `reel.json`.
 It also reports a missing file, a caption outside the frame or the film, and characters that the font does not have.
-`reels render` and `reels cover` stop for the same reasons, except for the covered zones.
+`reels frames`, `reels render` and `reels cover` stop for the same reasons, except for the covered zones.
 
 ## One film length
 

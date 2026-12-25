@@ -15,7 +15,8 @@ from reelskit.delivery.file_type import require_type
 from reelskit.delivery.output import require_unused
 from reelskit.delivery.profiles import QUALITIES, SIZES, Platform
 from reelskit.delivery.settings import Choice, Settings, read_json, resolve
-from reelskit.delivery.timing import Span, choose_span, require_moment
+from reelskit.delivery.timing import Span, choose_span, frame_at, require_moment
+from reelskit.film import sheet
 from reelskit.film import spec as film
 from reelskit.film.ducking import voice_over_music
 from reelskit.film.providers import require_provider
@@ -197,23 +198,40 @@ def _render(args: argparse.Namespace) -> int:
     return code if loudness is None else max(code, _report_loudness(out, loudness))
 
 
-def _frames(args: argparse.Namespace) -> int:
-    """Save the review sheet. It needs no frame rate or size, so both are given and the footage is not analysed."""
-    project: Path = args.project_dir
-    path = checks.require_engine_file(project)
-    if path.name != "motion.json":
-        advice = "look at one frame with `reels cover --at 1` or at a part with `reels render --from 0 --to 3`"
-        raise ValueError(f"reels frames works only with motion.json, and {path.parent} has only film.json: {advice}")
+def _motion_sheet(args: argparse.Namespace, path: Path, out: Path) -> list[float]:
+    """Draw the sheet. It needs no frame rate or size, so both are given and the footage is not analysed."""
     spec = motion.load_spec(path)
     times = args.at or [spec.duration * (index + 0.5) / REVIEW_FRAMES for index in range(REVIEW_FRAMES)]
     for time_s in times:
         require_moment(time_s, spec.duration)
     checks.require_renderable(spec)
-    platform = resolve(project, Choice(spec.fps, "1080p")).platform
+    platform = resolve(args.project_dir, Choice(spec.fps, "1080p")).platform
     zones = platform.zones if args.zones else None
-    out: Path = args.out or project / "out" / "frames.png"
-    require_type(out, ".png")
     motion_render.contact_sheet(spec, Path.cwd(), times, out, zones)
+    return times
+
+
+def _film_sheet(args: argparse.Namespace, path: Path, out: Path) -> list[float]:
+    """Draw the sheet at the frame rate of the render, because a text film changes only on whole frames."""
+    settings = resolve(args.project_dir, Choice(None, "1080p"))
+    for problem in settings.footage_warnings:
+        console.warning(problem)
+    spec = replace(film.load_spec(path), fps=settings.fps)
+    chosen = [frame_at(second, spec.duration_s, spec.fps).first for second in args.at or ()]
+    checks.require_renderable(spec)
+    frames = chosen or sheet.review_frames(spec, REVIEW_FRAMES)
+    zones = settings.platform.zones if args.zones else None
+    sheet.contact_sheet(spec, Path.cwd(), frames, out, zones)
+    return [frame / spec.fps for frame in frames]
+
+
+def _frames(args: argparse.Namespace) -> int:
+    """Save the review sheet of the film that a render would make."""
+    path = checks.require_engine_file(args.project_dir)
+    out: Path = args.out or args.project_dir / "out" / "frames.png"
+    require_type(out, ".png")
+    draw = _motion_sheet if path.name == "motion.json" else _film_sheet
+    times = draw(args, path, out)
     console.success(f"saved a sheet of {len(times)} frames: {out}")
     return 0
 
@@ -236,7 +254,7 @@ def register(commands: Commands) -> None:
     render.add_argument("--workers", type=positive, help=f"browsers for motion.json only (default: {DEFAULT_WORKERS})")
     render.set_defaults(handler=_render)
 
-    frames = commands.add_parser("frames", help="save a review sheet with frames of a motion.json film")
+    frames = commands.add_parser("frames", help="save a review sheet with frames of the film")
     frames.add_argument("project_dir", type=Path)
     frames.add_argument("--at", type=float, nargs="+", metavar="SECOND", help="exact moments of the film")
     frames.add_argument("--zones", action="store_true", help="shade what the platform covers and the side margins")

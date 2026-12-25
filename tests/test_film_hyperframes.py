@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -75,6 +76,15 @@ class CommandTests(unittest.TestCase):
         self.assertNotIn("--composition", self.command())
         self.assertEqual(self.value(self.command(composition="film/intro.html"), "--composition"), "intro.html")
 
+    def test_snapshot_gets_the_exact_time_of_every_frame(self) -> None:
+        for page, source in (("film/index.html", "film"), ("film/intro.html", "film/intro.html")):
+            with self.subTest(page=page):
+                spec = film(composition=page)
+                command = hyperframes.build_snapshot_command("hf", spec, Path.cwd(), [0, 31, 45], Path("shots"))
+                self.assertEqual((command[1], Path(command[2])), ("snapshot", Path.cwd() / source))
+                self.assertEqual(self.value(command, "--at"), f"0.0,{31 / 30},1.5")
+                self.assertIn("--no-end", command)
+
 
 class ProgramTests(unittest.TestCase):
     def test_documentation_names_the_tested_version(self) -> None:
@@ -109,6 +119,18 @@ class ProgramTests(unittest.TestCase):
         ):
             hyperframes.render(film(), Path.cwd(), Path("out/film.mp4"), SIZES["1080p"], QUALITIES["draft"])
         self.assertEqual(run.call_args.kwargs["env"]["HYPERFRAMES_NO_TELEMETRY"], "1")
+
+    def test_stills_are_the_files_that_the_snapshot_reports(self) -> None:
+        report = {"ok": True, "frames": [{"path": "b.png", "time": 0}, {"path": "a.png", "time": 1}]}
+        answer = mock.Mock(returncode=0, stdout=json.dumps(report))
+        with (
+            mock.patch("reelskit.film.hyperframes.shutil.which", return_value="hf"),
+            mock.patch("reelskit.film.hyperframes.subprocess.run", return_value=answer) as run,
+        ):
+            files = hyperframes.stills(film(), Path.cwd(), [0, 30], Path("shots"))
+        self.assertEqual(files, [Path("b.png"), Path("a.png")])
+        for name in ("HYPERFRAMES_NO_TELEMETRY", "HYPERFRAMES_NO_WARM_CHECK"):
+            self.assertEqual(run.call_args.kwargs["env"][name], "1")
 
     def test_composition_shorter_than_the_film_is_reported(self) -> None:
         with (

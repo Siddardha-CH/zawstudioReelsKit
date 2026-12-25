@@ -18,10 +18,14 @@ class RenderProvider(Protocol):
     ) -> Path: ...
 
     def still(self, spec: FilmSpec, root: Path, frame: Span, out: Path, size: Size) -> Path: ...
+
+    def stills(self, spec: FilmSpec, root: Path, frames: list[int], folder: Path) -> list[Path]: ...
 ```
 
 `setup` tells the user how to install a missing program. `span` is a range of whole frames for `reels render --from --to`. The sound is cut at the same frames as the picture,
 and its loudness is set for the whole film first, so a quiet part stays quiet in the preview. `still` saves one frame as PNG for `reels cover`, before any video compression.
+`stills` saves many frames for `reels frames`: it gets their numbers, sorted and without duplicates, and returns one PNG of the layout size for each, in the same order.
+The tiles and the shaded zones are added by `delivery/sheet.py`, which the `motion` engine uses too.
 
 All engines take their encoder settings from `delivery/encoding.py`: H.264 High, `yuv420p`, CRF and preset from the quality,
 a bitrate cap from the size, a keyframe every two seconds with closed GOPs, 48 kHz audio and `+faststart`.
@@ -60,6 +64,8 @@ A cover from `film.json` keeps the exact hex value, because it never becomes YUV
 - Positions and font sizes are multiplied by the output size, so text stays sharp in 4K.
 - Fonts and texts are copied to a temporary folder, so a Windows drive colon cannot break the filter graph.
   Sound and clips are inputs, so they are read from their own place and never copied.
+- Review sheet: one call draws the film once, and `select` after the last layer keeps the chosen frames by their number.
+  One call for each frame would draw the film from its beginning every time.
 
 Without `ffmpeg` in PATH the command prints a clear error instead of a traceback.
 
@@ -108,12 +114,15 @@ Renders films made with [HyperFrames](https://github.com/heygen-com/hyperframes)
 - **Length:** a composition longer than `duration_s` is cut there. A shorter one gives an error with both lengths.
 - `scenes`, `logo`, `audio`, `voice`, `music` and `captions` are not used with a composition.
 - Telemetry and update checks of HyperFrames are turned off during a render. It leaves a `.hyperframes` folder next to the page.
+- **Review sheet:** `reels frames` takes all pictures with one `hyperframes snapshot`, which starts the browser once.
+  The kit turns off the browser that this command would keep open in the background afterwards.
+  The sheet does not compare the length of the composition with `duration_s`. Only the render does.
 
 The live tests render a short film with it on every system in CI. On your computer they are skipped when HyperFrames is not installed.
 
 ## Adding a provider
 
-1. Write the rendering in `src/reelskit/film/<name>.py` and a class in `providers.py` with `name`, `setup`, `available`, `render` and `still`.
+1. Write the rendering in `src/reelskit/film/<name>.py` and a class in `providers.py` with `name`, `setup`, `available`, `render`, `still` and `stills`.
    Take the encoder settings from `video_arguments` and write the film inside `with replacing(out) as target:`.
 2. Add it to `PROVIDERS`.
 3. Test at least `available` and the error for a missing program.

@@ -19,7 +19,7 @@ Each film is saved in the `out/` folder of its example, which git ignores.
 1. **Brief.** `brief.md` holds the goal and the plan of the scenes.
 2. **Check.** `reels check examples/animated-film` finds broken settings and text that the apps would cover.
 3. **Captions.** `reels captions examples/animated-film examples/animated-film/captions.srt --replace` imports the text with its timing.
-4. **Review.** `reels frames examples/animated-film --zones` saves a sheet of frames with the covered places shaded.
+4. **Review.** `reels frames examples/animated-film --zones` saves a sheet of frames with the covered places shaded. `reels frames examples/text-film --zones` does the same for the text film.
 5. **Preview.** `reels render examples/animated-film --quality draft --from 4 --to 9` renders only a part.
 6. **Render.** `reels render examples/animated-film` makes the film and checks its loudness and file size.
 7. **Cover.** `reels cover examples/animated-film --at 7.9 --grid` saves a sharp picture for the profile.

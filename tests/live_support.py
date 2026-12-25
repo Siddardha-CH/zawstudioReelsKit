@@ -66,13 +66,13 @@ def raw_picture(file: Path, moment: float, size: tuple[int, int], crop: str = ""
     return subprocess.run(command, capture_output=True, check=True).stdout
 
 
-def raw_pictures(file: Path, size: tuple[int, int]) -> list[bytes]:
-    """Return the gray pixels of every frame of a film."""
-    filters = f"scale={size[0]}:{size[1]}:flags=area,format=gray"
+def raw_pictures(file: Path, size: tuple[int, int], pixels: str = "gray") -> list[bytes]:
+    """Return the pixels of every frame of a film."""
+    filters = f"scale={size[0]}:{size[1]}:flags=area,format={pixels}"
     command = ["ffmpeg", "-v", "error", "-i", str(file), "-vf", filters, "-fps_mode", "passthrough"]
-    pixels = subprocess.run([*command, "-f", "rawvideo", "-"], capture_output=True, check=True).stdout
-    length = size[0] * size[1]
-    return [pixels[start : start + length] for start in range(0, len(pixels), length)]
+    data = subprocess.run([*command, "-f", "rawvideo", "-"], capture_output=True, check=True).stdout
+    length = size[0] * size[1] * (3 if pixels == "rgb24" else 1)
+    return [data[start : start + length] for start in range(0, len(data), length)]
 
 
 def shown_colors(file: Path, moment: float, points: Iterable[tuple[int, int]]) -> list[tuple[int, ...]]:
@@ -99,6 +99,12 @@ def picture_distance(first: tuple[Path, float], second: tuple[Path, float]) -> f
     """Return the mean difference between two moments of two films, from 0 to 255."""
     pictures = (raw_picture(file, moment, (90, 160)) for file, moment in (first, second))
     return statistics.fmean(abs(a - b) for a, b in zip(*pictures, strict=True))
+
+
+def picture_likeness(first: bytes, second: bytes) -> float:
+    """Return the PSNR of two raw pictures in dB. Above 30 dB they are hard to tell apart."""
+    noise = statistics.fmean((a - b) ** 2 for a, b in zip(first, second, strict=True))
+    return 10 * math.log10(255**2 / noise) if noise else math.inf
 
 
 def sound_start(file: Path) -> float:

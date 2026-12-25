@@ -134,12 +134,39 @@ class CommandTests(unittest.TestCase):
                     self.assertTrue(errors.getvalue().startswith(f"[FAIL] {message}"), errors.getvalue())
                     draw.assert_not_called()
 
-    def test_frames_explain_that_they_need_an_animated_film(self) -> None:
-        path = touch(Path("reel/data/film.json"), b"{}")
-        self.assertEqual(main(["frames", "reel"]), 2)
-        message = f"[FAIL] reels frames works only with motion.json, and {path.parent} has only film.json: "
-        self.assertTrue(self.errors.getvalue().startswith(message), self.errors.getvalue())
-        self.assertIn("`reels cover --at 1`", self.errors.getvalue())
+    def write_text_film(self, reel: dict[str, Any], **changes: Any) -> None:
+        touch(Path("Main.ttf"), tiny_font("A"))
+        film = {"duration_s": 4, "size": [1080, 1920], "background": "#101018", "font": "Main.ttf"}
+        touch(Path("reel/data/film.json"), json.dumps(film | {"scenes": [scene()]} | changes).encode())
+        touch(Path("reel/data/reel.json"), json.dumps(reel).encode())
+
+    def test_frames_of_a_text_film_use_the_settings_of_its_render(self) -> None:
+        self.write_text_film({"platform": "tiktok", "fps": 50})
+        for options, frames, zones in (
+            ((), [20, 49, 99], None),
+            (("--at", "3", "0.5", "3.01", "--zones", "--out", "sheet.png"), [150, 25, 150], PLATFORMS["tiktok"].zones),
+        ):
+            with self.subTest(options=options), mock.patch("reelskit.film.sheet.contact_sheet") as sheet:
+                self.assertEqual(main(["frames", "reel", *options]), 0)
+                spec, _, *arguments = sheet.call_args.args
+                self.assertEqual((spec.fps, arguments[0], arguments[2]), (50, frames, zones))
+        self.assertEqual(arguments[1], Path("sheet.png"))
+        self.assertIn(f"saved a sheet of 3 frames: {Path('reel/out/frames.png')}", self.output.getvalue())
+
+    def test_frames_of_a_text_film_refuse_what_its_render_refuses(self) -> None:
+        for reel, changes, options, message in (
+            ({}, {}, ("--at", "1", "4"), "4 s is outside the film, choose a moment from 0 to less than 4 s"),
+            ({}, {}, ("--out", "sheet.jpg"), "--out must end with .png, not 'sheet.jpg'"),
+            ({"platform": "vine"}, {}, (), "unknown platform 'vine'"),
+            ({}, {"font": "none.ttf"}, (), "missing font file"),
+            ({}, {"scenes": []}, (), "scenes is empty, add at least one scene"),
+            ({}, {"provider": "none"}, (), "unknown provider 'none'"),
+        ):
+            self.write_text_film(reel, **changes)
+            with self.subTest(message=message), mock.patch.object(FfmpegProvider, "stills") as draw:
+                self.assertEqual(main(["frames", "reel", *options]), 2)
+                self.assertIn(message, self.errors.getvalue())
+                draw.assert_not_called()
 
     def test_frames_use_the_zones_of_the_platform_without_reading_the_footage(self) -> None:
         page = touch(Path("page.html")).name

@@ -1,7 +1,7 @@
 import math
 import unittest
 
-from reelskit.delivery.timing import Span, choose_span, frame_at
+from reelskit.delivery.timing import Span, choose_span, first_frame, frame_at
 
 
 class SpanTests(unittest.TestCase):
@@ -33,6 +33,11 @@ class FrameTests(unittest.TestCase):
             with self.subTest(second=second):
                 self.assertEqual(frame_at(second, 10, 30), Span(frame, frame + 1, 30))
         self.assertEqual(frame_at(10.01, 10.012, 30).first, 299)
+
+    def test_first_frame_is_never_before_the_moment(self) -> None:
+        for second, frame in ((0, 0), (2.5, 75), (2.51, 76), (2.3, 69), (0.1 + 0.2, 9)):
+            with self.subTest(second=second):
+                self.assertEqual(first_frame(second, 30), frame)
 
     def test_moment_outside_the_film_is_refused(self) -> None:
         for second in (-0.1, 10, math.nan):

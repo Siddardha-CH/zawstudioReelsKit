@@ -141,6 +141,14 @@ def build_still_command(spec: FilmSpec, frame: Span, out: Path, size: Size, part
     return [*command, "-ss", f"{frame.start:.6f}", "-frames:v", "1", "-update", "1", str(out)]
 
 
+def build_stills_command(spec: FilmSpec, frames: list[int], folder: Path, parts: Sequence[Part] = ()) -> list[str]:
+    """Build one command for all frames, because each start of ffmpeg draws the film from its beginning."""
+    chosen = "+".join(f"eq(n\\,{frame})" for frame in frames)
+    graph = ";".join(_picture(spec, f"select={chosen},format=rgb24", parts))
+    command = [*_start_command(spec, parts), "-filter_complex", graph, "-map", "[vout]", "-fps_mode", "passthrough"]
+    return [*command, "-frames:v", str(len(frames)), str(folder).replace("%", "%%") + "/%06d.png"]
+
+
 def _save_logo(source: Path, folder: Path) -> None:
     """Save the logo as PNG. ffmpeg would repeat a damaged file for ever and cannot repeat a GIF at all."""
     shutil.copyfile(source, folder / "logo")
@@ -196,6 +204,13 @@ def _with_graph_file(command: list[str], folder: Path) -> list[str]:
         return command
     (folder / GRAPH_FILE).write_text(graph, encoding="utf-8")
     return [*before, "-/filter_complex", GRAPH_FILE, *after]
+
+
+def stills(spec: FilmSpec, root: Path, frames: list[int], folder: Path) -> list[Path]:
+    """Save chosen frames, sorted and without duplicates, as PNG files of the layout size."""
+    spec, folder = with_captions(spec, root), folder.resolve()
+    _run(spec, root, build_stills_command(spec, frames, folder, clips.read_parts(spec, root)), folder)
+    return sorted(folder.glob("*.png"))
 
 
 def _run(spec: FilmSpec, root: Path, command: list[str], out: Path) -> Path:

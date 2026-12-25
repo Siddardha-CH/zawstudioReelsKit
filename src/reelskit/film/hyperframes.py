@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -20,11 +21,12 @@ PROGRAM = "hyperframes"
 VERSION = "0.10.63"
 INSTALL = f"npm install -g {PROGRAM}@{VERSION}"
 PRIVATE = {"HYPERFRAMES_NO_TELEMETRY": "1", "DO_NOT_TRACK": "1", "HYPERFRAMES_NO_UPDATE_CHECK": "1", "NO_COLOR": "1"}
+NO_BACKGROUND = {"HYPERFRAMES_NO_WARM_CHECK": "1"}
 INTERMEDIATE_CRF = 6
 
 
 def _run(command: list[str], name: str) -> str:
-    environment = os.environ | PRIVATE
+    environment = os.environ | PRIVATE | NO_BACKGROUND
     result = subprocess.run(
         command, env=environment, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False
     )
@@ -98,3 +100,19 @@ def still(spec: FilmSpec, root: Path, frame: Span, out: Path, size: Size) -> Pat
         command = ["ffmpeg", "-y", "-v", "error", "-i", str(picture), "-vf", scale]
         _run([*command, "-frames:v", "1", "-update", "1", str(out)], "ffmpeg")
     return out
+
+
+def build_snapshot_command(program: str, spec: FilmSpec, root: Path, frames: list[int], folder: Path) -> list[str]:
+    page = (root / (spec.composition or "")).resolve()
+    source = page.parent if page.name == "index.html" else page
+    moments = ",".join(str(frame / spec.fps) for frame in frames)
+    return [program, "snapshot", str(source), "--at", moments, "--no-end", "--output", str(folder), "--json"]
+
+
+def stills(spec: FilmSpec, root: Path, frames: list[int], folder: Path) -> list[Path]:
+    """Save chosen frames as PNG files of the layout size. One snapshot starts the browser once for all of them."""
+    program = shutil.which(PROGRAM)
+    if program is None:
+        raise RuntimeError(f"{PROGRAM} was not found in PATH")
+    report = json.loads(_run(build_snapshot_command(program, spec, root, frames, folder), PROGRAM))
+    return [Path(picture["path"]) for picture in report["frames"]]

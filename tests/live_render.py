@@ -18,6 +18,7 @@ from live_support import (
     LiveTestCase,
     bright_rows,
     picture_distance,
+    picture_likeness,
     probe,
     raw_picture,
     raw_pictures,
@@ -118,6 +119,14 @@ from reelskit.cli.app import main
 from reelskit.motion import camera
 
 camera.READY_TIMEOUT_MS = 1000
+raise SystemExit(main())
+"""
+ONLY_FFMPEG = """
+import sys
+
+sys.modules |= dict.fromkeys(("numpy", "scipy", "playwright"))
+from reelskit.cli.app import main
+
 raise SystemExit(main())
 """
 LOGO = {"x": 340, "y": 400, "w": 400}
@@ -232,6 +241,11 @@ class HyperframesTests(PaletteTestCase):
         top, bottom = raw_picture(file, moment, (1, 2))
         return top, bottom
 
+    def half(self, sheet: Path, tile: int) -> str:
+        """Name the white half of a frame on a review sheet."""
+        top, bottom = raw_picture(sheet, 0, (1, 2), f"360:640:{tile * 368}:0")
+        return "top" if top > bottom else "bottom"
+
     def test_film_with_sound_a_preview_and_a_4k_cover(self) -> None:
         tone = "sine=frequency=300:duration=3,volume=0.1"
         run("ffmpeg", "-v", "error", "-f", "lavfi", "-i", tone, self.page.parent / "tone.wav")
@@ -256,6 +270,15 @@ class HyperframesTests(PaletteTestCase):
         cover = self.project / "out/cover.png"
         self.assertEqual((probe(cover)["video"]["width"], probe(cover)["video"]["height"]), (2160, 3840))
         self.assertEqual(self.halves(cover, 0), (0, 255))
+
+    def test_sheet_shows_the_frames_of_the_composition(self) -> None:
+        sheet = self.project / "out/frames.png"
+        self.reels("frames", self.project)
+        size = (6 * 2, 4 * 2)
+        rows = list(itertools.batched(raw_picture(sheet, 0, size), size[0], strict=True))
+        self.assertEqual([min(row) > 200 for row in rows], [True, False] * 2 + [False, True] * 2)
+        self.reels("frames", self.project, "--at", "1.5", "1.49")
+        self.assertEqual([self.half(sheet, tile) for tile in range(2)], ["bottom", "top"])
 
     def test_hdr_clip_does_not_change_the_colors_of_the_film(self) -> None:
         clip = '<video id="hdr" class="clip" src="hdr.mp4" muted style="left: 600px; top: 1600px" data-start="0"'
@@ -504,6 +527,39 @@ class TextFilmTests(PaletteTestCase):
         for name in PALETTE.keys() - {"transparent logo"}:
             self.assertEqual(bytes(colors[name]).hex(), PALETTE[name][0][1:].lower(), name)
 
+    def test_sheet_agrees_with_the_finished_film(self) -> None:
+        """The film has a logo, boxes, a cut and two fades of 15 frames, in which every frame is different."""
+        self.write_palette_film()
+        path = self.project / "data/film.json"
+        film = json.loads(path.read_text(encoding="utf-8"))
+        first = film["scenes"][0] | {"color": "#FFFFFF", "end": 1.5, "fade_s": 0.5}
+        second = {"start": 1.5, "end": 3, "text": "Two", "size": 400, "y": 900, "fade_s": 0.5}
+        path.write_text(json.dumps(film | {"duration_s": 3, "scenes": [first, second]}), encoding="utf-8")
+        self.reels("render", self.project, "--quality", "draft", "--size", "720p")
+        shown = raw_pictures(self.project / "out/text.mp4", (90, 160), "rgb24")
+        moments = {1.7: {51}, 0.2: {6}, 1.49: set(range(15, 45)), 1.5: {45}, 2.9: set(range(60, 90))}
+        self.reels("frames", self.project, "--at", *map(str, moments))
+        for tile, (moment, frames) in enumerate(moments.items()):
+            picture = raw_picture(self.project / "out/frames.png", 0, (90, 160), f"360:640:{tile * 368}:0", "rgb24")
+            likeness = [picture_likeness(picture, other) for other in shown]
+            with self.subTest(moment=moment, likeness=max(likeness)):
+                self.assertIn(likeness.index(max(likeness)), frames)
+                self.assertGreater(likeness[int(moment * 30 + 1e-6)], 32)
+
+    def test_sheet_with_shaded_zones_needs_only_ffmpeg(self) -> None:
+        self.write("work/projects/text/data/film.json", self.film)
+        self.write("work/projects/text/data/reel.json", {"platform": "tiktok"})
+        command = ("frames", self.project, "--zones", "--at", "0")
+        result = run(sys.executable, "-c", ONLY_FFMPEG, *command, cwd=self.root)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        picture = raw_picture(self.project / "out/frames.png", 0, (360, 640), "360:640:0:0")
+        column, row = picture[180::360], picture[320 * 360 : 321 * 360]
+        covered = PLATFORMS["tiktok"].zones
+        top, bottom, side = covered.top // 3, 640 - covered.bottom // 3, 130 // 3
+        clear = picture[320 * 360 + 180]
+        self.assertGreater(min(column[: top - 1] + column[bottom + 1 :] + row[: side - 1]), clear + 10)
+        self.assertLess(max(column[top + 1 : bottom - 1] + row[side + 1 : -side - 1]), clear + 2)
+
     def test_own_track_is_cut_faded_and_brought_to_the_target(self) -> None:
         self.track("work/assets/music/song.wav", "volume=0.05:enable=lt(t\\,9),volume=0:enable=lt(t\\,2)")
         for name, volume, target in (("song.wav", 1, -14), ("song.mp3", 0.5, -20)):
@@ -659,7 +715,12 @@ class TextFilmTests(PaletteTestCase):
         scene = {"start": 0, "end": 2, "text": "Hi 你", "y": 800}
         self.write("work/projects/text/data/film.json", self.film | {"scenes": [scene]})
         message = f"characters missing in {self.film['font']}, use another font or change the text: 你 (U+4F60)"
-        for command, options, code in (("check", (), 1), ("render", (), 2), ("cover", ("--at", "1"), 2)):
+        for command, options, code in (
+            ("check", (), 1),
+            ("render", (), 2),
+            ("cover", ("--at", "1"), 2),
+            ("frames", (), 2),
+        ):
             with self.subTest(command=command):
                 self.assertIn(f"scene 1: {message}", self.reels(command, self.project, *options, code=code))
 
@@ -725,6 +786,23 @@ class ClipTests(LiveTestCase):
             with self.subTest(cover=moment, size=size):
                 self.reels("cover", self.project, "--at", str(moment), "--size", size)
                 self.assertEqual(self.numbers(self.project / "out/cover.png"), [expected[round(moment * 30)]])
+
+    def test_sheet_shows_the_clip_and_the_caption_of_each_moment(self) -> None:
+        file = self.video("bars.mp4", self.NUMBERS)
+        captions = {"captions": [{"start": 1, "end": 2, "text": "MMMMMMMM"}]}
+        self.write("captions.json", captions)
+        style = {"file": "captions.json", "size": 60, "y": 1000, "color": "#FF0000", "box_color": "#FF0000"}
+        texts = [{"text": "One", "y": 400}, {"text": "Two", "y": 600, "start": 1}]
+        self.film({"start": 0, "end": 3, "texts": texts, "clip": {"file": file, "from_s": 1}}, captions=style)
+        self.reels("frames", self.project, "--at", "2", "0.99", "1", "1.99")
+        sheet = self.project / "out/frames.png"
+        for tile, (number, has_caption) in enumerate(((90, False), (59, False), (60, True), (89, True))):
+            left = tile * 368
+            with self.subTest(tile=tile):
+                bars = raw_picture(sheet, 0, (8, 4), f"360:640:{left}:0")[-8:]
+                self.assertEqual(sum((value > 128) << bit for bit, value in enumerate(bars)), number)
+                red, green, blue = raw_picture(sheet, 0, (1, 1), f"60:10:{left + 150}:342", "rgb24")
+                self.assertEqual(red > 200 and max(green, blue) < 60, has_caption, (red, green, blue))
 
     def test_phone_clip_with_rotation_and_a_changing_frame_rate(self) -> None:
         pause = "select='lt(n,30)+gte(n,60)'"

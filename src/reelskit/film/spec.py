@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import re
 from dataclasses import asdict, dataclass, fields, replace
-from math import ceil, log10
+from math import log10
 from pathlib import Path
 from typing import Any
 
 from reelskit.delivery.profiles import PLATFORMS, Platform
 from reelskit.delivery.settings import read_json
+from reelskit.delivery.timing import first_frame
 from reelskit.film.layout import TextBlock, grown, place_problem, placed
 from reelskit.schema import SpecError, build, read_object
 from reelskit.standards import LAYOUT_SIZE, TARGET_LUFS
@@ -124,8 +125,7 @@ class Scene(TextBlock):
 
     def frames(self, fps: int) -> range:
         """Return the film frames from ``start`` up to, not including, ``end``, unmoved by rounded seconds."""
-        first, after = (ceil(round(second * fps, 6)) for second in (self.start, self.end))
-        return range(first, after)
+        return range(first_frame(self.start, fps), first_frame(self.end, fps))
 
 
 @dataclass(frozen=True, slots=True)
