@@ -118,6 +118,13 @@ name the scene, the font and the missing characters. Characters that draw nothin
 The check reads TrueType and OpenType files, and the first font of a `.ttc` file. `reels check` prints `[WARN]` for a font that it cannot read.
 It looks at single characters, so it does not find Arabic letters whose joined forms are missing in the font.
 
+The whole box of a logo must be inside the frame. `w` is its width, at least 1 px, and the height follows from the size of the picture.
+`reels check` reads that size from PNG, JPEG and WebP files. For another format, such as BMP or TIFF, it checks everything except the height.
+
+`reels check` prints `[WARN]` with both scene numbers and the shared time when the texts of two scenes overlap.
+That means that the scenes share time and a line of one crosses a line of the other. A line counts as `size` high, and its width does not matter, because every line is centred.
+Scenes that only follow each other, texts at different heights and empty lines give no warning. A box that hides the text of another scene is not taken into account.
+
 ### Your own music or voice
 
 ```json

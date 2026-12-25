@@ -1,0 +1,1 @@
+`reels check` refuses a logo that leaves the frame at the bottom or has a `w` of zero or less, and names its size and place. It prints `[WARN]` with both scene numbers and the time when the texts of two scenes overlap.

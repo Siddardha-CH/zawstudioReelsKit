@@ -240,6 +240,33 @@ class ConfigTests(unittest.TestCase):
                 self.assertEqual(len(notes), expected)
                 self.assertTrue(all("song.mp3 has no license" in note for note in notes))
 
+    def test_overlapping_texts_give_a_warning(self) -> None:
+        self.enterContext(contextlib.chdir(self.project))
+        touch(self.project / "Main.ttf", tiny_font("AB"))
+        film = {"duration_s": 15, "size": [1080, 1920], "background": "#000000", "font": "Main.ttf"}
+        first = scene(end=4, size=100, y=800)
+        cases = {
+            "same time and height": ([scene(end=4, size=100, y=800)], ["1 and 2 overlap from 0 to 4 s"]),
+            "a shared part of a second": (
+                [scene(start=3.5, end=9, size=100, y=899)],
+                ["1 and 2 overlap from 3.5 to 4 s"],
+            ),
+            "smaller text inside": ([scene(end=1, size=20, y=850)], ["1 and 2 overlap from 0 to 1 s"]),
+            "second line": ([scene(size=100, y=700, text="A\nB")], ["1 and 2 overlap from 0 to 2 s"]),
+            "not only neighbours": ([scene(size=50, y=900), scene(start=1, size=60, y=880)], ["1 and 3", "2 and 3"]),
+            "right below": ([scene(end=4, size=100, y=900)], []),
+            "right above": ([scene(end=4, size=100, y=700)], []),
+            "one after the other": ([scene(start=4, end=8, size=100, y=800)], []),
+            "between two lines": ([scene(size=100, y=680, text="A\n\nB")], []),
+        }
+        for name, (others, expected) in cases.items():
+            with self.subTest(name):
+                self.assertEqual(self.film_problems(film | {"scenes": [first, *others]}), [])
+                notes = warnings(self.project)
+                self.assertEqual(len(notes), len(expected), notes)
+                for note, part in zip(notes, expected, strict=True):
+                    self.assertTrue(note.startswith("film.json: the texts of scenes ") and part in note, note)
+
     def test_wrong_fps_and_format_are_reported(self) -> None:
         errors = validate_config(default_config("reel") | {"fps": 29, "format": "16:9"})
         self.assertEqual(

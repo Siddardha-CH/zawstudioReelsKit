@@ -8,7 +8,7 @@ from reelskit.delivery import settings
 from reelskit.delivery.profiles import AUTO
 from reelskit.film import spec as film
 from reelskit.film.providers import get_provider
-from reelskit.film.validation import font_notes, validate_film
+from reelskit.film.validation import font_notes, overlapping_texts, validate_film
 from reelskit.motion import spec as motion
 from reelskit.motion.page import font_files
 from reelskit.project import captions
@@ -130,7 +130,7 @@ def warnings(project_dir: Path) -> list[str]:
     items = captions.load(texts) if texts.is_file() else []
     notes = [f"{texts.name}: {note}" for note in caption_notes(project_dir, items)]
     spec = film.load_spec(path) if path.is_file() else None
-    notes += [f"film.json: {note}" for note in font_notes(spec, Path.cwd())] if spec else []
+    notes += [f"film.json: {note}" for note in font_notes(spec, Path.cwd()) + overlapping_texts(spec)] if spec else []
     audio = spec.audio if spec else None
     if audio is not None and not has_license(Path.cwd(), Path(audio.file)):
         advice = "run `reels assets scan` and fill in its license"
