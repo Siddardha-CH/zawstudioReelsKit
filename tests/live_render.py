@@ -8,9 +8,11 @@ import subprocess
 import sys
 import time
 import unittest
-from dataclasses import replace
+from collections.abc import Callable
+from dataclasses import asdict, replace
 from math import log10
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 from live_support import (
@@ -34,10 +36,13 @@ from reelskit.film.font import load_font
 from reelskit.film.spec import load_spec
 from reelskit.motion import render as motion
 from reelskit.motion.camera import MotionError
+from reelskit.motion.server import serve
 from reelskit.motion.spec import MotionSpec
+from reelskit.motion.timeline import sequence
 from reelskit.sound.loudness import analyse
 from reelskit.standards import KERNING_RESERVE, LAYOUT_SIZE
 from support import ROOT, load_script
+from test_motion_timeline import MISTAKES, SEQUENCES
 
 easing_curves = load_script("easing_curves")
 SCORE = """
@@ -269,6 +274,39 @@ const file = await fetch('../data/captions.json').then((response) => response.js
 const show = captions(document.getElementById('stage'), file.captions);
 createFilm({ duration: 2, scenes: [], always: show, ready: document.fonts.ready });
 """
+TIMELINE_FILM = """
+import { captions, createFilm, sequence } from 'motion';
+
+const file = await fetch('../data/timeline.json').then((response) => response.json());
+const { parts } = sequence(file.parts);
+const show = captions(document.getElementById('stage'), [{ ...parts.hit, text: 'Now' }]);
+createFilm({ duration: 3, scenes: [], always: show, ready: document.fonts.ready });
+"""
+TIMELINE_SCORE = """
+from pathlib import Path
+
+from reelskit.motion.timeline import load_sequence
+from reelskit.sound import mix, synth
+
+
+def compose():
+    parts = load_sequence(Path(__file__).parents[1] / "data/timeline.json").parts
+    track = mix.Bus(3.0)
+    track.add(synth.kick(), parts["hit"].start)
+    return mix.master(track.data)
+"""
+CALL_HELPER = """async ([name, values]) => {
+  const film = await import('/@reelskit/motion.js');
+  try { return JSON.stringify(film[name](...values)); } catch (error) { return JSON.stringify(error.message); }
+}"""
+REVEAL_LETTERS = """async (delays) => {
+  const { el, reveal } = await import('/@reelskit/motion.js');
+  const letters = Array.from({ length: 5 }, () => el(document.body, 'span'));
+  return delays.map((stagger) => {
+    try { reveal(letters, 0.3, { at: 0, stagger, out: 0.2 }); } catch (error) { return error.message; }
+    return letters.map((letter) => letter.style.transform);
+  });
+}"""
 
 
 class ExampleTests(LiveTestCase):
@@ -1252,6 +1290,126 @@ class MotionFilmTests(LiveTestCase):
         self.assertIn(
             "the film page failed at 1 s: RangeError: bezier(): x1 must be a number from 0 to 1, not 25", output
         )
+
+    def film_page(self) -> Any:
+        """Open a page with the runtime in the browser that also draws the films."""
+        from playwright.sync_api import sync_playwright
+
+        base = self.enterContext(serve(self.root))
+        browser = self.enterContext(sync_playwright()).chromium.launch()
+        self.addCleanup(browser.close)
+        page = browser.new_page()
+        page.goto(f"{base}/{self.page}")
+        return page
+
+    def helper(self, name: str) -> Callable[..., Any]:
+        page = self.film_page()
+        return lambda *values: json.loads(page.evaluate(CALL_HELPER, [name, values]))
+
+    def test_page_and_score_get_the_same_times(self) -> None:
+        call = self.helper("sequence")
+        for parts, options, *_ in SEQUENCES:
+            with self.subTest(parts=parts, options=options):
+                self.assertEqual(call(parts, options), asdict(sequence(parts, **options)))
+        for parts, options, message in MISTAKES:
+            with self.subTest(parts=parts, options=options):
+                self.assertEqual(call(parts, options), message)
+        self.assertEqual(call({"a": 1}), "the parts of the sequence must be a list")
+
+    def test_stagger_starts_from_any_place_and_keeps_its_random_order(self) -> None:
+        call = self.helper("stagger")
+        shuffled = [0.9, 1, 0.4, 0.8, 0.5, 0.6, 0.7, 1.1, 0.1, 0.2, 0, 0.3]
+        for count, options, expected in (
+            (4, {}, [0, 0.1, 0.2, 0.3]),
+            (4, {"from": "end"}, [0.3, 0.2, 0.1, 0]),
+            (5, {"from": "center"}, [0.2, 0.1, 0, 0.1, 0.2]),
+            (4, {"from": "center"}, [0.1, 0, 0, 0.1]),
+            (5, {"from": 1}, [0.1, 0, 0.1, 0.2, 0.3]),
+            (12, {"from": "random"}, shuffled),
+            (12, {"from": "random", "grid": [3, 4]}, shuffled),
+            (6, {"grid": [2, 3]}, [0, 0.1, 0.2, 0.1, 0.141421356, 0.223606797]),
+            (5, {"grid": [2, 3], "from": "end"}, [0.141421356, 0.1, 0.141421356, 0.1, 0]),
+            (
+                9,
+                {"grid": [3, 3], "from": "center"},
+                [0.141421356, 0.1, 0.141421356, 0.1, 0, 0.1, 0.141421356, 0.1, 0.141421356],
+            ),
+            (1, {"from": "center"}, [0]),
+            (0, {"from": "center"}, []),
+        ):
+            with self.subTest(count=count, options=options):
+                self.assertEqual(call(count, {"each": 0.1, **options}), expected)
+        other = call(12, {"each": 0.1, "from": "random", "seed": 1})
+        self.assertNotEqual(other, shuffled)
+        self.assertEqual(sorted(other), sorted(shuffled))
+
+    def test_wrong_stagger_is_explained(self) -> None:
+        call = self.helper("stagger")
+        for count, options, message in (
+            (2.5, {"each": 1}, "count of stagger must be a whole number of 0 or more"),
+            (3, {}, "each of stagger must be a number of seconds, 0 or more"),
+            (3, {"each": -1}, "each of stagger must be a number of seconds, 0 or more"),
+            (3, {"each": 1, "form": "end"}, "unknown option form of stagger: it takes each, from, grid and seed"),
+            *(
+                (3, {"each": 1, "from": "random", "seed": seed}, "seed of stagger must be a whole number")
+                for seed in ("a", 1.5, None)
+            ),
+            *(
+                (
+                    3,
+                    {"each": 1, "from": place},
+                    "from of stagger must be start, end, center, random or an index from 0 to 2",
+                )
+                for place in ("middle", 3, -1, 0.5, None)
+            ),
+            *(
+                (
+                    5,
+                    {"each": 1, "grid": grid},
+                    "grid of stagger must be [rows, columns] with a place for all 5 elements",
+                )
+                for grid in (3, [5], [2, 2], [2.5, 2], [-2, -3], None)
+            ),
+        ):
+            with self.subTest(count=count, options=options):
+                self.assertEqual(call(count, options), message)
+
+    def test_reveal_takes_a_delay_for_every_letter(self) -> None:
+        steady, listed, centered = self.film_page().evaluate(
+            REVEAL_LETTERS, [0.1, [0, 0.1, 0.2, 0.3, 0.4], [0.2, 0.1, 0, 0.1, 0.2]]
+        )
+        self.assertEqual(steady, listed)
+        self.assertEqual(centered, centered[::-1])
+        self.assertEqual(centered[2:], steady[:3])
+
+    def test_wrong_delays_of_reveal_are_explained(self) -> None:
+        short = "stagger of reveal must have a delay for each of the 5 letters, not"
+        wrong = "stagger of reveal must be a number of seconds or a list of them"
+        delays = [[], [0, 0.1, 0.2, 0.3], [0, 0.1, None, 0.3, 0.4], {"each": 0.1}]
+        messages = self.film_page().evaluate(REVEAL_LETTERS, delays)
+        self.assertEqual(messages, [f"{short} 0", f"{short} 4", wrong, wrong])
+
+    def test_reveal_ignores_delays_after_the_last_letter(self) -> None:
+        exact, longer = self.film_page().evaluate(
+            REVEAL_LETTERS, [[0, 0.1, 0.2, 0.3, 0.4], [0, 0.1, 0.2, 0.3, 0.4, 0.5]]
+        )
+        self.assertEqual(longer, exact)
+
+    def test_one_list_of_parts_moves_captions_and_sound(self) -> None:
+        score = "work/projects/motion/film/score.py"
+        self.write(score, TIMELINE_SCORE)
+        self.write("work/projects/motion/film/film.js", TIMELINE_FILM)
+        self.write("work/projects/motion/film/style.css", CAPTION_STYLE)
+        self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 3, "score": score})
+        out = self.project / "out/motion.mp4"
+        for wait, start in ((0.6, 0.5), (1.4, 1.3)):
+            with self.subTest(wait=wait):
+                timeline = {"parts": [["wait", wait], ["hit", 0.5, {"overlap": 0.1}]]}
+                self.write("work/projects/motion/data/timeline.json", timeline)
+                self.reels("render", self.project, "--quality", "draft", "--size", "720p", "--workers", "2")
+                shown = [frame for frame, pixels in enumerate(raw_pictures(out, (90, 160))) if max(pixels) > 200]
+                self.assertEqual(shown, list(range(round(start * 30), round(start * 30) + 15)))
+                self.assertAlmostEqual(sound_start(out), start, delta=0.02)
 
     def test_missing_files_stop_every_command_before_the_first_frame(self) -> None:
         self.write(self.page, MISSING_FILES)

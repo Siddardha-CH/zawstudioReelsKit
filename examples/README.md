@@ -28,6 +28,8 @@ Each film is saved in the `out/` folder of its example, which git ignores.
 
 Copy a folder to `work/projects/<name>/` and correct the paths in `data/`: `font` and the `file` of the captions in `film.json`, or `page` and `score` in `motion.json`. In the animated film, change the font address in `film/style.css` to `/examples/assets/fonts/ArchivoBlack-Regular.ttf` or to your own font.
 
+The scenes of the animated film follow the lengths in `data/timeline.json`. One new length there moves the later scenes and their sounds. Set the new sum in `duration_s` of `data/reel.json` and `duration` of `data/motion.json`, and import captions with new times.
+
 ## Licenses
 
 The graphics are drawn by the code and the sound is made by `film/score.py`, so both have the [MIT license](../LICENSE) of this repository. The Archivo Black font has the [SIL Open Font License](assets/fonts/OFL.txt). Every file in `assets/` is listed with its license in [manifest.json](assets/manifest.json).

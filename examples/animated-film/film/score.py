@@ -1,10 +1,14 @@
+from pathlib import Path
+
 import numpy as np
 
+from reelskit.motion.timeline import load_sequence
 from reelskit.sound import mix, synth
 
 BEAT = 0.5
 BARS = 6
-LENGTH = 12.0
+TIMELINE = load_sequence(Path(__file__).parents[1] / "data" / "timeline.json")
+LENGTH = TIMELINE.end
 CHORDS = ((45, 57, 60, 64), (41, 53, 57, 60), (48, 55, 60, 64), (43, 55, 59, 62), (45, 57, 60, 64), (48, 55, 60, 67))
 
 
@@ -34,14 +38,15 @@ def _harmony(rng: np.random.Generator) -> mix.Bus:
 def _effects(rng: np.random.Generator) -> mix.Bus:
     effects = mix.Bus(LENGTH)
     effects.add(synth.boom(), 0, 0.6)
-    for cut in (2, 4, 6, 9):
-        effects.add(synth.whoosh(rng, 0.5), cut - 0.36, 0.35)
-        effects.add(synth.crash(rng, 1.4), cut, 0.25)
-    effects.add(synth.boom(1.2), 5.2, 0.7)
-    effects.add(synth.zap(), 7.5, 0.25)
+    start = {name: part.start for name, part in TIMELINE.parts.items()}
+    for scene in ("cut", "idea", "edges", "finish"):
+        effects.add(synth.whoosh(rng, 0.5), start[scene] - 0.36, 0.35)
+        effects.add(synth.crash(rng, 1.4), start[scene], 0.25)
+    effects.add(synth.boom(1.2), start["idea"] + 1.2, 0.7)
+    effects.add(synth.zap(), start["edges"] + 1.5, 0.25)
     for letter in range(18):
-        effects.add(synth.click(2000 + 90 * (letter % 5)), 9.81 + letter * 0.06, 0.3)
-    effects.add(synth.bell(84), 10.95, 0.5)
+        effects.add(synth.click(2000 + 90 * (letter % 5)), start["finish"] + 0.81 + letter * 0.06, 0.3)
+    effects.add(synth.bell(84), start["finish"] + 1.95, 0.5)
     return effects
 
 

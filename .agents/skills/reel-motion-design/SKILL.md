@@ -38,6 +38,10 @@ Goal: a film where everything has weight, depth and a reason to move.
    | `pulse(t, at, decay)` | hit on the beat: scale, flash, shake |
    | `track(t, keys)` | camera path through several points |
    | `split` and `reveal` | letters rising from a mask |
+   | `sequence(parts)` | start and end of named parts, so one new length moves all later ones |
+   | `stagger(count, { each, from })` | delays of a list, grid or letters from the start, end, center or in a random order |
+
+   Keep the parts in `data/timeline.json` when the score needs the same times, as `docs/architecture/02-pipeline.md` shows.
 
 5. Build depth: background, middle and foreground move at different speeds. The camera never stops completely.
 6. Look at frames with `reels frames work/projects/<slug> --at 0.2 0.8 1.6` and fix problems before the render.

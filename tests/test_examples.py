@@ -7,6 +7,7 @@ from pathlib import Path
 
 from reelskit import ci
 from reelskit.film.spec import load_spec
+from reelskit.motion.timeline import load_sequence
 from reelskit.project import assets, captions, config
 from support import ROOT, touch
 
@@ -45,6 +46,10 @@ class ExampleTests(unittest.TestCase):
         assert style is not None
         self.assertEqual(ROOT / style.file, project / "data" / captions.FILE_NAME)
         self.assertGreater(len(captions.load(ROOT / style.file)), 1)
+
+    def test_scenes_fill_the_animated_film(self) -> None:
+        project = EXAMPLES / "animated-film"
+        self.assertEqual(load_sequence(project / "data/timeline.json").end, config.film_length(project))
 
     def test_every_file_that_is_not_text_has_a_license(self) -> None:
         store = EXAMPLES / "assets"

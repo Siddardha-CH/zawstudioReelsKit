@@ -481,6 +481,62 @@ The kit does not hear who speaks. `Anna:` does not stop it either, because a sen
 When speakers are not marked in one of these ways, look at the joined captions with `--dry-run` first. The table shows their whole text.
 In a text film a joined line can be too wide for the frame at its `size`. `reels check` names it, so run it after `--merge`.
 
+## `data/timeline.json`
+
+Start times written by hand all have to change when one part gets longer. `sequence()` places named parts one after another and returns their times,
+so one new length moves everything that follows. It works on any list. A list in `data/timeline.json` can be read by the film page and by the score:
+
+```json
+{ "parts": [["title", 0.6], ["price", 0.4, { "overlap": 0.2 }], ["logo", 1.5, { "gap": 0.1 }]] }
+```
+
+```js
+import { captions, createFilm, sequence } from 'motion';
+
+const file = await fetch('../data/timeline.json').then((response) => response.json());
+const { parts, end } = sequence(file.parts);
+const show = captions(document.getElementById('stage'), [{ ...parts.price, text: 'Only today' }]);
+createFilm({ duration: end, scenes, always: show, ready: document.fonts.ready });
+```
+
+```python
+from reelskit.motion.timeline import load_sequence
+
+timeline = load_sequence(Path(__file__).parents[1] / "data" / "timeline.json")
+effects.add(synth.boom(), timeline.parts["price"].start)
+```
+
+Every part has `start`, `end` and `duration` in seconds. Here `price` starts at 0.4 s, `logo` at 0.9 s, and `end` is 2.4 s.
+The file is optional, and only the page and the score read it. The [film length](#one-film-length) is still written in the other files.
+
+| Option | Effect |
+|---|---|
+| `overlap` of a part | it starts this many seconds before the previous part ends |
+| `gap` of a part | it starts this many seconds after the previous part ends |
+| `sequence(parts, { overlap, gap })` | the same for every part after the first one that has no options of its own |
+| `sequence(parts, { at: 2 })` | the first part starts at 2 s instead of 0 |
+
+Python takes the same options by name, `sequence(parts, at=2)`. A name used twice, a length of 0 and an overlap longer than one of its two parts
+are errors that name the part and stop the command before the first frame.
+
+`stagger()` returns one delay for each element of a group, in the order of the list. The first element to move has the delay 0:
+
+```js
+const delays = stagger(cards.length, { each: 0.04, from: 'center' });
+cards.forEach((card, i) => pose(card, { s: spring(t, 0.3 + delays[i]) }));
+reveal(letters, t, { at: 0.3, stagger: stagger(letters.length, { each: 0.03, from: 'end' }) });
+```
+
+| Option | Effect |
+|---|---|
+| `each` | seconds between two neighbours, required |
+| `from` | `start` (default), `end`, `center`, `random` or the index of the first element |
+| `grid: [rows, columns]` | counts the distance in a grid that is filled row by row, so `center` spreads like a ring |
+| `seed` | whole number for another `random` order, default 0; the same seed gives the same order in every render |
+
+An unknown option or a wrong value is an error. `reveal` with a list needs a delay for every letter: with a shorter list the command stops and
+names both numbers.
+
 ## Events
 
 `render` writes `render_started` and `render_finished` to `work/analytics/events.jsonl`. See [06-analytics-events.md](06-analytics-events.md).

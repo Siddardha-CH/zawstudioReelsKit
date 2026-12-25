@@ -86,6 +86,7 @@ flowchart LR
 - A frame depends only on time, so segments are rendered in parallel and in any order.
 - `duration` in `motion.json` sets the length. A page with another `duration` gives a warning before the first frame, see [one film length](02-pipeline.md#one-film-length).
 - The animation library `motion/runtime/motion.js` is available to the page as `/@reelskit/motion.js`.
+- Its helpers `sequence` and `stagger` place named parts one after another and move a group in turn, see [`data/timeline.json`](02-pipeline.md#datatimelinejson).
 - `ready` is a promise that the film waits for before the first frame. When it does not finish within 30 s,
   the command stops and lists the requests that are still open. The same limit applies to loading the page.
 - `reelskit.sound` provides synthesis, buses, sidechain, a limiter and loudness measurement.

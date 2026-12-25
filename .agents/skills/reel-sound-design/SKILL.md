@@ -11,7 +11,7 @@ Goal: music that leads the edit and effects that give the picture weight. A cons
 
 ## Steps
 
-1. Take the BPM and grid from `reel-hook-pacing`. Picture and sound share one timetable.
+1. Take the BPM and grid from `reel-hook-pacing`. Picture and sound share one timetable: when the film has `data/timeline.json`, take the times from `load_sequence()`.
 2. Write `film/score.py` with a `compose()` function that returns 48 kHz stereo. Use `reelskit.sound.synth` and `reelskit.sound.mix`.
 3. Set the harmony: a key and 4 chords, one per bar. The bass plays the root, chords fill the middle, the melody sits on top.
 4. Put the layers on separate `Bus` tracks: drums, bass, music, effects.

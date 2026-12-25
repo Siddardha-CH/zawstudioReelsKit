@@ -1,0 +1,1 @@
+Film pages can use `sequence()` to place named parts one after another and `stagger()` to move a group in turn, from the start, the end, the center or in a fixed random order. The score reads the same parts from `data/timeline.json`.
