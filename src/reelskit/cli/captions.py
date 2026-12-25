@@ -29,7 +29,7 @@ def _captions(args: argparse.Namespace) -> int:
     for note in caption_notes(args.project_dir, items):
         console.warning(note)
     if source is not None and not problems:
-        if target.is_file() and captions.load(target) != items and not args.replace:
+        if not args.replace and target.is_file() and captions.load(target) != items:
             raise FileExistsError(f"{target} holds other captions, add --replace to overwrite them")
         captions.save(target, items)
         return console.report([], f"{len(items)} captions imported to {target}")

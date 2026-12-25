@@ -177,6 +177,13 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(self.captions(SRT.replace("druga", "inna"), "--replace"), 0)
         self.assertNotEqual(self.target.read_bytes(), before)
 
+    def test_replace_repairs_a_damaged_file(self) -> None:
+        self.target.write_text('{"captions": [', encoding="utf-8")
+        self.assertEqual(self.captions(SRT), 2)
+        self.assertIn("captions.json: invalid JSON", self.errors.getvalue())
+        self.assertEqual(self.captions(SRT, "--replace"), 0)
+        self.assertEqual(self.captions(), 0)
+
     def test_missing_captions_and_project_are_explained(self) -> None:
         self.assertEqual(self.captions(), 2)
         self.assertIn("import an SRT file first", self.errors.getvalue())
