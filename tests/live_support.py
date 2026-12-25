@@ -9,9 +9,11 @@ import sys
 import tempfile
 import unittest
 from array import array
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
+from reelskit.standards import LAYOUT_SIZE
 from support import ROOT, touch
 
 SYSTEM_FONTS = (
@@ -66,6 +68,18 @@ def raw_pictures(file: Path, size: tuple[int, int]) -> list[bytes]:
     pixels = subprocess.run([*command, "-f", "rawvideo", "-"], capture_output=True, check=True).stdout
     length = size[0] * size[1]
     return [pixels[start : start + length] for start in range(0, len(pixels), length)]
+
+
+def shown_colors(file: Path, moment: float, points: Iterable[tuple[int, int]]) -> list[tuple[int, ...]]:
+    """Return the RGB values at points of the layout. A film is read as limited range BT.709, whatever its tags say."""
+    video = file.suffix == ".mp4"
+    width, height = LAYOUT_SIZE
+    colors = "in_color_matrix=bt709:in_range=tv:" if video else ""
+    filters = f"scale={width}:{height}:{colors}flags=accurate_rnd+full_chroma_int+full_chroma_inp,format=rgb24"
+    command = ["ffmpeg", "-v", "error", *(("-ss", str(moment)) if video else ()), "-i", str(file)]
+    command += ["-frames:v", "1", "-vf", filters, "-f", "rawvideo", "-"]
+    pixels = subprocess.run(command, capture_output=True, check=True).stdout
+    return [tuple(pixels[(y * width + x) * 3 :][:3]) for x, y in points]
 
 
 def picture_distance(first: tuple[Path, float], second: tuple[Path, float]) -> float:

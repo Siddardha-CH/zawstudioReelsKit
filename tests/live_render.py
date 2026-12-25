@@ -8,7 +8,16 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 
-from live_support import LiveTestCase, picture_distance, probe, raw_picture, raw_pictures, run, sound_start
+from live_support import (
+    LiveTestCase,
+    picture_distance,
+    probe,
+    raw_picture,
+    raw_pictures,
+    run,
+    shown_colors,
+    sound_start,
+)
 from reelskit.delivery.profiles import QUALITIES, SIZES
 from reelskit.delivery.timing import Span
 from reelskit.film import ffmpeg
@@ -54,6 +63,32 @@ body { margin: 0; background: #000; }
   <div id="bottom" class="clip" style="top: 960px" data-start="1.5" data-duration="1.5"></div>
   SOUND
 </div></body></html>
+"""
+PALETTE = {
+    "background": ("#1E7F4F", (60, 60)),
+    "box": ("#2563EB", (280, 300)),
+    "logo": ("#00C853", (680, 300)),
+    "transparent logo": ("#0FA451", (900, 300)),
+    "text": ("#FF0055", (540, 1300)),
+    "red box": ("#FF0000", (280, 1700)),
+}
+PALETTE_PAGE = """<!doctype html>
+<html><head><meta charset="utf-8"><style>
+body { margin: 0; background: #1E7F4F; }
+#root { position: relative; width: 1080px; height: 1920px; overflow: hidden; background: #1E7F4F; }
+.clip { position: absolute; }
+</style></head><body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="3" data-width="1080" data-height="1920"
+  data-no-timeline>
+  <div class="clip" style="left: 130px; top: 200px; width: 300px; height: 200px; background: #2563EB"></div>
+  <div class="clip" style="left: 600px; top: 200px; width: 200px; height: 200px; background: #00C853"></div>
+  <div class="clip" style="left: 800px; top: 200px; width: 200px; height: 200px; background: #00C85380"></div>
+  <div class="clip" style="left: 490px; top: 1200px; width: 100px; height: 200px; background: #FF0055"></div>
+  <div class="clip" style="left: 130px; top: 1600px; width: 300px; height: 200px; background: #FF0000"></div>
+  CLIP
+</div>
+<script>window.film = { duration: 3, ready: Promise.resolve(), seek() {} };</script>
+</body></html>
 """
 LATE_FAILURE = """
 window.film = { ready: true, seek(t) { if (t >= 1) throw new Error('late scene'); } };
@@ -101,8 +136,33 @@ class ExampleTests(LiveTestCase):
                 self.assertEqual(streams["audio"]["sample_rate"], "48000")
 
 
+class PaletteTestCase(LiveTestCase):
+    """Compares films with the hex values of the palette.
+
+    One step of 8-bit limited range YUV is up to two RGB levels, and the motion engine rounds three times on its way
+    to the MP4, so a color may be four levels off. A film in BT.601 without tags is 8 to 30 levels off.
+    """
+
+    TOLERANCE = 4
+    SHORT = ("--quality", "draft", "--size", "720p", "--fps", "30", "--from", "0", "--to", "0.5")
+
+    def assert_palette(self, file: Path, tolerance: int) -> list[tuple[int, ...]]:
+        colors = shown_colors(file, 0.2, (point for _, point in PALETTE.values()))
+        for (name, (value, _)), color in zip(PALETTE.items(), colors, strict=True):
+            with self.subTest(file=file.name, part=name, expected=value, shown=color):
+                distance = max(abs(a - b) for a, b in zip(color, bytes.fromhex(value[1:]), strict=True))
+                self.assertLessEqual(distance, tolerance)
+        return colors
+
+    def assert_tags(self, file: Path) -> None:
+        video = probe(file)["video"]
+        names = ("color_range", "color_space", "color_primaries", "color_transfer", "pix_fmt")
+        with self.subTest(file=file.name, part="tags"):
+            self.assertEqual([video.get(name) for name in names], ["tv", "bt709", "bt709", "bt709", "yuv420p"])
+
+
 @unittest.skipIf(shutil.which("hyperframes") is None and "CI" not in os.environ, "HyperFrames is not installed")
-class HyperframesTests(LiveTestCase):
+class HyperframesTests(PaletteTestCase):
     def setUp(self) -> None:
         super().setUp()
         self.reels("init", "page")
@@ -140,6 +200,19 @@ class HyperframesTests(LiveTestCase):
         self.assertEqual((probe(cover)["video"]["width"], probe(cover)["video"]["height"]), (2160, 3840))
         self.assertEqual(self.halves(cover, 0), (0, 255))
 
+    def test_hdr_clip_does_not_change_the_colors_of_the_film(self) -> None:
+        clip = '<video id="hdr" class="clip" src="hdr.mp4" muted style="left: 600px; top: 1600px" data-start="0"'
+        clip += ' data-duration="3" data-track-index="1"></video>'
+        self.page.write_text(PALETTE_PAGE.replace("CLIP", clip), encoding="utf-8")
+        tags = "setparams=range=tv:colorspace=bt2020nc:color_primaries=bt2020:color_trc=smpte2084"
+        source, hdr = f"color=gray:s=400x200:r=30:d=3,format=yuv420p,{tags}", self.page.parent / "hdr.mp4"
+        run("ffmpeg", "-v", "error", "-f", "lavfi", "-i", source, "-c:v", "libx264", hdr)
+        self.assertEqual(probe(hdr)["video"]["color_transfer"], "smpte2084")
+        out = self.root / "page.mp4"
+        self.reels("render", self.project, *self.SHORT, "--out", out)
+        self.assert_tags(out)
+        self.assert_palette(out, self.TOLERANCE)
+
     def test_silent_film_passes_and_a_short_one_is_explained(self) -> None:
         self.assertNotIn("loudness", self.reels("render", self.project, "--quality", "draft", "--fps", "30"))
         self.assertNotIn("audio", probe(self.project / "out/page.mp4"))
@@ -151,7 +224,7 @@ class HyperframesTests(LiveTestCase):
         self.assert_survives_a_stop(self.old_film(self.project), "--size", "1080p", "--fps", "30")
 
 
-class TextFilmTests(LiveTestCase):
+class TextFilmTests(PaletteTestCase):
     def setUp(self) -> None:
         super().setUp()
         self.reels("init", "text")
@@ -266,6 +339,42 @@ class TextFilmTests(LiveTestCase):
                 for value, expected in zip(corner, bytes.fromhex("101018"), strict=True):
                     self.assertAlmostEqual(value, expected, delta=2)
         self.assertGreater(max(raw_picture(folder / "cover.png", 0, (180, 40), "iw:200:0:800")), 200, "no text")
+
+    def write_palette_film(self) -> None:
+        source = "color=c=0x00C853:s=200x100,format=rgba,geq=r=0:g=200:b=83:a='if(lt(X,100),255,128)'"
+        logo = self.write("work/assets/logo.png", "")
+        run("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", source, "-frames:v", "1", logo)
+        boxes = [
+            {"x": 130, "y": 200, "w": 300, "h": 200, "color": "#2563EB"},
+            {"x": 130, "y": 1600, "w": 300, "h": 200, "color": "#FF0000"},
+        ]
+        scene = {"start": 0, "end": 4, "text": "I", "size": 1000, "y": 700, "color": "#FF0055", "fade_s": 0.1}
+        scene |= {"boxes": boxes, "logo": {"x": 600, "y": 200, "w": 400}}
+        palette = {"background": "#1E7F4F", "logo": "work/assets/logo.png", "scenes": [scene]}
+        self.write("work/projects/text/data/film.json", self.film | palette)
+
+    def test_colors_are_the_same_as_in_the_motion_engine(self) -> None:
+        self.write_palette_film()
+        self.reels("init", "motion")
+        page = "work/projects/motion/film/index.html"
+        self.write(page, PALETTE_PAGE.replace("CLIP", ""))
+        self.write("work/projects/motion/data/motion.json", {"page": page, "duration": 3})
+        shown = []
+        for project, options in ((self.project, ()), (self.root / "work/projects/motion", ("--workers", "1"))):
+            out = self.root / f"{project.name}.mp4"
+            self.reels("render", project, *self.SHORT, *options, "--out", out)
+            self.assert_tags(out)
+            shown.append(self.assert_palette(out, self.TOLERANCE))
+        for name, first, second in zip(PALETTE, *shown, strict=True):
+            with self.subTest(part=name, text=first, motion=second):
+                self.assertLessEqual(max(abs(a - b) for a, b in zip(first, second, strict=True)), self.TOLERANCE)
+
+    def test_cover_has_the_exact_hex_values(self) -> None:
+        self.write_palette_film()
+        self.reels("cover", self.project, "--at", "1", "--size", "1080p", "--out", self.root / "cover.png")
+        colors = dict(zip(PALETTE, self.assert_palette(self.root / "cover.png", 1), strict=True))
+        for name in PALETTE.keys() - {"transparent logo"}:
+            self.assertEqual(bytes(colors[name]).hex(), PALETTE[name][0][1:].lower(), name)
 
     def test_own_track_is_cut_faded_and_brought_to_the_target(self) -> None:
         self.track("work/assets/music/song.wav", "volume=0.05:enable=lt(t\\,9),volume=0:enable=lt(t\\,2)")

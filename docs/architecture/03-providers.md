@@ -30,9 +30,13 @@ See [13-render-settings.md](13-render-settings.md).
 All engines write the film through `replacing(out)` from `delivery/output.py`. It gives them a temporary name in the same folder and moves that file over `out` only when the render ends well,
 so a failed or stopped render keeps the previous film.
 
+The last picture filter is shared too. `video_filter` converts RGB to limited range BT.709 and writes the tags `bt709` and `tv` into the file,
+so a hex color is the same color in every engine and in every player that reads the tags. Rounding to 8-bit YUV moves it by a few levels at most.
+A cover from `film.json` keeps the exact hex value, because it never becomes YUV.
+
 ## `ffmpeg` (ready, tested)
 
-- Background: the `color` filter.
+- Background: the `color` filter. Every layer is drawn in RGB, because the drawing filters convert hex colors to YUV with BT.601.
 - Text: `drawtext` with `textfile`, one filter per line. `alpha=clip((t-S)/F\,0\,1)` fades it in, unless the fade is not longer than one frame.
   `enable=gte(n\,A)*lt(n\,B)` limits its time, where A is the first frame at or after the start of the scene and B the first one at or after its end.
   Scenes that touch therefore never share a frame and leave none empty.
@@ -77,6 +81,7 @@ Renders films made with [HyperFrames](https://github.com/heygen-com/hyperframes)
 - **License:** [Apache 2.0](https://github.com/heygen-com/hyperframes/blob/main/LICENSE), which allows this use. Checked on 2026-12-22 for version 0.10.63.
 - **Layout:** the root element is 1080 × 1920. HyperFrames draws 4K itself; 720p is scaled down.
 - **Encoding:** HyperFrames writes a nearly lossless file, and the kit encodes it with the settings of every other engine.
+  The file is always SDR. An HDR clip in the page is converted to SDR by HyperFrames, so the colors around it stay the same.
 - **Sound** comes from the `<audio>` elements of the page. A whole film is brought to `audio_lufs`. A preview keeps its own volume, because the rest of the film is unknown.
 - **Length:** a composition longer than `duration_s` is cut there. A shorter one gives an error with both lengths.
 - `scenes`, `logo` and `audio` are not used with a composition.

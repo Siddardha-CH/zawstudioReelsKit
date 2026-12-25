@@ -67,6 +67,9 @@ class CommandTests(unittest.TestCase):
         for size, preset in (("720p", "portrait"), ("1080p", "portrait"), ("4k", "portrait-4k")):
             self.assertEqual(self.value(self.command(size), "--resolution"), preset)
 
+    def test_hdr_clips_do_not_turn_the_film_into_hdr(self) -> None:
+        self.assertIn("--sdr", self.command())
+
     def test_only_another_page_is_named(self) -> None:
         self.assertNotIn("--composition", self.command())
         self.assertEqual(self.value(self.command(composition="film/intro.html"), "--composition"), "intro.html")

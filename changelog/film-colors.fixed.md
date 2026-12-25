@@ -1,0 +1,1 @@
+Colors in text films match their hex values. Every engine now writes BT.709 colors and tags them in the file, covers of text films keep the exact hex value, and an HDR clip in a HyperFrames page no longer changes the colors of the whole film.
