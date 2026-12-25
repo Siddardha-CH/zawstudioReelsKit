@@ -8,8 +8,9 @@ from reelskit.delivery import settings
 from reelskit.delivery.profiles import AUTO
 from reelskit.film import spec as film
 from reelskit.film.providers import get_provider
-from reelskit.film.validation import validate_film
+from reelskit.film.validation import font_notes, validate_film
 from reelskit.motion import spec as motion
+from reelskit.motion.page import font_files
 from reelskit.project import captions
 from reelskit.project.assets import has_license
 from reelskit.project.margins import Element, covered, violations
@@ -114,12 +115,23 @@ def _engine_problems(data: Path) -> list[str]:
     return problems
 
 
+def caption_notes(project_dir: Path, items: list[captions.Caption]) -> list[str]:
+    """Return captions that are too short to read, and characters that the fonts of the film do not have."""
+    root, path = Path.cwd(), settings.engine_file(project_dir)
+    spec = settings.read_json(path) if path else {}
+    page, font = (str(spec.get(key, "")) for key in ("page", "font"))
+    files = font_files(page, root) if page else [font] if (root / font).is_file() else []
+    return captions.reading_problems(items) + captions.font_problems(items, root, files)
+
+
 def warnings(project_dir: Path) -> list[str]:
     """Return what a person should look at in a project without problems. It does not stop a render."""
     texts, path = (project_dir / "data" / name for name in (captions.FILE_NAME, "film.json"))
     items = captions.load(texts) if texts.is_file() else []
-    notes = [f"{texts.name}: {note}" for note in captions.reading_problems(items)]
-    audio = film.load_spec(path).audio if path.is_file() else None
+    notes = [f"{texts.name}: {note}" for note in caption_notes(project_dir, items)]
+    spec = film.load_spec(path) if path.is_file() else None
+    notes += [f"film.json: {note}" for note in font_notes(spec, Path.cwd())] if spec else []
+    audio = spec.audio if spec else None
     if audio is not None and not has_license(Path.cwd(), Path(audio.file)):
         advice = "run `reels assets scan` and fill in its license"
         notes.append(f"film.json: {audio.file} has no license in an asset manifest, {advice}")

@@ -1,0 +1,1 @@
+`reels check`, `reels render` and `reels cover` refuse a text film when a font does not have every character of the text, and list the missing characters with the scene and the font, instead of leaving empty boxes in the picture. `reels captions` and `reels check` warn about characters of the captions that the fonts of the film do not have.

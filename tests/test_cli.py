@@ -16,7 +16,7 @@ from reelskit.film.providers import FfmpegProvider
 from reelskit.integrations.events import Event, EventLog
 from reelskit.project import workspace
 from reelskit.sound.loudness import NoSoundTrackError
-from support import scene, touch
+from support import scene, tiny_font, touch
 
 
 class CommandTests(unittest.TestCase):
@@ -332,6 +332,16 @@ class RenderEventTests(unittest.TestCase):
                 self.assertEqual(self.render(None, *options), [])
                 self.assertEqual(self.code, 2)
                 self.job.assert_not_called()
+
+    def test_characters_missing_in_the_font_stop_the_render(self) -> None:
+        touch(Path("Main.ttf"), tiny_font("ZW"))
+        errors = io.StringIO()
+        with contextlib.redirect_stderr(errors):
+            self.assertEqual(self.render(None), [])
+        self.assertEqual(self.code, 2)
+        self.job.assert_not_called()
+        message = "characters missing in Main.ttf, use another font or change the text: A (U+0041)"
+        self.assertEqual(errors.getvalue(), f"[FAIL] scene 1: {message}\n")
 
     def test_failed_render_is_recorded_without_the_message(self) -> None:
         events = self.render([RuntimeError("ffmpeg failed: C:/Users/someone/film.mp4")])

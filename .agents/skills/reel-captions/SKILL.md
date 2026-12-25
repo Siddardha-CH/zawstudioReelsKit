@@ -17,7 +17,8 @@ Text first, timing second. Captions are only as good as the text behind them.
 4. **Align.** Every word gets a start time. Check low-confidence words by hand.
 5. **Split into blocks** of 1 to 3 words without breaking a question or a short sentence. A new speaker starts a new block.
 6. **Import and check.** Save the blocks as an SRT file and run `reels captions work/projects/<slug> captions.srt`. Fix every
-   `[FAIL]` in the SRT file. For a `[WARN]`, give the caption more time or shorten the text. Import again with `--replace`.
+   `[FAIL]` in the SRT file. For a `[WARN]` about the reading time, give the caption more time or shorten the text. For
+   missing characters, use a font that has them. Import again with `--replace`.
 7. **Show.** In an animated film use `captions()` from `motion.js`, described in `docs/architecture/02-pipeline.md`. Style
    `.caption`, `.word` and `.word.spoken`.
 8. **Style.** Keep captions off faces and inside the free height from `reel-safe-margins`. The apps cover the bottom 35%.

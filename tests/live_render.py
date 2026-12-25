@@ -303,6 +303,24 @@ class TextFilmTests(LiveTestCase):
         self.write("work/projects/text/data/film.json", self.film | {"font": "work/assets/fonts/None.ttf"})
         self.assertIn("missing font file", self.reels("render", self.project, code=2))
 
+    def test_characters_missing_in_the_font_stop_every_command(self) -> None:
+        scene = {"start": 0, "end": 2, "text": "Hi 你", "y": 800}
+        self.write("work/projects/text/data/film.json", self.film | {"scenes": [scene]})
+        message = f"characters missing in {self.film['font']}, use another font or change the text: 你 (U+4F60)"
+        for command, options, code in (("check", (), 1), ("render", (), 2), ("cover", ("--at", "1"), 2)):
+            with self.subTest(command=command):
+                self.assertIn(f"scene 1: {message}", self.reels(command, self.project, *options, code=code))
+
+    def test_characters_that_are_not_reported_draw_nothing(self) -> None:
+        pictures = []
+        for name, text in (("plain", "Hi there"), ("hidden", "Hi\u200b\u2060\ufe0f\u00a0th\u00ad\ufeffere")):
+            scene = {"start": 0, "end": 2, "text": text, "y": 800}
+            self.write("work/projects/text/data/film.json", self.film | {"scenes": [scene]})
+            self.reels("cover", self.project, "--at", "1", "--out", self.root / f"{name}.png")
+            pictures.append(raw_picture(self.root / f"{name}.png", 0, (1080, 1920)))
+        self.assertGreater(max(pictures[0]), 200, "no text")
+        self.assertTrue(pictures[0] == pictures[1], "a character without a warning draws something")
+
 
 class MotionFilmTests(LiveTestCase):
     def setUp(self) -> None:

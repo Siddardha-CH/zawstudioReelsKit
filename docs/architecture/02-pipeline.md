@@ -84,7 +84,7 @@ When a project has both files, `reels render` uses `motion.json`.
 | `fps` | no | as in `motion.json` |
 | `size` | yes | layout, exactly `[1080, 1920]` |
 | `background` | yes | hex color `#RRGGBB` |
-| `font` | yes | relative path to an existing file |
+| `font` | yes | relative path to an existing file that has every character of the text |
 | `scenes` | yes | list of scenes, see below |
 | `logo` | no | relative path to an existing file |
 | `provider` | no | default `ffmpeg` |
@@ -97,6 +97,11 @@ It is on screen from `start` up to, but not including, `end`, so the next scene 
 Its text fades in from transparent within `fade_s` seconds, default 0.4, so save a cover after the fade. With `fade_s: 0` the text is fully visible from the first frame.
 It must end before the film does, and its text must stay in the safe area between 130 and 950 px. The width is estimated as characters × size × 0.56.
 Each line of multi-line text becomes its own filter, because `drawtext` does not wrap lines.
+
+`drawtext` draws an empty box for a character that the font does not have. `reels check`, `reels render` and `reels cover` therefore stop with `[FAIL]` and
+name the scene, the font and the missing characters. Characters that draw nothing, such as joiners and line breaks, are not reported.
+The check reads TrueType and OpenType files, and the first font of a `.ttc` file. `reels check` prints `[WARN]` for a font that it cannot read.
+It looks at single characters, so it does not find Arabic letters whose joined forms are missing in the font.
 
 ### Your own music or voice
 
@@ -135,10 +140,17 @@ The track is cut to the film, measured, and brought to `audio_lufs` with one con
 | captions overlap, end before they start or after the film | `[FAIL]`, nothing is imported |
 | text without a time, an unreadable time, a missing empty line | `[FAIL]`, nothing is imported |
 | more than 20 characters per second, 17 when the text has Polish letters | `[WARN]`, the import continues |
+| characters that the fonts of the film do not have | `[WARN]`, the import continues |
 
 Captions of up to three words that follow each other count as one sentence, because people read them together.
 The limits come from the Netflix guides for [English](https://partnerhelp.netflixstudios.com/hc/en-us/articles/217350977-English-USA-Timed-Text-Style-Guide)
 and [Polish](https://partnerhelp.netflixstudios.com/hc/en-us/articles/216787928-Polish-Timed-Text-Style-Guide), checked on 2026-12-22.
+
+The characters are compared with the TrueType and OpenType files in the `@font-face` rules of the film page and its stylesheets, or with the main `font`
+of `film.json`. A character is reported when none of these files has it. It is only a warning, because the browser draws the character with another font,
+which looks different and depends on the computer. Nothing is compared when the page has no such rule, when a stylesheet or a font comes from another
+server, or when a font file is missing or has another format such as WOFF2. The check does not know which of the fonts `.caption` uses, and does not see
+fonts loaded by JavaScript or `@import`, or other texts of the page.
 
 A film page shows the captions with one helper:
 
