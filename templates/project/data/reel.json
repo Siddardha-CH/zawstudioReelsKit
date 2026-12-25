@@ -8,7 +8,7 @@
   "quality": "standard",
   "duration_s": 4,
   "elements": [
-    { "name": "title", "x": 130, "width": 820, "y": 400, "height": 300 }
+    { "name": "title", "x": 160, "width": 760, "y": 760, "height": 240 }
   ],
   "lines": []
 }

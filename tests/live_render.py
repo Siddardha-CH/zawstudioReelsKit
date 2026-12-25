@@ -215,6 +215,93 @@ sys.exit(code)
 LONGER_PAGE = """
 window.film = { duration: 9, ready: true, seek() { throw new Error('first frame') } };
 """
+SAFE_AREA_FILM = """
+import { captions, createFilm, el, pose, svg, tween } from 'motion';
+
+const stage = document.getElementById('stage');
+
+function text(words, style, parent = stage) {
+  const node = el(parent, 'p', words);
+  node.style = `position: absolute; white-space: nowrap; font: 60px/1 sans-serif; color: #fff; left: 200px; ${style}`;
+  return node;
+}
+
+const late = text('Order <b>today</b>', 'top: 400px; left: 130px');
+const short = text('Short visit', 'top: 480px; left: 130px');
+const flying = text('Flies in', 'top: 560px');
+const box = text('', 'top: 640px; width: 600px; height: 80px; overflow: hidden');
+text('Cut by its box', 'left: -190px', box);
+text('Decoration', 'top: 720px; left: 20px').dataset.decor = '';
+text('Nearly transparent', 'left: -190px', text('', 'top: 800px; opacity: 0.05'));
+text('Not displayed', 'top: 800px; left: 20px; display: none');
+text('Not visible', 'top: 800px; left: 20px; visibility: hidden');
+text('Wiped away', 'top: 800px; left: 20px; clip-path: inset(0 100% 0 0)');
+text('Waits outside', 'top: 800px; left: -900px');
+text('Rounding', 'top: 880px; left: 127px');
+text('Enlarged', 'top: 960px; left: 150px; transform: translateX(-40px) scale(1.5); transform-origin: 0 0');
+text('Under the buttons', 'top: 1250px');
+const drawing = svg(stage, 'svg', { viewBox: '0 0 540 960', width: 1080, height: 1920 });
+svg(drawing, 'text', { x: 50, y: 575, 'font-size': 30, fill: '#fff' }).textContent = 'Drawn text';
+const show = captions(stage, [{ start: 0, end: 4, text: 'Words of one caption' }]);
+
+createFilm({
+  duration: 4,
+  scenes: [],
+  always(t) {
+    show(t);
+    pose(late, { x: t >= 1 && t < 1.5 ? -24 : 0 });
+    pose(short, { x: t >= 1 && t < 1.4 ? -60 : 0 });
+    pose(flying, { x: -900 * (1 - tween(t, 0.5, 0.4)) });
+  },
+});
+"""
+SCALED_FILM = """
+import { createFilm, el, pose, svg } from 'motion';
+
+const stage = document.getElementById('stage');
+
+function text(words, top, style, parent = stage) {
+  const node = el(parent, 'p', words);
+  node.style = `position: absolute; white-space: nowrap; font: 60px/1 sans-serif; color: #fff; top: ${top}px;
+    transform-origin: 0 0; ${style}`;
+  return node;
+}
+
+const scene = el(stage, 'div');
+scene.style = 'position: absolute; inset: 0; perspective: 1000px; perspective-origin: 0 0';
+
+text('scaled', 400, 'left: 30px; font-size: 400px; scale: 0.3');
+pose(text('overseas', 1300, 'left: 100px; font-size: 150px', scene), { z: -1500 });
+text('zoomed', 2000, 'left: 200px; font-size: 200px; zoom: 0.3');
+text('nested', 200, 'left: 100px; scale: 0.4', text('', 600, 'left: 10px; font-size: 300px; transform: scale(0.5)'));
+text('mirrored', 800, 'left: 1000px; font-size: 200px; scale: -0.25 0.25');
+text('turned', 200, 'left: 600px; rotate: 90deg');
+const drawing = svg(stage, 'svg', { width: 400, height: 100, style: 'position: absolute; left: 70px; top: 1100px' });
+text('embedded', 0, 'left: 0', svg(drawing, 'foreignObject', { width: 400, height: 100 }));
+
+text('grown', 240, 'left: 200px; scale: 3');
+text('shrunk to nothing', 1200, 'left: 20px; scale: 0');
+text('in an empty parent', 0, 'left: 20px', text('', 1200, 'left: 0; scale: 0 1'));
+text('seen from its edge', 1200, 'left: 20px; transform: rotateY(90deg)');
+text('without a size', 1200, 'left: 20px; font-size: 0');
+pose(text('behind the camera', 1200, 'left: 20px', scene), { z: 1200 });
+el(stage, 'div', '<iframe srcdoc="Decoration"></iframe>').dataset.decor = '';
+
+createFilm({ duration: 3, scenes: [] });
+"""
+UNREAD_FILM = """
+import { createFilm, el } from 'motion';
+
+const stage = document.getElementById('stage');
+el(stage, 'p', 'Read').style = 'position: absolute; left: 200px; top: 500px';
+UNREAD
+createFilm({ duration: 3, scenes: [] });
+"""
+SAFE_AREA_STYLE = """
+body { margin: 0; background: #000; }
+p { margin: 0; }
+.caption { position: absolute; left: 90px; top: 1060px; font: 60px/1 sans-serif; color: #fff; }
+"""
 CAPTION_SRT = "1\n00:00:00,200 --> 00:00:01,200\nZażółć\nGĘŚLĄ\n"
 CAPTION_VTT = "WEBVTT\n\n00:00.200 --> 00:01.200\nZażółć\n<00:00:01.000>GĘŚLĄ\n"
 CAPTION_STYLE = """
@@ -379,6 +466,19 @@ import { clip, createFilm } from 'motion';
 
 const play = clip(document.getElementById('stage'), '../assets/FILE', OPTIONS);
 createFilm({ duration: LENGTH, scenes: [], always: (t) => { play(t); CODE } });
+"""
+CLIP_WITH_TEXT_FILM = """
+import { clip, createFilm, el } from 'motion';
+
+const card = el(document.getElementById('stage'), 'div.card');
+const play = clip(card, '../assets/numbers.mp4', { at: 1 });
+el(card, 'p', 'Below the clip');
+createFilm({ duration: 4, scenes: [], always: play });
+"""
+CLIP_WITH_TEXT_STYLE = """
+.card { position: absolute; left: 200px; top: 800px; width: 600px; }
+.card img { height: 560px; }
+.card p { margin: 0; font: 40px/60px sans-serif; }
 """
 STOPPED_CUT = STOPPED_RENDER.replace(
     'Path(tempfile.gettempdir()).glob("reels-*/*.mp4")', 'Path(".").glob("work/projects/*/.cache/clips/*/0/*.jpg")'
@@ -1203,8 +1303,9 @@ class MotionFilmTests(LiveTestCase):
         self.page = "work/projects/motion/film/index.html"
 
     def test_new_project_renders_without_any_change(self) -> None:
-        self.assertNotIn("[WARN]", self.reels("check", self.project))
-        self.reels("render", self.project, "--quality", "draft", "--size", "720p", "--workers", "2")
+        self.assertNotIn("[WARN]", self.reels("check", self.project, "--deep"))
+        options = ("--quality", "draft", "--size", "720p", "--workers", "2")
+        self.assertNotIn("[WARN]", self.reels("render", self.project, *options))
         out = self.project / "out/motion.mp4"
         self.assertEqual((probe(out)["video"]["width"], probe(out)["video"]["nb_frames"]), (720, "120"))
         self.assertGreater(picture_distance((out, 0), (out, 2)), 2)
@@ -1305,6 +1406,55 @@ class MotionFilmTests(LiveTestCase):
             [place for place, value in changed.items() if value],
             ["above the top edge", "below the bottom edge", "left margin", "right margin"],
         )
+
+    def test_text_outside_the_safe_area_fails_the_check_and_warns_after_a_render(self) -> None:
+        self.write("work/projects/motion/film/film.js", SAFE_AREA_FILM)
+        self.write("work/projects/motion/film/style.css", SAFE_AREA_STYLE)
+        check = self.reels("check", self.project, "--deep", code=1)
+        render = self.reels("render", self.project, "--quality", "draft", "--size", "720p", "--workers", "2")
+        for output, label in ((check, "[FAIL]"), (render, "[WARN]")):
+            messages = [line for line in output.splitlines() if line.startswith(label)]
+            with self.subTest(label):
+                self.assertEqual(len(messages), 5, output)
+                for expected in (
+                    '"Order today" leaves the safe area by 24 px at 1 s: its left edge is at 106 px',
+                    '"Enlarged" leaves the safe area by 20 px at 0 s: its left edge is at 110 px',
+                    '"Drawn text" leaves the safe area by 30 px at 0 s: its left edge is at 100 px',
+                    '"Words of one caption" leaves the safe area by 40 px at 0 s: its left edge is at 90 px',
+                ):
+                    self.assertIn(f"{label} {expected}, the limit is 130 px", messages)
+                self.assertRegex(
+                    output, r'"Under the buttons" leaves .* its bottom edge is at \d+ px, the limit is 1248 px'
+                )
+
+    def test_safe_area_is_checked_with_the_painted_size_of_the_text(self) -> None:
+        self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 3})
+        self.write("work/projects/motion/film/film.js", SCALED_FILM)
+        self.write("work/projects/motion/film/style.css", SAFE_AREA_STYLE)
+        output = self.reels("check", self.project, "--deep", code=1)
+        expected = {
+            ("scaled", "left", "30"),
+            ("overseas", "left", "40"),
+            ("zoomed", "left", "60"),
+            ("nested", "left", "60"),
+            ("mirrored", "right", "1000"),
+            ("turned", "top", "200"),
+            ("embedded", "left", "70"),
+        }
+        self.assertEqual(set(re.findall(r'"(.*)" leaves .* its (.*) edge is at (\d+) px', output)), expected, output)
+        self.assertEqual(output.count(" leaves the safe area "), len(expected), output)
+        self.assertNotIn("Note:", output)
+
+    def test_check_names_parts_of_the_page_that_it_cannot_read(self) -> None:
+        self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 3})
+        for part in (
+            "el(stage, 'iframe').srcdoc = 'Order today';",
+            "el(stage, 'div').attachShadow({ mode: 'open' }).append('Order today');",
+        ):
+            self.write("work/projects/motion/film/film.js", UNREAD_FILM.replace("UNREAD", part))
+            with self.subTest(part):
+                output = self.reels("check", self.project, "--deep")
+                self.assertIn("Note: text in the iframe or the shadow root of the film page is not checked", output)
 
     def test_cover_is_drawn_at_the_output_size(self) -> None:
         self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 3})
@@ -1876,6 +2026,19 @@ class ClipFilmTests(LiveTestCase):
                 self.write_film(file, options=options, code=code)
                 output = self.reels("frames", self.project, "--at", "0.5", "1.5", code=2)
                 self.assertIn(expected, output)
+
+    def test_deep_check_measures_text_beside_a_clip_and_opens_the_allowed_folders(self) -> None:
+        numbered_clip(self.assets / "numbers.mp4", 4)
+        self.write("work/brand/film.css", CLIP_WITH_TEXT_STYLE)
+        self.write("work/projects/clips/film/style.css", "@import '/work/brand/film.css';")
+        self.write_film("numbers.mp4")
+        self.write("work/projects/clips/film/film.js", CLIP_WITH_TEXT_FILM)
+        settings = self.project / "data/motion.json"
+        spec = json.loads(settings.read_text(encoding="utf-8")) | {"allow_folders": ["work/brand"]}
+        settings.write_text(json.dumps(spec), encoding="utf-8")
+        output = self.reels("check", self.project, "--deep", code=1)
+        self.assertIn('[FAIL] "Below the clip" leaves the safe area by', output)
+        self.assertIn(" at 1 s: its bottom edge is at 14", output)
 
     def test_render_never_replaces_a_clip_of_the_film(self) -> None:
         clip = self.assets / "numbers.mp4"

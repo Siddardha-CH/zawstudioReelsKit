@@ -28,7 +28,9 @@ Apps draw their buttons and descriptions over the top and bottom of the video. T
    Leave out `y` and `height` for backgrounds that may go under the interface.
 2. Run `reels check work/projects/<slug>`.
 3. Fix every reported violation or explain the exception in `brief.md`.
-4. Run `reels frames work/projects/<slug> --zones` and look for text in the shaded places.
+4. In an animated film run `reels check work/projects/<slug> --deep`, which finds text that stays outside the safe area for half a
+   second, and give `data-decor` only to elements that are decoration.
+5. Run `reels frames work/projects/<slug> --zones` as well and look for pictures and canvas text in the shaded places.
 
 ## Exceptions
 

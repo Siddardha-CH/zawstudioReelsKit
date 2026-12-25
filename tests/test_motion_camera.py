@@ -434,5 +434,30 @@ class ClipTests(unittest.TestCase):
         self.playwright.chromium.launch.return_value.close.assert_called_once_with()
 
 
+class QuestionTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.camera = Camera.__new__(Camera)
+        self.camera.errors, self.camera._unanswered, self.camera._missing = [], set(), set()
+        self.camera._network = mock.Mock(**{"problem.return_value": ""})
+        self.camera._page = self.page = mock.Mock()
+        self.seek = self.enterContext(mock.patch.object(self.camera, "_seek"))
+
+    def test_script_reads_the_page_at_the_moment(self) -> None:
+        self.page.evaluate.return_value = ["Order today"]
+        self.assertEqual(self.camera.ask(1.5, "limit => []", 0.1), ["Order today"])
+        self.seek.assert_called_once_with(1.5)
+        self.page.evaluate.assert_called_once_with("limit => []", 0.1)
+
+    def test_script_that_fails_names_the_moment(self) -> None:
+        self.page.evaluate.side_effect = Exception("Target closed")
+        with self.assertRaisesRegex(MotionError, "cannot be read at 2 s: Target closed"):
+            self.camera.ask(2, "() => 1")
+
+    def test_missing_file_stops_the_reading(self) -> None:
+        self.camera.errors = ["cannot load late.png (status 404)"]
+        with self.assertRaisesRegex(MotionError, r"failed at 2 s: cannot load late\.png"):
+            self.camera.ask(2, "() => 1")
+
+
 if __name__ == "__main__":
     unittest.main()

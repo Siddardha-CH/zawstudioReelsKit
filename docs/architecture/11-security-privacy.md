@@ -22,7 +22,7 @@ The project handles footage, client data and tokens. The rule is simple: what do
 
 ## Network access of a film page
 
-A page of the `motion` engine can reach only the files of the film. When it asks for any other address, `reels render`, `reels frames` and `reels cover` stop and name the address and the fix:
+A page of the `motion` engine can reach only the files of the film. When it asks for any other address, `reels render`, `reels frames`, `reels cover` and `reels check --deep` stop and name the address and the fix:
 
 ```text
 [FAIL] the film page did not start: blocked https://fonts.example/inter.woff2 (download it to work/assets/fonts and run reels assets scan). Or allow it in motion.json with "allow_network": ["https://fonts.example"]

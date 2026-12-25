@@ -36,6 +36,7 @@ REMOVE_ATTEMPTS = 10
 FFMPEG = ["ffmpeg", "-v", "error", "-y"]
 
 type LengthReport = Callable[[float | None], None]
+type Inspection[T] = Callable[[Camera], T]
 
 
 @contextlib.contextmanager
@@ -208,10 +209,12 @@ def _capture(
     scale: float,
     out: Path,
     on_length: LengthReport | None = None,
+    inspect: Inspection[None] | None = None,
 ) -> list[Path]:
     """Render the frames with several browsers that pull small chunks from a shared queue.
 
-    The browser that draws the first frame reports the length of the page before it starts.
+    The browser that draws the first frame reports the length of the page before it starts. The first browser without
+    frames left does the inspection, while the others still draw.
     """
     from playwright.sync_api import sync_playwright
 
@@ -220,6 +223,9 @@ def _capture(
     jobs: queue.SimpleQueue[tuple[range, Path]] = queue.SimpleQueue()
     for job in zip(chunks, targets, strict=True):
         jobs.put(job)
+    inspections: queue.SimpleQueue[Inspection[None]] = queue.SimpleQueue()
+    if inspect is not None:
+        inspections.put(inspect)
     failures: list[Exception] = []
     stop = _Stop()
 
@@ -233,6 +239,8 @@ def _capture(
                         if on_length is not None and chunk.start == frames.start:
                             on_length(camera.film_length())
                         _encode_chunk(camera, chunk, spec, target, stop)
+                with contextlib.suppress(queue.Empty):
+                    inspections.get_nowait()(camera)
                 camera.close()
         except KeyboardInterrupt:
             return
@@ -326,6 +334,7 @@ def render(
     workers: int = 6,
     span: Span | None = None,
     on_length: LengthReport | None = None,
+    inspect: Inspection[None] | None = None,
 ) -> Path:
     """Render the animated film, or one span of it, with its soundtrack to a social-ready MP4."""
     _require_tools()
@@ -333,7 +342,7 @@ def render(
     with replacing(out) as target, _render_folder() as temporary:
         folder = Path(temporary)
         audio = _compose_score(spec, root, folder / "score.wav")
-        segments = _capture(spec, span.frames, root, folder, workers, size.scale, out, on_length)
+        segments = _capture(spec, span.frames, root, folder, workers, size.scale, out, on_length, inspect)
         command = [*FFMPEG, "-f", "concat", "-safe", "0", "-i", str(_segment_list(folder, segments))]
         if audio is not None:
             command += ["-ss", f"{span.start:.6f}", "-i", str(audio), "-c:a", "aac", "-b:a", "320k", "-ar", "48000"]
@@ -355,6 +364,21 @@ def still(spec: MotionSpec, root: Path, second: float, out: Path, size: Size) ->
         camera.close()
     out.write_bytes(picture)
     return out
+
+
+def survey[T](spec: MotionSpec, root: Path, inspect: Inspection[T]) -> T:
+    """Open the page only for an inspection and return its result.
+
+    The video clips take their place at each moment, but no picture is cut, because nobody sees the page.
+    """
+    _require_tools()
+    from playwright.sync_api import sync_playwright
+
+    with serve(root, spec) as base, sync_playwright() as playwright:
+        camera = Camera(playwright, _page_url(base, spec), spec, cut_clips=lambda _: "")
+        result = inspect(camera)
+        camera.close()
+    return result
 
 
 def contact_sheet(

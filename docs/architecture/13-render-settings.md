@@ -103,6 +103,40 @@ and `reels frames --zones` shades them on the review sheet. The [named places](0
 
 `all` takes the larger value of each zone. [Research, section 6](../research.md#6-zones-covered-by-the-apps) lists the sources and their limits.
 
+## Text in animated films
+
+A text film has its margins in numbers. An animated film places text with code, so `reels check <folder> --deep` opens the page
+in Chromium and reads the boxes of all visible text. It compares them with the 130 px margins and with the covered zones of
+`platform`:
+
+```text
+[FAIL] "Order today" leaves the safe area by 24 px at 6.2 s: its left edge is at 106 px, the limit is 130 px
+```
+
+- **Result:** `reels check --deep` ends with `[FAIL]`, the same as `reels check` for a text film. A render of the whole film
+  does the same check in one of its own browsers and prints `[WARN]`, because the film may be meant so. A preview with `--from`
+  or `--to` skips it.
+- **Time:** only text that stays outside for half a second counts. Text may fly in and out through the margins. The number of
+  pixels is the farthest place that the text keeps for that time.
+- **Moments:** the check reads the page every half second, and ten times per second before and after a moment with text outside.
+  So no longer stay is missed.
+- **Text:** the check measures the letters as the browser paints them, with `transform`, `scale`, `rotate`, `zoom` and
+  perspective, and also `<text>` in SVG. Words of one sentence give one message. The next text of the same element gives its own.
+  Differences up to 4 px come from rounding and are ignored.
+- **Not visible:** text with an opacity below 10 percent, hidden text, text without a size, text outside the frame and parts cut
+  off by `overflow` or `clip-path: inset()` do not count. Text hidden in another way still counts, for example with
+  `color: transparent`, `filter: opacity(0)` or `clip-path: circle(0)`. Use `opacity`, or `data-decor` as below.
+- **Decoration:** add `data-decor` to an element that may leave the area, for example `<div class="pattern" data-decor>`. The check
+  skips it with everything inside.
+- **Cost:** the page must draw every moment that the check reads. We measured a page that needs about 60 ms for one picture. The
+  check took 9 to 12 percent of a draft render. When text of such a page stays outside for seconds, the check follows it all the
+  time and took up to 30 percent. With a light page it is below 1 percent.
+
+The browser cannot measure text in a canvas, a picture, a video, a form field or the CSS property `content`. The check also does
+not read text in an `iframe`, a shadow root or an SVG `<use>`. When the page has an `iframe` or an open shadow root,
+`reels check --deep` says so. Look at such text with `reels frames <folder> --zones`. Text behind another element still counts as
+visible.
+
 ## Adding a choice
 
 Add an entry to `CONTENT`, `SIZES`, `QUALITIES` or `PLATFORMS` in `delivery/profiles.py`, a test, and a row here. A platform limit or zone needs an official source.

@@ -249,6 +249,16 @@ class Camera:
         )
         return length
 
+    def ask(self, time: float, script: str, argument: Any = None) -> Any:
+        """Show one moment and return what a script reads from the page, without taking a picture."""
+        self._seek(time)
+        try:
+            answer = self._page.evaluate(script, argument)
+        except Exception as error:
+            raise MotionError(f"the film page cannot be read at {time:g} s: {error}") from error
+        self._require_files(f"the film page failed at {time:g} s")
+        return answer
+
     def expose(self, times: Sequence[float]) -> list[bytes]:
         """Capture the samples of one frame. Equal first and last samples mean that nothing moves in between."""
         first = self.shoot(times[0])
