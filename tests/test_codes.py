@@ -112,6 +112,8 @@ QUOTED = (
     ("captions.unknown_fields", "captions.json has fields that this version does not know, they stay as they are: {}"),
     ("versions.left_out", "a version is left out: {}"),
     ("flashing.frames", "Frames of these moments (3): {}"),
+    ("loop.not_checked", "the loop check stopped: {}"),
+    ("loop.not_saved", "the loop check saved no preview: {}"),
     ("notes.several", "2 files with notes in work/projects/my-film/out, this is the newest: {}"),
     ("notes.other_project", 'the notes are about "{}" and not about my-film'),
     ("theme.skipped", "theme.json: skipped the type {}, which reels does not use: background.hero"),
@@ -150,6 +152,13 @@ NAMED = (
     ("versions.protected", "{} is a saved version, choose another --out"),
     ("flashing.found", "{} from 1.0 s to 2.0 s: 5 flashes in one second, the limit is 3"),
     ("flashing.passed", "{} passes: no large area flashes more than 3 times in one second"),
+    ("loop.smooth", "loop of {}, picture: smooth, sound: none"),
+    ("loop.jump", "loop of {}, picture: clear jump, sound: click at the join and jump in loudness"),
+    (
+        "loop.own_file",
+        "{} is not a preview from `reels loop`, so it is not replaced. "
+        "Rename it, or choose another file for the preview: reels loop my-film.mp4 --out <file>.mp4",
+    ),
     ("review.newer_project", "{} is newer than my-film.mp4: render the film again if the client should see it"),
     ("review.too_long", "{} lasts 400 s, a review page holds up to 180 s"),
     ("notes.listed", "{}: 3 notes, in the order of the film"),

@@ -79,6 +79,8 @@ def problems(config: Mapping[str, Any]) -> list[str]:
     found: list[str] = []
     if config.get("fps", AUTO) not in (AUTO, *FRAME_RATES):
         found.append(f"fps must be one of: {AUTO}, {', '.join(map(str, FRAME_RATES))}")
+    if not isinstance(config.get("loop", False), bool):
+        found.append("loop must be true or false")
     for check in (
         lambda: parse_size(config.get("resolution", AUTO), "resolution"),
         lambda: _content(config),

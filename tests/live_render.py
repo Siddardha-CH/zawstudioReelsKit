@@ -1,6 +1,7 @@
 import contextlib
 import itertools
 import json
+import math
 import os
 import re
 import shutil
@@ -39,7 +40,7 @@ from live_support import (
     sound_start,
     stripe_number,
 )
-from reelskit.delivery.encoding import video_filter
+from reelskit.delivery.encoding import video_arguments, video_filter
 from reelskit.delivery.picture_check import unexpected_parts
 from reelskit.delivery.preview_image import FORMATS, Request, Source, encode, plan
 from reelskit.delivery.profiles import PLATFORMS, QUALITIES, SIZES
@@ -92,6 +93,39 @@ def compose():
     track = mix.Bus(3.0)
     track.add(synth.kick(), 1.2)
     return mix.master(track.data)
+"""
+
+
+LOOP_FILM = """
+import { createFilm } from 'motion';
+
+const DURATION = 3;
+const disc = document.createElement('div');
+Object.assign(disc.style, {
+  position: 'absolute', left: '340px', top: '760px', width: '400px', height: '400px',
+  borderRadius: '50%', background: '#ffd400',
+});
+document.getElementById('stage').append(disc);
+
+function move(t) {
+  const turn = (2 * Math.PI * t) / DURATION;
+  disc.style.transform = `translate(${220 * Math.sin(turn)}px, ${500 * Math.sin(turn + 1)}px)`;
+}
+
+createFilm({ duration: DURATION, scenes: [], always: move, ready: document.fonts.ready });
+"""
+LOOP_SCORE = """
+import numpy as np
+
+from reelskit.sound import mix
+
+SAMPLES = 3 * 48000
+
+
+def compose():
+    moments = np.arange(3 * SAMPLES) / 48000
+    rounds = mix.master(sum(np.sin(2 * np.pi * hertz * moments) for hertz in (110, 165, 220)) * 0.2)
+    return rounds[SAMPLES : 2 * SAMPLES]
 """
 
 
@@ -747,6 +781,16 @@ class TextFilmTests(PaletteTestCase):
         content = json.loads(result.stdout)
         self.assertEqual((result.returncode, content["ok"], content["files"]), (130, False, []), result.stderr)
         self.assertEqual(content["messages"][-1]["code"], "command.stopped")
+
+    def test_ending_is_noted_only_when_the_project_wants_a_loop(self) -> None:
+        self.write("work/projects/text/data/film.json", self.film)
+        config = json.loads((self.project / "data/reel.json").read_text(encoding="utf-8"))
+        options = ("--quality", "draft", "--size", "720p", "--skip-loudness")
+        self.assertNotIn("loop", self.reels("render", self.project, *options))
+        self.write("work/projects/text/data/reel.json", config | {"loop": True})
+        output = self.reels("render", self.project, *options)
+        self.assertRegex(output, r"\[WARN\] loop of text\.mp4, picture: (small|clear) jump, sound: ")
+        self.assertEqual(probe(self.project / "out/text.loop.mp4")["video"]["nb_frames"], "120")
 
     def test_preview_matches_the_same_part_of_the_film(self) -> None:
         self.write("work/projects/text/data/film.json", self.film)
@@ -2625,6 +2669,124 @@ class AssetReportTests(LiveTestCase):
         self.assertIn(
             f"[WARN] ffmpeg cannot read 1 of the pictures, so they were not compared: {brand}/damaged.png", output
         )
+
+
+class LoopTests(LiveTestCase):
+    def film(self, name: str, picture: str, sound: str = "") -> Path:
+        """Make a film of 30 frames per second from ffmpeg sources."""
+        film = self.root / name
+        sources = [part for source in filter(None, (picture, sound)) for part in ("-f", "lavfi", "-i", source)]
+        run("ffmpeg", "-v", "error", *sources, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-b:a", "192k", film)
+        return film
+
+    def numbered_film(self, name: str, frames: int, sound: str = "", fps: float = 30) -> Path:
+        """Make a film with the number of each frame in shades of gray: tens in the left half, ones in the right."""
+        shade = "16+20*if(lt(X,32),floor(N/10),mod(N,10))"
+        picture = f"color=black:s=64x64:r={fps},geq=lum='{shade}':cb=128:cr=128,trim=end_frame={frames}"
+        return self.film(name, picture, sound)
+
+    def photo_film(self, quality: str, frames: int) -> Path:
+        """Make a film of a still photo with a small title that swings once in 90 frames."""
+        length = f"r=30:d={frames / 30}"
+        picture = (
+            f"color=0x506070:s=360x640:{length},noise=alls=100,gblur=sigma=4[photo];"
+            f"color=white:s=120x20:{length}[title];[photo][title]overlay=x=120:y='300+20*sin(2*PI*t/3)'"
+        )
+        film = self.root / f"{quality}-{frames}.mp4"
+        run("ffmpeg", "-f", "lavfi", "-i", picture, *video_arguments(30, SIZES["720p"], QUALITIES[quality]), film)
+        return film
+
+    def shown_frames(self, film: Path, source: Path | None = None) -> list[int]:
+        """Read the numbers of the frames in the preview of a numbered film, or of a film made from it."""
+        numbered = raw_pictures(source or film, (2, 1))
+        shown = raw_pictures(film.with_name(f"{film.stem}.loop.mp4"), (2, 1))
+        return [min(range(len(numbered)), key=lambda number: math.dist(numbered[number], frame)) for frame in shown]
+
+    def test_film_with_whole_periods_passes_after_its_render(self) -> None:
+        self.reels("init", "motion")
+        project = self.root / "work/projects/motion"
+        config = json.loads((project / "data/reel.json").read_text(encoding="utf-8"))
+        motion_file = {"page": "work/projects/motion/film/index.html", "duration": 3}
+        score = "work/projects/motion/film/score.py"
+        self.write("work/projects/motion/data/reel.json", config | {"duration_s": 3, "loop": True})
+        self.write("work/projects/motion/data/motion.json", motion_file | {"score": score})
+        self.write("work/projects/motion/film/film.js", LOOP_FILM)
+        self.write(score, LOOP_SCORE)
+        output = self.reels("render", project, "--quality", "draft", "--size", "720p", "--workers", "2")
+        self.assertIn("[OK] loop of motion.mp4, picture: smooth, sound: smooth", output)
+        self.assertNotIn("[WARN]", output)
+
+    def test_only_a_wave_that_does_not_continue_clicks(self) -> None:
+        for name, hertz, line in (
+            ("whole.mp4", 220, "[OK] loop of whole.mp4, picture: smooth, sound: smooth"),
+            ("cut.mp4", 220.125, "[WARN] loop of cut.mp4, picture: smooth, sound: click at the join"),
+        ):
+            film = self.film(name, "color=blue:s=180x320:r=30:d=2", f"sine=f={hertz}:r=48000:d=2")
+            self.assertIn(line, self.reels("loop", film))
+
+    def test_calm_motion_on_a_photo_is_smooth_in_a_draft_too(self) -> None:
+        for quality in ("draft", "standard"):
+            with self.subTest(quality=quality):
+                self.assertIn("picture: smooth,", self.reels("loop", self.photo_film(quality, 90)))
+                self.assertIn("picture: small jump,", self.reels("loop", self.photo_film(quality, 85)))
+
+    def test_change_of_a_few_levels_is_not_a_jump(self) -> None:
+        for levels, result in ((3, "smooth"), (8, "clear jump")):
+            shade = f"100+{levels}*gte(N,15)"
+            film = self.film(f"{levels}.mp4", f"color=black:s=64x64:r=30:d=1,geq=lum='{shade}':cb=128:cr=128")
+            self.assertIn(f"picture: {result},", self.reels("loop", film))
+
+    def test_sound_that_starts_before_the_picture_is_cut_with_it(self) -> None:
+        for codecs, name in ((("libvpx", "libopus"), "webm"), (("libx264", "aac"), "ts")):
+            for hertz, result in ((220, "smooth"), (220.125, "click at the join")):
+                film = self.root / f"{hertz}.{name}"
+                sources = ("color=blue:s=64x64:r=30:d=2", f"aevalsrc='0.5*sin(2*PI*{hertz}*t)':s=48000:d=2")
+                inputs = [part for source in sources for part in ("-f", "lavfi", "-i", source)]
+                run("ffmpeg", *inputs, "-c:v", codecs[0], "-c:a", codecs[1], "-b:a", "192k", film)
+                with self.subTest(film=film.name):
+                    self.assertIn(f"sound: {result}", self.reels("loop", film))
+
+    def test_preview_plays_the_end_and_then_the_start(self) -> None:
+        sound = "aevalsrc='0.5*sin(2*PI*440*t)*lt(t,0.5)':s=48000:d=3"
+        film = self.numbered_film("numbered.mp4", 90, sound)
+        self.assertIn("sound: jump in loudness", self.reels("loop", film))
+        self.assertEqual(self.shown_frames(film), [*range(30, 90), *range(60)])
+        preview = film.with_name("numbered.loop.mp4")
+        self.assertEqual({float(stream["duration"]) for stream in probe(preview).values()}, {4.0})
+        self.assertAlmostEqual(sound_start(preview), 2, delta=0.005)
+
+    def test_preview_keeps_a_frame_rate_with_a_fraction(self) -> None:
+        film = self.numbered_film("slow.mp4", 75, "sine=f=440:r=48000:d=6", fps=12.5)
+        self.reels("loop", film)
+        self.assertEqual(self.shown_frames(film), [*range(50, 75), *range(25)])
+        lengths = [float(stream["duration"]) for stream in probe(film.with_name("slow.loop.mp4")).values()]
+        self.assertEqual(lengths, [4.0, 4.0])
+
+    def test_preview_of_a_film_with_uneven_frames_keeps_its_speed(self) -> None:
+        source, film = self.numbered_film("even.mp4", 90), self.root / "uneven.mp4"
+        run("ffmpeg", "-i", source, "-vf", "select='lt(n,45)+mod(n,2)'", "-fps_mode", "vfr", film)
+        self.reels("loop", film)
+        shown = self.shown_frames(film, source)
+        side = len(shown) // 2
+        for index, number in enumerate(shown):
+            expected = index * 60 / side + 30 if index < side else (index - side) * 60 / side
+            self.assertAlmostEqual(number, expected, delta=2)
+
+    def test_second_check_replaces_only_its_own_preview(self) -> None:
+        film = self.numbered_film("twice.mp4", 30)
+        self.reels("loop", film)
+        self.assertIn("[OK] saved the end", self.reels("loop", film))
+        own = film.replace(film.with_name("twice.loop.mp4"))
+        content = own.read_bytes()
+        self.assertIn(
+            "is not a preview from `reels loop`", self.reels("loop", self.numbered_film("twice.mp4", 30), code=2)
+        )
+        self.assertEqual(own.read_bytes(), content)
+
+    def test_film_shorter_than_two_seconds_plays_twice(self) -> None:
+        film = self.numbered_film("short.mp4", 30)
+        self.assertIn("sound: none", self.reels("loop", film))
+        self.assertEqual(self.shown_frames(film), [*range(30), *range(30)])
 
 
 class FootageTests(LiveTestCase):

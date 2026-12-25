@@ -12,6 +12,7 @@ from pathlib import Path
 from reelskit import progress
 from reelskit.cli import checks, console, json_data, safe_area, versions
 from reelskit.cli.arguments import Commands, positive
+from reelskit.cli.loop import check_after_render
 from reelskit.cli.loudness import measure_or_explain, print_loudness, print_report, warn_about_peak
 from reelskit.delivery.file_type import require_type
 from reelskit.delivery.output import require_unused
@@ -237,6 +238,7 @@ def _render(args: argparse.Namespace) -> int:
     progress.start("checks")
     code = _report_file_size(out, settings.platform)
     _warn_about_parts(args, path, out, settings)
+    check_after_render(project, out)
     return code if loudness is None else max(code, _report_loudness(out, loudness))
 
 

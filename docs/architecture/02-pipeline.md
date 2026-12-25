@@ -29,6 +29,7 @@ flowchart LR
 | `reels render <folder> --keep` | render | also saves the film as `out/<name>-v01.mp4`, `-v02` and so on, see [Earlier versions of a film](#earlier-versions-of-a-film) |
 | `reels versions <folder>` | review | lists the saved versions and which files changed since, adds notes with `--note`, and removes old versions after a question |
 | `reels cover <folder> --at 2.5 --grid` | publishing | saves a PNG or JPEG cover at the output size, and the part that a 3:4 profile grid shows |
+| `reels loop <file or folder>` | review | checks if a film [loops smoothly](#a-film-that-loops) and saves a preview of the join to `<film>.loop.mp4` |
 | `reels preview-image <folder> --from 2 --to 5` | publishing | saves a short looped [GIF, WebP or APNG](#short-preview-as-gif-webp-or-apng) that stays below a size limit |
 | `reels review <folder>` | review | saves one HTML page with the finished film, its scenes and a field for notes, which you can send to a client |
 | `reels notes <folder> notes.json` | review | checks and prints the notes that a client saved on that page |
@@ -51,7 +52,7 @@ All JSON files are UTF-8. A BOM, the hidden mark that Windows PowerShell 5.1 and
 is accepted in the files below and in `manifest.json`. The kit saves its files without it.
 In PowerShell 5.1 use `Set-Content -Encoding utf8`, because `>` saves UTF-16, which every command refuses.
 
-`--out` saves the result somewhere else: `render` needs a name that ends with `.mp4`, `frames` and `wave` one that ends with `.png`, `cover` one that ends with `.png`, `.jpg` or `.jpeg`,
+`--out` saves the result somewhere else: `render` and `loop` need a name that ends with `.mp4`, `frames` and `wave` one that ends with `.png`, `cover` one that ends with `.png`, `.jpg` or `.jpeg`,
 `preview-image` one that ends like its format, `review` one that ends with `.html`, and `credits` one that ends with `.txt`.
 Another name or a folder stops the command before any work starts.
 
@@ -201,6 +202,7 @@ Footage uses up most of the 256 colors, so a small logo over it can look differe
 | `resolution` | yes | `auto`, `720p`, `1080p`, `4k` or a matching `[width, height]` |
 | `quality` | no | `draft`, `standard` or `master`, default `standard` |
 | `keep_versions` | no | `true` saves every whole film in `standard` or `master` quality as a [version](#earlier-versions-of-a-film), default `false` |
+| `loop` | no | `true` checks after each full render if the film [loops smoothly](#a-film-that-loops), default `false` |
 | `duration_s` | yes | from 3 to 180 s |
 | `elements` | yes | items with `name`, `x` and `width`, checked against the 130 px margins; with `y` and `height` also against the [covered zones](13-render-settings.md#covered-zones) |
 | `lines` | no | list of texts, a note for you and your agent; no command reads it |
@@ -219,8 +221,8 @@ The loudness target of a film is `audio_lufs` in `motion.json` or `film.json`.
 
 ## Checks after a render
 
-`reels render` checks the finished file in this order: its size, its black, frozen and silent parts, and its loudness.
-A preview is not checked. `--skip-picture-check` leaves out the second check, and `--skip-loudness` the third.
+`reels render` checks the finished file in this order: its size, its black, frozen and silent parts, with `"loop": true` in `reel.json` also [its loop](#a-film-that-loops), and its loudness.
+A preview is not checked. `--skip-picture-check` leaves out the second check, and `--skip-loudness` the last one.
 
 The second check finds what is easy to miss in a long film, such as a gap between two scenes:
 
@@ -629,6 +631,69 @@ You can run it yourself and write its times, minus `start_s`, to `data/beats.jso
 | [Beat This!](https://github.com/CPJKU/beat_this#license) | MIT | MIT | allowed; the authors note that some training files are copyrighted and leave it to you to assess what this means for your use |
 | [madmom](https://github.com/CPJKU/madmom/blob/main/LICENSE) | BSD | CC BY-NC-SA 4.0 | **not allowed** without an agreement with the authors, because the model is only for non-commercial use |
 
+## A film that loops
+
+When a film is repeated, its first frame follows the last one. `reels loop` checks how this join looks and sounds:
+
+```text
+[WARN] loop of my-film.mp4, picture: clear jump, sound: jump in loudness
+[OK] saved the end and the start of the film as a preview: work/projects/my-film/out/my-film.loop.mp4
+```
+
+The command takes a film, or a project folder with a rendered film. The preview plays the last two seconds and then the first two, so the join is in the middle.
+A film shorter than two seconds plays there twice. `--out` saves the preview to another `.mp4` file.
+The preview of `my-film.mov` is `my-film.mov.loop.mp4`, so it never takes the place of the preview of `my-film.mp4`.
+The command replaces only its own earlier preview. When you have another film with that name, it stops and changes nothing.
+A preview with this name is not material, so `reels assets` and `reels recommend` leave it out.
+A film does not have to loop, so a jump is a note and not an error: the exit code is 0.
+
+With `"loop": true` in `data/reel.json`, `reels render` does the same after each full render. Without this field it does not mention the loop.
+A check or a preview that fails there gives only a warning, because the film is ready.
+
+**Picture.** The change between two frames is the average difference of their pixels in brightness and color, measured on a copy that is 180 px wide.
+Differences of up to 4 of the 255 levels do not count, because compression alone changes a still picture that much. So you can already check a draft.
+The change at the join is compared with the usual change near it, which is the third largest one in the two seconds on each side.
+So a fast film may change more at the join than a calm one, and motion in equal steps is not a jump. A usual change below 0.015% counts as 0.015%.
+
+| Result | Change at the join | Measured films |
+|---|---|---|
+| `smooth` | up to 2 times the usual one | sample film of the template 0.4; drafts with a calm title on a photo up to 1.4; a disc that swings across the frame 0.7, without its last frame 1.4 |
+| `small jump` | up to 5 times | the disc without its last 2 frames 2.2, without 3 frames 3.0, without 5 frames 4.6 |
+| `clear jump` | more | the disc without its last 10 frames 8.7; the text example 6.2; the animated example 19 |
+
+**Sound.** The sound of the finished film is decoded and cut to the exact length of the picture. An AAC encoder adds silent samples at both ends to fill its packets
+([Apple](https://developer.apple.com/documentation/quicktime-file-format/background_aac_encoding), checked on 2026-12-25). They are not part of the film and are not reported.
+In a WebM or TS file the sound can start a little before the picture. The check starts both at the first frame.
+
+| Result | Meaning |
+|---|---|
+| `click at the join` | The step from the last sample to the first one is more than 5 times the largest step within 20 ms on each side, and above 2.5% of full scale. At the bit rates of the kit it was at most 4.6 times in 80 loops of whole tones. Of 80 loops with tones cut at a random place 49 were reported, because the others ended close to the value of the start. |
+| `jump in loudness` | The level changes between the last and the first 0.4 s by more than 6 dB, and by more than 1.5 times the largest change in the same direction inside the film. A beat that gets louder before every hit passes. |
+| `smooth` | neither of them; silence on both sides is smooth |
+| `none` | the film has no sound |
+
+The check compares numbers, so watch the preview too. These cases it does not judge well:
+
+- Motion that turns around at the join is `smooth`, because the picture changes there as much as before.
+- Three or more cuts near the join make a cut usual, so one more cut at the join is `smooth`.
+- A whole picture that gets only a little darker, for example by 3%, is `smooth`.
+- Strong film grain can hide a jump or look like one.
+- A detailed photo that zooms slowly can be a `small jump` in a draft. Then check the film again in `standard`.
+- A beat that comes too early is not heard.
+- A film with a variable frame rate, for example from a phone, is checked and shown at its average rate. Its sound can get a false `click at the join`, and so can AAC sound in an MKV file.
+
+For a loop, let every movement and every tone end after whole periods, for example `Math.sin(2 * Math.PI * t / DURATION)`.
+`mix.master` starts its filters in silence, and notes ring past the end of the film. Write three rounds of the sound, master them together and return the middle one:
+
+```python
+def compose():
+    track = mix.Bus(3 * 4.0)
+    for beat in range(3 * 8):
+        track.add(synth.kick(), beat * 0.5)
+    rounds = mix.master(track.data)
+    return rounds[len(rounds) // 3 : 2 * len(rounds) // 3]
+```
+
 ## `data/captions.json`
 
 `reels captions <folder> <file>` creates it from an SRT, WebVTT or ASS file in UTF-8, UTF-16 or Windows-1250. The suffix says how to read the file,
@@ -807,6 +872,7 @@ at least 90 pixels wide. The command also prints the places to check in the orde
 | peak | the true peak is above -1.5 dB, the limit of `reels loudness` |
 
 The places are notes for a person, because a pause can be intended, so the exit code stays 0.
+`reels render` warns only about [longer and deeper silence](#checks-after-a-render), and `allowed_parts` does not shorten this list.
 The peak limit is the one that every render aims for. It is below the maximum of -1 dBTP in [EBU R 128](https://tech.ebu.ch/publications/r128), checked on 2026-12-25. The other limits are choices of the kit.
 
 The command reads the finished film `out/<name>.mp4` when it is up to date, and always prints which source it used:

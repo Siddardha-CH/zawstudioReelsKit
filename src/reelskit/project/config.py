@@ -41,6 +41,7 @@ class ReelConfig:
     platform: object = "all"
     quality: object = "standard"
     keep_versions: bool = False
+    loop: object = False
     lines: tuple[str, ...] = ()
     allowed_parts: tuple[Part, ...] = ()
     loudness_lufs: float = field(default=TARGET_LUFS, metadata={OBSOLETE: True})

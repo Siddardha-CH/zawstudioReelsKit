@@ -1,0 +1,1 @@
+`reels loop <file or folder>` tells you if a film loops smoothly, for example `picture: clear jump, sound: click at the join`, and saves a preview of up to four seconds with the join in the middle. With `"loop": true` in `reel.json` the same check runs after each full render.

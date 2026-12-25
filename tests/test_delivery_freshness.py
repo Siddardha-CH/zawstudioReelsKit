@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 from reelskit.delivery.freshness import changed_input
+from reelskit.delivery.loop_preview import MARK
 from support import film_with_shared_files, touch
 
 RENDERED = 1_000_000
@@ -86,6 +87,12 @@ class ChangedInputTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.file(f"projects/reel/{name}", 9)
                 self.assertIsNone(self.changed())
+
+    def test_loop_preview_next_to_a_clip_does_not_count(self) -> None:
+        self.file("projects/reel/assets/take.loop.mp4", 9, MARK)
+        self.assertIsNone(self.changed())
+        own = self.file("projects/reel/assets/own.loop.mp4", 9)
+        self.assertEqual(self.changed(), own)
 
     def test_file_next_to_the_folders_counts_when_it_is_code_or_the_code_names_it(self) -> None:
         self.file("projects/reel/film/index.html", -5, '<img src="../logo%20one.png"> <img src="../żółw.png">')

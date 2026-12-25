@@ -9,6 +9,7 @@ from itertools import chain, count
 from pathlib import Path, PurePosixPath
 from typing import Any, NamedTuple
 
+from reelskit.delivery.loop_preview import is_loop_preview
 from reelskit.schema import SpecError, read_object
 
 KINDS = frozenset({"brand", "font", "music", "photo", "video", "copy"})
@@ -26,8 +27,8 @@ REQUIRED_FIELDS = ("id", "kind", "path", "sha256")
 
 
 def _is_ignored_file(path: Path, folder: Path) -> bool:
-    relative_parts = path.relative_to(folder).parts
-    return any(part.startswith(".") for part in relative_parts) or path.name.lower() in IGNORED_FILES
+    hidden = any(part.startswith(".") for part in path.relative_to(folder).parts)
+    return hidden or path.name.lower() in IGNORED_FILES or is_loop_preview(path)
 
 
 @dataclass(frozen=True, slots=True)

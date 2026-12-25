@@ -8,6 +8,7 @@ from contextlib import suppress
 from pathlib import Path
 from urllib.parse import quote
 
+from reelskit.delivery.loop_preview import is_loop_preview
 from reelskit.project import beats
 from reelskit.project.used_assets import CODE_TYPES, linked_files
 
@@ -32,7 +33,8 @@ def _leads_back(folder: Path, project: Path) -> bool:
 def project_files(project: Path) -> Iterator[Path]:
     """Yield the files of the project without its results, hidden files and files that programs create again.
 
-    A linked folder counts like any other one. A folder that cannot be opened stands for its files.
+    A linked folder counts like any other one. A folder that cannot be opened stands for its files. A preview from
+    `reels loop` can also be saved next to a clip, and it is a result too.
     """
     closed: list[Path] = []
     walk = project.walk(on_error=lambda error: closed.append(Path(error.filename)), follow_symlinks=True)
@@ -42,7 +44,8 @@ def project_files(project: Path) -> Iterator[Path]:
             for name in folders
             if not (_is_ignored(name) or (folder == project and name == RESULTS) or _leads_back(folder / name, project))
         ]
-        yield from (folder / name for name in names if not _is_ignored(name))
+        files = (folder / name for name in names if not _is_ignored(name))
+        yield from (file for file in files if not is_loop_preview(file))
     yield from closed
 
 

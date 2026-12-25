@@ -141,12 +141,13 @@ reels check work/projects/my-film --json
 | `check --beats` | also `beat_distances` with `second`, `change` and `late_s`, which is below 0 for a change before its beat |
 | `list` | `projects` with the facts of every project, full names and times, and a `status`: `damaged`, `failed`, `outdated`, `unchecked` or `passed` |
 | `recommend` | `recommended` with `fps`, `size`, `width`, `height` and a reason for both, and `settings` with what a render would use |
-| `render` | `project`, `film_file`, `settings`, `engine`, `preview` with `from_s` and `to_s`; for a whole film also `file_size_mb`, `max_file_size_mb`, `loudness_lufs`, `target_lufs`, `true_peak_db` and `unexpected_parts` with `kind`, `start` and `end`. A text film also gives `voice_over_music_db`, null when it has no voice or no music |
+| `render` | `project`, `film_file`, `settings`, `engine`, `preview` with `from_s` and `to_s`; for a whole film also `file_size_mb`, `max_file_size_mb`, `loudness_lufs`, `target_lufs`, `true_peak_db` and `unexpected_parts` with `kind`, `start` and `end`. A text film also gives `voice_over_music_db`, null when it has no voice or no music. With `"loop": true` also `loop`, as below |
 | `versions` | `versions`, or one `version` with `--version`: `number`, `film`, `rendered_at`, `kit_version`, `note`, `settings`, `measured`, `commit`, `uncommitted_changes`, `sources` and `differences`; `--remove` and `--keep-last` give `to_remove` |
 | `preview-image` | `part` with `from_s` and `to_s`, `draft_reason`, `reductions`, `file_size_mb`, `max_file_size_mb`, `width`, `height`, `fps`, `detail` |
 | `review` | `film`, `file_size_mb`, `width`, `height` |
 | `notes` | `notes_file`, `about`, `kind`, and `notes` with `second`, `text`, `scene` and `scene_text` |
 | `flashing` | `film`, `limit_per_s`, and `moments` with `start_s`, `end_s`, `flashes`, `red` and `loops`; `--soften` also gives `softened` with the `film` and `moments` of the copy |
+| `loop` | `loop` with `film`, `smooth`, and the results for `picture` and `sound` |
 | `loudness` | `file`, `loudness_lufs`, `target_lufs`, `true_peak_db`, `loudness_range_lu`, and `moments` with `start` and `lufs` |
 | `wave` | `sound_source`, `scene_changes`, `change_source`, and `places` with `start`, `end`, `label` and `reason` |
 | `beats` | `music` with `file`, `from_s` and `to_s`, `tempo_bpm`, `confidence`, `beats`, `bars`; `--snap` gives `plan` with `second`, `new_second`, `change`, `frames` and `obstacle`, and the others only when it finds the beats itself |
@@ -384,6 +385,11 @@ A new command needs no code for this, because every message that it prints with 
 | `flashing.writing` | `Writing work/projects/my-film/out/my-film.soft.mp4. This can take as long as a render.` |
 | `flashing.still` | `The copy still flashes too much. Make the flashes smaller, slower or weaker in the film itself.` |
 | `flashing.disclaimer` | `this is help for the author of a film. It is not a medical test` |
+| `loop.smooth` | `loop of my-film.mp4, picture: smooth, sound: smooth` |
+| `loop.jump` | `loop of my-film.mp4, picture: clear jump, sound: click at the join` |
+| `loop.not_checked` | `the loop check stopped: cannot check my-film.mp4: it is damaged, not fully copied or not a video` |
+| `loop.not_saved` | `the loop check saved no preview: No space left on device` |
+| `loop.own_file` | `` my-film.loop.mp4 is not a preview from `reels loop`, so it is not replaced. Rename it, or choose another file for the preview: reels loop my-film.mp4 --out <file>.mp4 `` |
 | `review.newer_project` | `film.json is newer than my-film.mp4: render the film again if the client should see it` |
 | `review.other_length` | `the film lasts 2.0 s and the project says 4 s, so the page lists equal parts of the film and not its scenes` |
 | `review.too_large` | `the page is larger than 20 MB, some mailboxes will refuse it` |

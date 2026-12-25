@@ -138,8 +138,8 @@ CATALOGUE = (
     (
         "film.not_rendered",
         (
-            r"^(there is no .+, render the project first or give the path of a film"
-            r"|there is no film to review at .+: .+)$"
+            r"^(there is no .+, (render the project first or give the path of a film"
+            r"|run `reels render .+` first or name another film)|there is no film to review at .+: .+)$"
         ),
     ),
     ("film.two_files", r"(^|, so )motion\.json is rendered( and film\.json is not: |\.$)"),
@@ -286,7 +286,7 @@ CATALOGUE = (
     ("output.folder", r"^cannot save to .+, it is a folder: "),
     ("output.file_type", r"^(--out must end with [^'\n]+, not '.*'|cannot save a cover as '.*', choose a .+ file)$"),
     ("output.locked", r"^cannot (replace|save|remove) .+: close the program that has it open.*$"),
-    ("output.full_render", r"^a preview cannot replace the full render "),
+    ("output.full_render", r"^a preview cannot replace the (full render|film) .+, choose another --out$"),
     ("output.used_by_film", r"^the film uses .+, and the render would replace it\. Choose another --out$"),
     (
         "moment.outside",
@@ -472,6 +472,17 @@ CATALOGUE = (
     ("flashing.writing", r"^Writing .+\. This can take as long as a render\.$"),
     ("flashing.still", r"^The copy still flashes too much\. "),
     ("flashing.disclaimer", r"^this is help for the author of a film\. "),
+    ("loop.smooth", r"^loop of .+, picture: smooth, sound: (smooth|none)$"),
+    ("loop.jump", r"^loop of .+, picture: (smooth|small jump|clear jump), sound: [a-z ]+$"),
+    ("loop.not_checked", r"^the loop check stopped: .*$"),
+    ("loop.not_saved", r"^the loop check saved no preview: .*$"),
+    (
+        "loop.own_file",
+        (
+            r" is not a preview from `reels loop`, so it is not replaced\. Rename it, or choose another file for the "
+            r"preview: reels loop .+ --out <file>\.mp4$"
+        ),
+    ),
     ("review.newer_project", r" is newer than .+: render the film again if the client should see it$"),
     ("review.other_length", r", so the page lists equal parts of the film and not its scenes$"),
     ("review.too_large", r"^the page is larger than \d+ MB, some mailboxes will refuse it$"),
