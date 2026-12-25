@@ -11,6 +11,7 @@ from unittest import mock
 
 from reelskit.cli import console
 from reelskit.cli.app import main
+from reelskit.delivery.profiles import PLATFORMS
 from reelskit.delivery.timing import Span
 from reelskit.film.providers import FfmpegProvider
 from reelskit.integrations.events import Event, EventLog
@@ -63,6 +64,53 @@ class CommandTests(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertEqual(main(["frames", "reel", "--at", "1", value]), 2)
         self.assertEqual(self.errors.getvalue().count("outside the film, choose a moment from 0 to less than 4 s"), 4)
+
+    def test_render_cover_and_frames_refuse_the_same_projects(self) -> None:
+        page = touch(Path("page.html")).name
+        good = {"page": page, "duration": 4}
+        for motion, reel, message in (
+            (None, {}, "no motion.json or film.json in "),
+            (good | {"page": "none.html"}, {}, "motion.json: missing file none.html"),
+            (good | {"score": "none.py"}, {}, "motion.json: missing file none.py"),
+            (good | {"width": 720}, {}, "motion.json: width and height must be 1080 x 1920"),
+            (good | {"fps": 29}, {}, "motion.json: fps must be one of: "),
+            (good | {"duration": "4"}, {}, "motion.json: duration must be a number"),
+            (good, {"fps": 29}, "reel.json: fps must be one of: "),
+            (good, {"resolution": "9k"}, "reel.json: unknown resolution '9k'"),
+            (good, {"quality": "best"}, "reel.json: unknown quality 'best'"),
+        ):
+            touch(Path("reel/data/reel.json"), json.dumps(reel).encode())
+            if motion is not None:
+                touch(Path("reel/data/motion.json"), json.dumps(motion).encode())
+            for command, engine in (("render", "render"), ("cover", "still"), ("frames", "contact_sheet")):
+                options = ("--at", "1") if command == "cover" else ()
+                with (
+                    self.subTest(message=message, command=command),
+                    mock.patch(f"reelskit.motion.render.{engine}") as draw,
+                    contextlib.redirect_stderr(io.StringIO()) as errors,
+                ):
+                    self.assertEqual(main([command, "reel", *options]), 2)
+                    self.assertTrue(errors.getvalue().startswith(f"[FAIL] {message}"), errors.getvalue())
+                    draw.assert_not_called()
+
+    def test_frames_explain_that_they_need_an_animated_film(self) -> None:
+        path = touch(Path("reel/data/film.json"), b"{}")
+        self.assertEqual(main(["frames", "reel"]), 2)
+        message = f"[FAIL] reels frames works only with motion.json, and {path.parent} has only film.json: "
+        self.assertTrue(self.errors.getvalue().startswith(message), self.errors.getvalue())
+        self.assertIn("`reels cover --at 1`", self.errors.getvalue())
+
+    def test_frames_use_the_zones_of_the_platform_without_reading_the_footage(self) -> None:
+        page = touch(Path("page.html")).name
+        touch(Path("reel/data/motion.json"), json.dumps({"page": page, "duration": 4}).encode())
+        touch(Path("reel/data/reel.json"), b'{"platform": "tiktok"}')
+        with (
+            mock.patch("reelskit.delivery.settings.scan") as scan,
+            mock.patch("reelskit.motion.render.contact_sheet") as sheet,
+        ):
+            self.assertEqual(main(["frames", "reel", "--zones"]), 0)
+        scan.assert_not_called()
+        self.assertEqual(sheet.call_args.args[4], PLATFORMS["tiktok"].zones)
 
     def test_cover_explains_a_wrong_moment_format_and_project(self) -> None:
         touch(Path("reel/data/motion.json"), b'{"page": "a.html", "duration": 4}')

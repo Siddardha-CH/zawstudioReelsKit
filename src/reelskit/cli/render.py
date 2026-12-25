@@ -7,16 +7,15 @@ from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
-from reelskit.cli import console
+from reelskit.cli import checks, console
 from reelskit.cli.arguments import Commands, positive
 from reelskit.delivery.file_type import require_type
 from reelskit.delivery.profiles import QUALITIES, SIZES, Platform
-from reelskit.delivery.settings import Choice, Settings, engine_file, read_json, resolve, target_platform
+from reelskit.delivery.settings import Choice, Settings, read_json, resolve
 from reelskit.delivery.timing import Span, choose_span, require_moment
 from reelskit.film import spec as film
 from reelskit.film.providers import require_provider
 from reelskit.film.soundtrack import has_sound
-from reelskit.film.validation import validate_film
 from reelskit.integrations.events import Event, EventLog
 from reelskit.motion import render as motion_render
 from reelskit.motion import spec as motion
@@ -100,8 +99,7 @@ def _render_motion(args: argparse.Namespace, path: Path, out: Path, settings: Se
     spec = replace(motion.load_spec(path), fps=settings.fps)
     if args.fps or args.quality or "samples" not in read_json(path):
         spec = replace(spec, samples=settings.quality.samples(spec.fps, spec.shutter))
-    if problems := motion.problems(spec, root):
-        raise ValueError("; ".join(problems))
+    checks.require_renderable(spec)
     span = choose_span(args.start, args.end, spec.duration, spec.fps) if _is_preview(args) else None
     size, quality, workers = settings.size, settings.quality, args.workers or DEFAULT_WORKERS
 
@@ -116,8 +114,7 @@ def _render_film(args: argparse.Namespace, path: Path, out: Path, settings: Sett
     root = Path.cwd()
     spec = film.load_spec(path)
     spec = replace(spec, fps=settings.fps, provider=args.provider or spec.provider)
-    if problems := validate_film(spec, root):
-        raise ValueError("; ".join(problems))
+    checks.require_renderable(spec)
     provider = require_provider(spec.provider)
     span = choose_span(args.start, args.end, spec.duration_s, spec.fps) if _is_preview(args) else None
 
@@ -149,9 +146,7 @@ def _refuse_options_without_effect(args: argparse.Namespace, path: Path) -> None
 
 def _render(args: argparse.Namespace) -> int:
     project: Path = args.project_dir
-    path = engine_file(project)
-    if path is None:
-        raise FileNotFoundError(f"no motion.json or film.json in {project / 'data'}")
+    path = checks.require_engine_file(project)
     if (project / "data" / "film.json").is_file() and path.name == "motion.json":
         print(f"Note: {path.parent} has motion.json and film.json, so motion.json is rendered.")
     _refuse_options_without_effect(args, path)
@@ -173,12 +168,18 @@ def _render(args: argparse.Namespace) -> int:
 
 
 def _frames(args: argparse.Namespace) -> int:
+    """Save the review sheet. It needs no frame rate or size, so both are given and the footage is not analysed."""
     project: Path = args.project_dir
-    spec = motion.load_spec(project / "data" / "motion.json")
+    path = checks.require_engine_file(project)
+    if path.name != "motion.json":
+        advice = "look at one frame with `reels cover --at 1` or at a part with `reels render --from 0 --to 3`"
+        raise ValueError(f"reels frames works only with motion.json, and {path.parent} has only film.json: {advice}")
+    spec = motion.load_spec(path)
     times = args.at or [spec.duration * (index + 0.5) / REVIEW_FRAMES for index in range(REVIEW_FRAMES)]
     for time_s in times:
         require_moment(time_s, spec.duration)
-    platform = target_platform(read_json(project / "data" / "reel.json"))
+    checks.require_renderable(spec)
+    platform = resolve(project, Choice(spec.fps, "1080p")).platform
     zones = platform.zones if args.zones else None
     out: Path = args.out or project / "out" / "frames.png"
     require_type(out, ".png")

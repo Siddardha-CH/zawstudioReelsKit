@@ -19,7 +19,7 @@ flowchart LR
 | `reels profiles` | settings | lists the content, size, quality and platform choices |
 | `reels recommend <folder>` | settings | recommends fps and size with reasons |
 | `reels captions <folder> file.srt` | captions | imports an SRT file to `data/captions.json` and checks its timing; without a file it checks the saved captions |
-| `reels frames <folder> --at 1 2 3` | review | saves a sheet of frames to `out/frames.png`; `--zones` shades what the platform covers |
+| `reels frames <folder> --at 1 2 3` | review | saves a sheet of frames of a film with `motion.json` to `out/frames.png`; `--zones` shades what the platform covers |
 | `reels render <folder>` | render | validates the spec, renders the MP4 to `out/`, checks its size and measures loudness |
 | `reels render <folder> --from 4 --to 8` | review | renders one range with its sound to `out/<name>.preview.mp4` and never replaces the full render |
 | `reels cover <folder> --at 2.5 --grid` | publishing | saves a PNG or JPEG cover at the output size, and the part that a 3:4 profile grid shows |
@@ -77,7 +77,10 @@ The loudness target of a film is `audio_lufs` in `motion.json` or `film.json`.
 | `shutter` | no | fraction of the frame with an open shutter, from 0 to 1 |
 | `audio_lufs` | no | default −14 |
 
-When a project has both files, `reels render` uses `motion.json`.
+When a project has both files, `reels render` uses `motion.json`. `reels cover` and `reels frames` do the same.
+
+These three commands check the project before they draw: `reel.json`, the rules of the film file, and every file that it names.
+`reels frames` needs `motion.json`. For a project with only `film.json` it stops and names the commands to use instead.
 
 ## `data/film.json`
 
