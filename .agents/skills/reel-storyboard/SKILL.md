@@ -18,6 +18,7 @@ A storyboard is a list of timed scenes. Every scene has one job.
 ## Rules
 
 - **The first 2 to 3 seconds** show the topic. Do not start with a logo or a long intro.
+- **The opening line** chosen with `reel-hook-writer` stands word for word in the first row, and its payoff keeps a row of its own.
 - **Something changes every 2 to 4 seconds:** the shot, the text or the direction of movement.
 - **On-screen text** stays in the safe area (`reel-safe-margins`), with a few words per line at most.
 - **Tone and content** come from the brief. Do not add promises the user did not make.
@@ -26,4 +27,4 @@ A storyboard is a list of timed scenes. Every scene has one job.
 
 ## Approval
 
-Show the table and ask whether to change anything. Move to animation and editing only after approval.
+Show the table and ask whether to change anything. Save the approved table in `brief.md`, below the answers. Move to animation and editing only after approval.

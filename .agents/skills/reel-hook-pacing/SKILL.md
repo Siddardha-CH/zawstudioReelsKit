@@ -12,6 +12,7 @@ Goal: the viewer understands the topic within 2 seconds and keeps getting new re
 ## Steps
 
 1. **Write the promise in 3 to 6 words.** That is the hook. A logo, a greeting or "about us" is not.
+   `reel-hook-writer` prepares three openings to choose from.
 2. **Choose the tempo before the picture.** A beat is `60 / BPM` seconds and a bar is 4 beats. At 120 BPM a beat takes 0.5 s and a bar 2 s.
 3. **Draw the grid.** Every cut and every text hit lands on a beat or half a beat:
 

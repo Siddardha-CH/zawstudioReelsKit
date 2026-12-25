@@ -1,0 +1,1 @@
+The new skill `reel-hook-writer` writes ten opening lines of different kinds in Polish or English, compares them with the brief and prepares the first three seconds of the best three. A person chooses one, and it goes to the first row of the scene table in `brief.md`. The skill refuses numbers and quotes without a source.

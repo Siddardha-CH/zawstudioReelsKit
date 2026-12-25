@@ -13,7 +13,7 @@ Goal: a film that convinces and looks like the brand. This skill joins the other
 
 1. **Brand.** Open the website and note colors, fonts, tone, services, numbers and the call to action. Mark gaps as `[to be completed]`.
 2. **Project.** Run `reels init <slug>` if the folder does not exist, then fill in `brief.md` (`reel-brief`). The new project holds a sample film to replace.
-3. **Hook and time grid:** `reel-hook-pacing`.
+3. **Hook and time grid:** `reel-hook-writer` for the opening line, then `reel-hook-pacing`.
 4. **Sound:** `reel-sound-design`. It comes before the picture because it sets the cuts.
 5. **Picture:** `reel-motion-design`, and `reel-transitions-typography` for joining scenes.
 6. **Check:** `reels check work/projects/<slug>` and `reels frames work/projects/<slug>`.
