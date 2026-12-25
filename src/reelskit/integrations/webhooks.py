@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import hmac
+import io
 import json
 import socket
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Buffer, Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, NamedTuple, override
 
@@ -15,6 +17,8 @@ from reelskit.loopback import LoopbackServer
 SIGNATURE_HEADER = "X-Reels-Signature"
 TOLERANCE_S = 300
 MAX_BODY_BYTES = 64 * 1024
+REQUEST_LIMIT_S = 5.0
+CLOSE_LIMIT_S = 1.0
 ALLOWED_TYPES = frozenset({"project.created", "render.started", "render.finished", "asset.updated"})
 OUTSIDE_WINDOW = "the signature is outside the time window (possible replay)"
 
@@ -23,6 +27,12 @@ class WebhookError(ValueError):
     """Invalid webhook payload."""
 
     status = 400
+
+
+class RequestTimeoutError(WebhookError):
+    """Request that did not arrive completely in time."""
+
+    status = 408
 
 
 class SignatureError(WebhookError):
@@ -103,7 +113,38 @@ def parse_event(body: bytes) -> dict[str, Any]:
     return event
 
 
+class RequestReader(io.RawIOBase):
+    """Read from a client with one limit for everything, so that sending byte by byte does not extend it.
+
+    A connection that the client broke off reads as the end of the data.
+    """
+
+    def __init__(self, connection: socket.socket, limit_s: float) -> None:
+        super().__init__()
+        self._connection = connection
+        self._limit_s = limit_s
+        self._end = time.monotonic() + limit_s
+
+    @override
+    def readable(self) -> bool:
+        return True
+
+    @override
+    def readinto(self, buffer: Buffer, /) -> int:
+        try:
+            remaining = self._end - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError
+            self._connection.settimeout(remaining)
+            return self._connection.recv_into(buffer)
+        except TimeoutError:
+            raise RequestTimeoutError(f"the whole request must arrive within {self._limit_s:g} s") from None
+        except ConnectionError:
+            return 0
+
+
 class WebhookHandler(BaseHTTPRequestHandler):
+    request_limit_s: float = REQUEST_LIMIT_S
     secret: bytes = b""
     on_event: Callable[[dict[str, Any]], None] = staticmethod(lambda event: None)
     used: UsedSignatures = UsedSignatures()
@@ -136,13 +177,44 @@ class WebhookHandler(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args: object) -> None:
         return
 
+    @override
+    def setup(self) -> None:
+        super().setup()
+        self.rfile.close()
+        self.rfile = io.BufferedReader(RequestReader(self.connection, self.request_limit_s))
+
+    @override
+    def handle(self) -> None:
+        try:
+            super().handle()
+        except RequestTimeoutError as error:
+            self.requestline = self.request_version = ""
+            self._reply(error.status, str(error))
+
+    @override
+    def finish(self) -> None:
+        """Read the rest for a moment, because closing with unread bytes can destroy the answer on its way."""
+        super().finish()
+        with contextlib.suppress(OSError, RequestTimeoutError):
+            self.connection.shutdown(socket.SHUT_WR)
+            unread = RequestReader(self.connection, CLOSE_LIMIT_S)
+            while unread.read(MAX_BODY_BYTES):
+                pass
+
+    @override
+    def send_error(self, code: int, message: str | None = None, explain: str | None = None) -> None:
+        with contextlib.suppress(OSError):
+            super().send_error(code, message, explain)
+
     def _reply(self, status: int, message: str) -> None:
         payload = json.dumps({"status": message}, ensure_ascii=False).encode()
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(payload)))
-        self.end_headers()
-        self.wfile.write(payload)
+        with contextlib.suppress(OSError):
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(payload)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(payload)
 
 
 class LoopbackServerV6(LoopbackServer):

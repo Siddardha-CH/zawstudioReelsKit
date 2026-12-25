@@ -32,6 +32,7 @@ reels webhook serve --port 8765
 |---|---|
 | `202` | accepted |
 | `400` | invalid JSON, unknown type or invalid `Content-Length` |
+| `408` | the whole request did not arrive within 5 s |
 | `401` | missing or wrong signature, or a time outside the window |
 | `409` | the signature was already used, nothing is written |
 | `413` | body larger than 64 KiB |
@@ -49,6 +50,8 @@ reels webhook serve --port 8765
 - The receiver binds only to `127.0.0.1`, `localhost` or `::1` (IPv6), chosen with `--host`, and refuses every other address.
 - External access needs a TLS proxy outside this repository.
 - The secret never reaches the logs. See [05-access-tokens.md](05-access-tokens.md).
+- The 5 s limit starts with the connection and covers the request line, the headers and the body together. Sending byte by byte does not extend it. Other requests are answered in the meantime.
+- Every answer closes the connection. The receiver first discards for up to 1 s what the sender still sends, so the answer is not lost when it comes before the end of the body, as with `408` and `413`.
 
 ## Signing a message in Python
 

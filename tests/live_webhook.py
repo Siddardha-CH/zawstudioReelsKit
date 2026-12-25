@@ -68,6 +68,15 @@ class WebhookProcessTests(LiveTestCase):
         events = self.reels("events")
         self.assertEqual(events.count("webhook_received"), 1)
 
+    def test_incomplete_request_is_closed_while_others_are_answered(self) -> None:
+        body = json.dumps({"type": "render.started", "data": {"project": "live"}}).encode()
+        with self.receiver(), socket.create_connection(("127.0.0.1", self.port), timeout=10) as incomplete:
+            incomplete.sendall(b"POST / HTTP/1.1\r\nContent-Length: 100\r\n\r\nabc")
+            self.assertEqual(self.post(body, sign(self.secret.encode(), body, int(time.time()))), 202)
+            with incomplete.makefile("rb") as stream:
+                self.assertIn(b" 408 ", stream.read())
+        self.assertEqual(self.reels("events").count("webhook_received"), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

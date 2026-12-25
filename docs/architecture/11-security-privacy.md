@@ -11,6 +11,7 @@ The project handles footage, client data and tokens. The rule is simple: what do
 | forged webhook | HMAC-SHA256 with constant-time comparison | `integrations/webhooks.py` |
 | replayed webhook | 300 s time window, each signature is accepted once until the receiver restarts | `integrations/webhooks.py` |
 | oversized body | 64 KiB limit | `integrations/webhooks.py` |
+| incomplete or very slow request | 5 s limit for the whole request | `integrations/webhooks.py` |
 | receiver exposed to the network | loopback only | `integrations/webhooks.py` |
 | path traversal in assets | relative paths without `..` | `project/assets.py` |
 | publishing private projects | `work/` is outside git, `privacy` check in `reels ci` | `.gitignore`, `ci.py` |

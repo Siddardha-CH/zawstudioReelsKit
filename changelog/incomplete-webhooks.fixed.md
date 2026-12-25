@@ -1,0 +1,1 @@
+`reels webhook serve` answers `408` and closes the connection when a whole request does not arrive within 5 seconds, instead of waiting without an end. A sender that breaks off no longer causes a Python traceback, and the answers `400` and `413` also reach a sender that is still sending.
