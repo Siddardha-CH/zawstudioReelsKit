@@ -1,1 +1,0 @@
-A wrong `--out` stops `reels render` and `reels frames` at once instead of after the whole render: `render` needs a name that ends with `.mp4` and `frames` one that ends with `.png`. A folder given as `--out` gets its own message, also in `reels cover`, which checks the name of its `--grid` picture too.

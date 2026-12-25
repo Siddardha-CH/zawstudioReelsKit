@@ -1,1 +1,0 @@
-A mistake in the `score` of an animated film gives a short message with the file, the line and the reason instead of a traceback, and `reels check` refuses a score that is not a Python file, such as an MP3.

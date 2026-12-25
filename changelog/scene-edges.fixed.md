@@ -1,1 +1,0 @@
-Text in `film.json` with `fade_s: 0` is fully visible from the first frame of its scene, so the film and a cover saved at 0 s no longer start empty. When one scene ends and the next starts at the same second, that frame shows only the new scene.

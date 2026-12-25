@@ -1,1 +1,0 @@
-`reels frames` makes the same project checks as `reels render` and `reels cover`: a missing film page is reported at once instead of after 30 seconds, and a project with only `film.json` gets a clear message.

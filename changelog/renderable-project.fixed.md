@@ -1,1 +1,0 @@
-`reels init` creates a project with a short sample film, so `reels render` works at once, and prints the next steps: render it, fill in `brief.md`, change the animation in `film/` and run `reels check`. `reels check` warns when a project has no film file or has both `motion.json` and `film.json`.

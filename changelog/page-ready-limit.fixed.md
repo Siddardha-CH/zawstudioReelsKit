@@ -1,1 +1,0 @@
-`reels render`, `reels frames` and `reels cover` no longer wait for ever for an animated film whose `ready` never finishes. They stop after 30 s and list the requests that are still open, and a rejected `ready` gives its reason instead of a Python traceback. A page that does not load within 30 s because of a slow script or picture is explained in the same way.

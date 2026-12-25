@@ -1,1 +1,0 @@
-`reels webhook serve` accepts each signed request once: the same signature again gets `409` and writes no event. A new event needs a new signature, so give it a new timestamp or something unique in `data`.

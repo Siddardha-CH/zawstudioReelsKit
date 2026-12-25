@@ -1,1 +1,0 @@
-`reels render`, `reels frames` and `reels cover` stop when a picture, font, script, style or data file of an animated film cannot be loaded, and name every missing file with its status, for example `cannot load missing.png (status 404)`. Before, the film was made without the file and no error was shown.
