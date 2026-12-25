@@ -9,6 +9,7 @@ from pathlib import Path
 
 from reelskit.cli import console
 from reelskit.cli.arguments import Commands, positive
+from reelskit.delivery.file_type import require_type
 from reelskit.delivery.profiles import QUALITIES, SIZES, Platform
 from reelskit.delivery.settings import Choice, Settings, engine_file, read_json, resolve, target_platform
 from reelskit.delivery.timing import Span, choose_span, require_moment
@@ -155,6 +156,7 @@ def _render(args: argparse.Namespace) -> int:
         print(f"Note: {path.parent} has motion.json and film.json, so motion.json is rendered.")
     _refuse_options_without_effect(args, path)
     out = _output(args)
+    require_type(out, ".mp4")
     settings = resolve(project, Choice(args.fps, args.size, args.quality))
     for problem in settings.footage_warnings:
         console.warning(problem)
@@ -178,7 +180,9 @@ def _frames(args: argparse.Namespace) -> int:
         require_moment(time_s, spec.duration)
     platform = target_platform(read_json(project / "data" / "reel.json"))
     zones = platform.zones if args.zones else None
-    out = motion_render.contact_sheet(spec, Path.cwd(), times, args.out or project / "out" / "frames.png", zones)
+    out: Path = args.out or project / "out" / "frames.png"
+    require_type(out, ".png")
+    motion_render.contact_sheet(spec, Path.cwd(), times, out, zones)
     console.success(f"saved a sheet of {len(times)} frames: {out}")
     return 0
 

@@ -8,6 +8,7 @@ from pathlib import Path
 from reelskit.cli import console
 from reelskit.cli.arguments import Commands
 from reelskit.delivery import stills
+from reelskit.delivery.file_type import refuse_folder
 from reelskit.delivery.profiles import SIZES, Size
 from reelskit.delivery.settings import Choice, engine_file, resolve
 from reelskit.delivery.timing import frame_at, require_moment
@@ -45,6 +46,8 @@ def _cover(args: argparse.Namespace) -> int:
     if path is None:
         raise FileNotFoundError(f"no motion.json or film.json in {project / 'data'}")
     out: Path = args.out or project / "out" / "cover.png"
+    if args.grid:
+        refuse_folder(stills.grid_file(out), stills.FORMATS)
     stills.require_format(out)
     settings = resolve(project, _choice(path, args.size))
     for problem in settings.footage_warnings:

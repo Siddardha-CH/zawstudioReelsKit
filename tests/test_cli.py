@@ -75,6 +75,40 @@ class CommandTests(unittest.TestCase):
                 self.assertEqual(main(["cover", project, *options]), 2)
                 self.assertIn(message, self.errors.getvalue())
 
+    def test_cover_refuses_a_folder(self) -> None:
+        touch(Path("reel/data/motion.json"), b'{"page": "a.html", "duration": 4}')
+        for name in ("covers", "covers.png"):
+            Path(name).mkdir()
+            with self.subTest(name=name):
+                self.assertEqual(main(["cover", "reel", "--at", "1", "--out", name]), 2)
+                message = (
+                    f"cannot save to {name}, it is a folder: give --out a file name that ends with .png, .jpg, .jpeg"
+                )
+                self.assertIn(message, self.errors.getvalue())
+
+    def test_cover_refuses_a_folder_named_like_its_grid_file(self) -> None:
+        touch(Path("reel/data/motion.json"), b'{"page": "a.html", "duration": 4}')
+        Path("cover.grid.png").mkdir()
+        self.assertEqual(main(["cover", "reel", "--at", "1", "--out", "cover.png", "--grid"]), 2)
+        self.assertIn("cannot save to cover.grid.png, it is a folder", self.errors.getvalue())
+
+    def test_frames_refuse_a_wrong_output_before_the_browser_starts(self) -> None:
+        touch(Path("a.html"))
+        touch(Path("reel/data/motion.json"), b'{"page": "a.html", "duration": 4}')
+        Path("sheets.png").mkdir()
+        with mock.patch("reelskit.motion.render.contact_sheet") as sheet:
+            for name, message in (
+                ("sheet.txt", "--out must end with .png, not 'sheet.txt'"),
+                ("sheet", "--out must end with .png, not 'sheet'"),
+                ("sheets.png", "cannot save to sheets.png, it is a folder: give --out a file name that ends with .png"),
+            ):
+                with self.subTest(name=name):
+                    self.assertEqual(main(["frames", "reel", "--out", name]), 2)
+                    self.assertIn(message, self.errors.getvalue())
+            sheet.assert_not_called()
+            self.assertEqual(main(["frames", "reel", "--out", "SHEET.PNG"]), 0)
+            self.assertEqual(sheet.call_args.args[3], Path("SHEET.PNG"))
+
     def test_render_needs_at_least_one_worker(self) -> None:
         for value in ("0", "-2", "two"):
             with self.subTest(value=value), self.assertRaises(SystemExit) as stopped:
@@ -324,6 +358,21 @@ class RenderEventTests(unittest.TestCase):
         self.assertEqual(self.job.call_args.args[-1], Span(30, 90, 30))
         details = events[-1]["properties"]
         self.assertEqual((details["preview"], details["from"], details["to"]), (True, 1, 3))
+
+    def test_wrong_output_stops_before_the_render_and_its_events(self) -> None:
+        for name in ("films", "films.mp4"):
+            Path(name).mkdir()
+        for name in ("film.xyz", "film", "films", "films.mp4"):
+            for preview in ((), ("--from", "1", "--to", "3")):
+                with self.subTest(name=name, preview=preview), contextlib.redirect_stderr(io.StringIO()) as errors:
+                    self.assertEqual(self.render(None, "--out", name, *preview), [])
+                    self.assertEqual(self.code, 2)
+                    self.job.assert_not_called()
+                    self.assertRegex(errors.getvalue(), r"--out must end with \.mp4|a folder: .* ends with \.mp4")
+
+    def test_output_type_in_upper_case_is_rendered(self) -> None:
+        events = self.render([touch(Path("FILM.MP4"))], "--out", "FILM.MP4")
+        self.assertEqual((self.code, events[-1]["event"]), (0, "render_finished"))
 
     def test_preview_refuses_the_full_file_and_a_wrong_range(self) -> None:
         full = str(workspace.PROJECTS / "reel" / "out" / "reel.mp4")
