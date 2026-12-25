@@ -29,7 +29,7 @@
     <h1>9:16 reels your AI agent makes with you, step by step.</h1>
     <p>ZAWStudio Reels Kit is a set of skills, tools and CI checks for Claude Code and Codex. It guides you from the brief to the final cut
        and checks safe margins, format and −14 LUFS loudness for you.</p>
-    <a class="cta" href="https://github.com/">View on GitHub</a>
+    <a class="cta" href="https://github.com/zawstudiodev/zawstudioReelsKit">View on GitHub</a>
   </header>
 
   <section>
@@ -49,12 +49,14 @@
     <h2>Quick start</h2>
     <pre><code>git clone https://github.com/zawstudiodev/zawstudioReelsKit.git
 cd zawstudioReelsKit
-python -m venv .venv
+py -3.14 -m venv .venv
 .venv\Scripts\activate
-python -m pip install -e .
+python -m pip install -e ".[motion]"
+playwright install chromium
+reels doctor
 reels init summer-in-gdansk
 reels check work/projects/summer-in-gdansk</code></pre>
-    <p>Requires Python 3.14 and ffmpeg in PATH. See the README for details.</p>
+    <p>These commands are for Windows. They need Python 3.14 and ffmpeg in PATH. The <a href="https://github.com/zawstudiodev/zawstudioReelsKit#install">README</a> installs both and has the commands for macOS and Linux.</p>
   </section>
 
   <footer>

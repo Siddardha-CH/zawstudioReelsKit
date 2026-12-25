@@ -1,4 +1,5 @@
 import contextlib
+import html
 import io
 import re
 import tempfile
@@ -10,6 +11,7 @@ from reelskit.motion.render import PACKAGES_FIX
 from support import ROOT, load_script
 
 readme_install = load_script("readme_install")
+REPOSITORY = "https://github.com/zawstudiodev/zawstudioReelsKit"
 
 
 class ReadmeInstallTests(unittest.TestCase):
@@ -51,6 +53,14 @@ class ReadmeInstallTests(unittest.TestCase):
         for name in ("brief.md", "film/"):
             self.assertIn(name, output.getvalue())
             self.assertIn(f"`{name}`", section)
+
+    def test_the_site_installs_the_kit_like_the_readme(self) -> None:
+        page = (ROOT / "site" / "index.html").read_text(encoding="utf-8")
+        shown = html.unescape(page.partition("<pre><code>")[2].partition("</code></pre>")[0]).splitlines()
+        project = readme_install.code_block(self.readme, "### Windows").partition("\n\n")[2].splitlines()
+        self.assertEqual(shown[2 : 2 + len(project)], project)
+        links = re.findall(r'href="(https://github\.com/[^"]*)"', page)
+        self.assertEqual({link.partition("#")[0] for link in links}, {REPOSITORY})
 
     def test_windows_stops_at_the_first_failed_command(self) -> None:
         for line in readme_install.commands(self.readme, "windows", "project"):
