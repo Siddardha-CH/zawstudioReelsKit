@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import math
+import os
 import time
 from collections.abc import Callable
 from dataclasses import replace
@@ -88,6 +89,12 @@ def _logged(project: str, provider: str, settings: Settings, span: Span | None, 
     return result
 
 
+def _project_name(args: argparse.Namespace) -> str:
+    """Name the project after its folder, also when the path is ``.`` or ends with ``..``."""
+    project: Path = args.project_dir
+    return os.path.basename(os.path.abspath(project))
+
+
 def _is_preview(args: argparse.Namespace) -> bool:
     return args.start is not None or args.end is not None
 
@@ -116,7 +123,7 @@ def _render_motion(args: argparse.Namespace, path: Path, out: Path, settings: Se
             spec, root, out, size=size, quality=quality, workers=workers, span=span, on_length=warn
         )
 
-    _logged(args.project_dir.name, "motion", settings, span, job)
+    _logged(_project_name(args), "motion", settings, span, job)
     return spec.audio_lufs if spec.score is not None and _measures_loudness(args) else None
 
 
@@ -132,13 +139,13 @@ def _render_film(args: argparse.Namespace, path: Path, out: Path, settings: Sett
     def job() -> Path:
         return provider.render(spec, root, out, settings.size, settings.quality, span)
 
-    _logged(args.project_dir.name, provider.name, settings, span, job)
+    _logged(_project_name(args), provider.name, settings, span, job)
     return spec.expected_lufs if _measures_loudness(args) and has_sound(out) else None
 
 
 def _output(args: argparse.Namespace) -> Path:
     """Choose the MP4 file. A preview never replaces the full render."""
-    folder, name = args.project_dir / "out", args.project_dir.name
+    folder, name = args.project_dir / "out", _project_name(args)
     full: Path = folder / f"{name}.mp4"
     if not _is_preview(args):
         return args.out or full

@@ -437,12 +437,12 @@ class RenderEventTests(unittest.TestCase):
         config = json.loads(path.read_text(encoding="utf-8")) | {"duration_s": seconds}
         path.write_text(json.dumps(config), encoding="utf-8")
 
-    def render(self, outcome: Any, *options: str) -> list[dict[str, Any]]:
+    def render(self, outcome: Any, *options: str, folder: str = "") -> list[dict[str, Any]]:
         with (
             mock.patch.object(FfmpegProvider, "available", return_value=True),
             mock.patch.object(FfmpegProvider, "render", side_effect=outcome) as self.job,
         ):
-            self.code = main(["render", str(workspace.PROJECTS / "reel"), "--skip-loudness", *options])
+            self.code = main(["render", folder or str(workspace.PROJECTS / "reel"), "--skip-loudness", *options])
         return EventLog(workspace.EVENTS).read()
 
     def test_preview_goes_to_its_own_file(self) -> None:
@@ -468,6 +468,17 @@ class RenderEventTests(unittest.TestCase):
     def test_output_type_in_upper_case_is_rendered(self) -> None:
         events = self.render([touch(Path("FILM.MP4"))], "--out", "FILM.MP4")
         self.assertEqual((self.code, events[-1]["event"]), (0, "render_finished"))
+
+    def test_project_in_the_current_folder_keeps_its_name(self) -> None:
+        self.enterContext(contextlib.chdir(workspace.PROJECTS / "reel"))
+        touch(Path("Main.ttf"))
+        touch(Path("out/reel.mp4"))
+        for folder in (".", str(Path("data", ".."))):
+            with self.subTest(folder=folder):
+                events = self.render(lambda *arguments: arguments[2], folder=folder)
+                self.assertEqual(self.code, 0)
+                self.assertEqual(self.job.call_args.args[2].name, "reel.mp4")
+                self.assertEqual(events[-1]["project"], "reel")
 
     def test_preview_refuses_the_full_file_and_a_wrong_range(self) -> None:
         full = str(workspace.PROJECTS / "reel" / "out" / "reel.mp4")
