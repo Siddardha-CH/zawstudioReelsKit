@@ -58,6 +58,7 @@ Goal: a film where everything has weight, depth and a reason to move.
 - Text and key elements stay between x 130 and 950 px (`reel-safe-margins`).
 - Set the same length in `duration_s` of `reel.json`, `duration` of `motion.json` and `createFilm`. A `[WARN]` about different film lengths names the places to correct.
 - Leave `fps` and `samples` out of `motion.json`. `reel-render-settings` chooses them, and `--quality draft` gives a fast preview.
+- Keep fonts, photos and scripts in the project. An internet address in the page stops the render, and `allow_network` in `motion.json` is only for a user who asks for it.
 - Three.js: call `renderer.setPixelRatio(devicePixelRatio)`, so that 3D stays sharp in 4K.
 - **Logo:** keep the flat mark in its own colors. Move the camera, light or background, not the shape. Avoid thick extrusion, glossy or
   glowing material, colored side lights, endless swinging and light streaks. They look like a cheap ad.

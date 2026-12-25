@@ -13,10 +13,38 @@ The project handles footage, client data and tokens. The rule is simple: what do
 | oversized body | 64 KiB limit | `integrations/webhooks.py` |
 | incomplete or very slow request | 5 s limit for the whole request | `integrations/webhooks.py` |
 | receiver exposed to the network | loopback only | `integrations/webhooks.py` |
+| film page that loads or sends something over the internet | blocked unless `motion.json` allows the address | `motion/network.py` |
 | path traversal in assets | relative paths without `..` | `project/assets.py` |
 | publishing private projects | `work/` is outside git, `privacy` check in `reels ci` | `.gitignore`, `ci.py` |
 | committed recordings or secrets | ignored `out/`, `*.mp4`, `*.wav`, `cookies.txt`, `.env` | `.gitignore` |
 | unwanted publishing | no publishing code, consent required by the skills | `AGENTS.md` |
+
+## Network access of a film page
+
+A page of the `motion` engine can reach only the files of the film. When it asks for any other address, `reels render`, `reels frames` and `reels cover` stop and name the address and the fix:
+
+```text
+[FAIL] the film page did not start: blocked https://fonts.example/inter.woff2 (download it to work/assets/fonts and run reels assets scan). Or allow it in motion.json with "allow_network": ["https://fonts.example"]
+```
+
+A film that uses the internet can look different tomorrow, and its page can send out what it reads. When you still need an address, allow it in `data/motion.json`:
+
+```json
+{ "page": "work/projects/my-film/film/index.html", "duration": 12, "allow_network": ["https://example.com"] }
+```
+
+- An entry is a scheme and a host, and a port when it is not the usual one. It opens only that host and port, also for WebSocket. A path or a wildcard is refused.
+- Every render, review sheet and cover names the allowed addresses in a `[WARN]` line.
+- A redirect from an allowed address to another one is blocked. So is another program on your computer, because `127.0.0.1` with a different port is outside the film.
+- The browser reaches an allowed address directly, not through the proxy of your system.
+
+The browser itself keeps the rule. It starts with a proxy that refuses every request, and only the film and the allowed addresses go around it ([bypass rules](https://chromium.googlesource.com/chromium/src/+/HEAD/net/docs/proxy.md), checked on 2026-12-25).
+It does not look up other names, and WebRTC cannot use UDP. The block therefore holds for scripts, fonts, images, `fetch`, WebSocket, workers, frames and popups, and the files of the film take no detour.
+
+Two things are not covered:
+
+- `score.py` is a normal Python program and can use the network.
+- [HyperFrames](03-providers.md#hyperframes-optional-tested) starts its own browser and downloads online media itself. Version 0.10.63 has no option to turn this off, so keep the files of such a film in the project.
 
 ## Rules for contributors
 

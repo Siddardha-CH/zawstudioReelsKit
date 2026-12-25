@@ -1,0 +1,1 @@
+A film page can no longer reach the internet or another local server during `reels render`, `reels frames` and `reels cover`: the command stops and names the address and the fix. A film that needs an address allows it in `motion.json` with `"allow_network": ["https://example.com"]`.

@@ -6,13 +6,15 @@ import shutil
 import socket
 import subprocess
 import sys
+import threading
 import time
 import unittest
 from collections.abc import Callable
 from dataclasses import asdict, replace
+from http.server import BaseHTTPRequestHandler
 from math import log10
 from pathlib import Path
-from typing import Any
+from typing import Any, override
 from unittest import mock
 
 from live_support import (
@@ -34,6 +36,7 @@ from reelskit.delivery.timing import Span
 from reelskit.film import ffmpeg
 from reelskit.film.font import load_font
 from reelskit.film.spec import load_spec
+from reelskit.loopback import LoopbackServer
 from reelskit.motion import render as motion
 from reelskit.motion.camera import MotionError
 from reelskit.motion.server import serve
@@ -77,6 +80,22 @@ document.fonts.load('1em None').catch(() => {});
 fetch('favicon.ico');
 window.film = { ready: fetch('../data/none.json'), seek() {} };
 </script></body></html>
+"""
+EVERY_WAY_OUT = """
+const worker = new Blob(["fetch('OUTSIDE/worker'); new WebSocket('OUTSIDE/worker-socket'.replace('http', 'ws'))"]);
+const frame = document.body.appendChild(document.createElement('iframe'));
+frame.src = 'OUTSIDE/frame';
+new Image().src = 'OUTSIDE/image';
+fetch('OUTSIDE/fetch').catch(() => {});
+new WebSocket('OUTSIDE/socket'.replace('http', 'ws'));
+new EventSource('OUTSIDE/events');
+new Worker(URL.createObjectURL(worker));
+navigator.sendBeacon('OUTSIDE/beacon', 'text');
+open('OUTSIDE/popup');
+const call = new RTCPeerConnection({ iceServers: [{ urls: 'stun:127.0.0.1:UDP' }] });
+call.createDataChannel('data');
+call.createOffer().then((offer) => call.setLocalDescription(offer));
+window.film = { ready: new Promise((resolve) => setTimeout(resolve, 1000)), seek() {} };
 """
 LATE_FILE = """
 window.film = { seek(t) { document.body.style.background = t >= 1 ? 'url(late.png)' : ''; } };
@@ -1462,8 +1481,10 @@ class MotionFilmTests(LiveTestCase):
 
     def test_page_that_never_gets_ready_is_explained(self) -> None:
         silent = self.enterContext(socket.create_server(("127.0.0.1", 0)))
-        address = f"http://127.0.0.1:{silent.getsockname()[1]}/slow.json"
-        self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 3})
+        server = f"http://127.0.0.1:{silent.getsockname()[1]}"
+        address = f"{server}/slow.json"
+        spec = {"page": self.page, "duration": 3, "allow_network": [server]}
+        self.write("work/projects/motion/data/motion.json", spec)
         late = "[FAIL] the film page did not start: window.film.ready did not finish within 1 s."
         for command, ready, code, expected in (
             ("render", "ready: new Promise(() => {}),", 2, f"{late} No request is open, so check the promises"),
@@ -1540,6 +1561,99 @@ class LoudnessTests(LiveTestCase):
         ):
             with self.subTest(source=source):
                 self.assertIn(reason, self.reels("loudness", self.sound("tone.wav", source), code=1))
+
+
+class FilmNetworkTests(LiveTestCase):
+    """Local servers stand for the internet, because another port on this computer is outside the film as well."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.reels("init", "motion")
+        self.project = self.root / "work/projects/motion"
+
+    def outside(self) -> tuple[str, list[str]]:
+        """Start a server that answers with a color, and return its address and the paths that it was asked for."""
+        asked: list[str] = []
+
+        class Outside(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                asked.append(self.path)
+                target = self.path.partition("?to=")[2]
+                self.send_response(302 if target else 200)
+                if target:
+                    self.send_header("Location", target)
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.end_headers()
+                self.wfile.write(b"rgb(0, 200, 83)")
+
+            do_POST = do_GET
+
+            @override
+            def log_message(self, format: str, *args: object) -> None:
+                return
+
+        server = LoopbackServer(("127.0.0.1", 0), Outside)
+        self.addCleanup(server.server_close)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+        return f"http://127.0.0.1:{server.server_port}", asked
+
+    def film(self, script: str, *allowed: str) -> None:
+        spec = {"page": "work/projects/motion/film/index.html", "duration": 3}
+        self.write("work/projects/motion/data/motion.json", spec | ({"allow_network": allowed} if allowed else {}))
+        self.write("work/projects/motion/film/film.js", script)
+
+    def test_online_font_stops_every_command_with_one_clear_error(self) -> None:
+        self.film("window.film = { ready: document.fonts.load('1em Online'), seek() {} };")
+        font = "https://fonts.example/online.woff2"
+        style = f"@font-face {{ font-family: Online; src: url({font}); }}"
+        self.write("work/projects/motion/film/style.css", style)
+        for command in (("render", "--quality", "draft", "--workers", "2"), ("frames",), ("cover", "--at", "1")):
+            with self.subTest(command=command[0]):
+                self.assertEqual(
+                    self.reels(command[0], self.project, *command[1:], code=2).splitlines()[-1],
+                    f"[FAIL] the film page did not start: blocked {font} (download it to work/assets/fonts and run "
+                    'reels assets scan). Or allow it in motion.json with "allow_network": ["https://fonts.example"]',
+                )
+        self.assertEqual(list((self.project / "out").glob("*.*")), [])
+
+    def test_page_has_no_way_to_another_server(self) -> None:
+        server, asked = self.outside()
+        packets = self.enterContext(socket.socket(socket.AF_INET, socket.SOCK_DGRAM))
+        packets.bind(("127.0.0.1", 0))
+        packets.setblocking(False)
+        self.film(EVERY_WAY_OUT.replace("OUTSIDE", server).replace("UDP", str(packets.getsockname()[1])))
+        output = self.reels("frames", self.project, "--at", "1", code=2)
+        self.assertIn(f"blocked {server}/", output)
+        self.assertEqual(asked, [])
+        self.assertRaises(BlockingIOError, packets.recv, 1)
+
+    def test_allowed_server_is_used_and_named(self) -> None:
+        server, asked = self.outside()
+        self.film(
+            f"""
+            const answer = new Promise((resolve) => {{
+              new WebSocket('{server.replace("http", "ws")}/socket').onclose = resolve;
+            }});
+            const color = fetch('{server}/color').then((response) => response.text());
+            const paint = (value) => {{ document.body.style.background = value; }};
+            window.film = {{ ready: Promise.all([color.then(paint), answer]), seek() {{}} }};
+            """,
+            server,
+        )
+        output = self.reels("cover", self.project, "--at", "1", "--out", self.root / "cover.png")
+        self.assertIn(f"[WARN] motion.json allows the film page to use {server}\n", output)
+        self.assertEqual(sorted(asked), ["/color", "/socket"])
+        (color,) = shown_colors(self.root / "cover.png", 0, [(540, 100)])
+        self.assertLess(max(abs(a - b) for a, b in zip(color, (0, 200, 83), strict=True)), 4, color)
+
+    def test_allowed_server_cannot_redirect_to_another_one(self) -> None:
+        (server, _), (other, asked) = self.outside(), self.outside()
+        self.film(f"window.film = {{ ready: fetch('{server}/a?to={other}/data.json'), seek() {{}} }};", server)
+        output = self.reels("frames", self.project, "--at", "1", code=2)
+        self.assertIn(f"blocked {other}/data.json (save it next to the film page). Or allow it", output)
+        self.assertIn(f'"allow_network": ["{server}", "{other}"]', output)
+        self.assertEqual(asked, [])
 
 
 class FootageTests(LiveTestCase):

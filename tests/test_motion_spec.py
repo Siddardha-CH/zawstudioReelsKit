@@ -65,6 +65,22 @@ class MotionSpecTests(unittest.TestCase):
                 found = problems(MotionSpec("a.html", 3, audio_lufs=lufs), self.root)
                 self.assertEqual(found, [f"motion.json: audio_lufs must be from -70 to -5, not {lufs:g}"] * expected)
 
+    def test_allowed_addresses_are_read_and_checked(self) -> None:
+        touch(self.root / "a.html")
+        self.assertEqual(self.load(page="a.html", duration=3).allow_network, ())
+        spec = self.load(page="a.html", duration=3, allow_network=["https://example.com", "https://example.com/a"])
+        self.assertEqual(spec.allow_network, ("https://example.com", "https://example.com/a"))
+        self.assertEqual(
+            problems(spec, self.root),
+            [
+                "motion.json: allow_network item 2 must be only a scheme and a host, such as https://example.com, "
+                "not https://example.com/a"
+            ],
+        )
+        for value, message in (("https://example.com", "must be a list"), ([1], "item 1 must be text")):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, f"allow_network {message}"):
+                self.load(page="a.html", duration=3, allow_network=value)
+
     def test_score_that_is_not_a_python_file_is_reported(self) -> None:
         for name in ("a.html", "song.mp3", "score.PY"):
             touch(self.root / name)

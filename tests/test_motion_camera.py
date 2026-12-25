@@ -27,7 +27,8 @@ class PageStartTests(unittest.TestCase):
         self.page = self.browser.new_page.return_value
 
     def start(self) -> None:
-        Camera(self.playwright, "http://127.0.0.1:5000/film/index.html", mock.Mock(width=1080, height=1920))
+        spec = mock.Mock(width=1080, height=1920, allow_network=())
+        Camera(self.playwright, "http://127.0.0.1:5000/film/index.html", spec)
 
     def emit(self, event: str, value: object) -> None:
         for name, listener in [call.args for call in self.page.on.call_args_list]:
@@ -243,10 +244,75 @@ class MissingFileTests(unittest.TestCase):
         self.page.wait_for_timeout.assert_not_called()
 
 
+class BlockedAddressTests(unittest.TestCase):
+    """A blocked address causes other errors on the page, and only the address is worth reading."""
+
+    def setUp(self) -> None:
+        self.playwright = mock.Mock()
+        self.page = self.playwright.chromium.launch.return_value.new_page.return_value
+        self.page.context.new_cdp_session.return_value.send.return_value = {"data": "b2s="}
+
+    def camera(self, *allowed: str) -> Camera:
+        spec = MotionSpec("work/projects/demo/film/index.html", 3, allow_network=allowed)
+        return Camera(self.playwright, PAGE, spec)
+
+    def ask(self, *_: object, **__: object) -> None:
+        request = mock.Mock(url="https://fonts.example/a.woff2", resource_type="font", failure="net::ERR_FAILED")
+        self.page.context.on.call_args.args[1](request)
+        for name, listener in [call.args for call in self.page.on.call_args_list]:
+            if name == "requestfailed":
+                listener(request)
+
+    def ask_and_fail(self, *_: object, **__: object) -> None:
+        self.ask()
+        raise ValueError("A network error occurred.")
+
+    def assert_only_the_address(self, error: MotionError, start: str) -> None:
+        self.assertTrue(str(error).startswith(f"{start}blocked https://fonts.example/a.woff2 (download"), error)
+        self.assertNotIn("net::", str(error))
+        self.assertNotIn("network error", str(error))
+
+    def test_address_explains_every_way_a_page_fails_to_start(self) -> None:
+        for step, effect in (
+            ("goto", self.ask),
+            ("goto", self.ask_and_fail),
+            ("wait_for_function", self.ask_and_fail),
+            ("evaluate", self.ask_and_fail),
+            ("context.new_cdp_session", self.ask),
+        ):
+            with self.subTest(step=step, effect=effect.__name__):
+                self.setUp()
+                self.page.configure_mock(**{f"{step}.side_effect": effect})
+                with self.assertRaises(MotionError) as error:
+                    self.camera()
+                self.assert_only_the_address(error.exception, "the film page did not start: ")
+
+    def test_address_of_a_later_scene_stops_the_film_at_its_moment(self) -> None:
+        camera = self.camera()
+        self.assertEqual(camera.shoot(1), b"ok")
+        self.ask()
+        with self.assertRaises(MotionError) as error:
+            camera.shoot(1.5)
+        self.assert_only_the_address(error.exception, "the film page failed at 1.5 s: ")
+
+    def test_address_asked_for_at_the_very_end_is_still_an_error(self) -> None:
+        camera = self.camera()
+        self.ask()
+        with self.assertRaises(MotionError) as error:
+            camera.close()
+        self.assert_only_the_address(error.exception, "")
+
+    def test_browser_starts_with_the_block_and_the_allowed_addresses(self) -> None:
+        self.camera("https://example.com").close()
+        arguments = self.playwright.chromium.launch.call_args.kwargs["args"]
+        self.assertIn("--proxy-bypass-list=<-loopback>;127.0.0.1:5000;example.com:443", arguments)
+
+
 class RefusedScreenshotTests(unittest.TestCase):
     def setUp(self) -> None:
         self.camera = Camera.__new__(Camera)
         self.camera.errors, self.camera._unanswered = [], set()
+        self.camera._network = mock.Mock(**{"problem.return_value": ""})
         self.page, self.session = mock.Mock(), mock.Mock()
         self.camera._page, self.camera._session, self.camera._clip = self.page, self.session, {}
         self.seek = self.enterContext(mock.patch.object(self.camera, "_seek"))
