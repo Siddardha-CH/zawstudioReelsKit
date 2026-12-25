@@ -17,6 +17,7 @@ from reelskit.cli import (
     quality,
     render,
     theme,
+    versions,
 )
 
 COMMAND_GROUPS = (
@@ -25,6 +26,7 @@ COMMAND_GROUPS = (
     delivery,
     captions,
     render,
+    versions,
     cover,
     agents,
     assets,

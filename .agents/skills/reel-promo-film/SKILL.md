@@ -42,3 +42,4 @@ A simple text film can still use `data/film.json`, described in `docs/architectu
 - Show the offer in action: a website builds itself, an app opens, a logo takes shape.
 - Fonts, photos and music have a known source and license (`reel-store-assets`).
 - The film is a version for approval. Publish or send nothing without the owner's explicit consent.
+- Render a film for the client with `--keep`, and save the feedback with `reels versions work/projects/<slug> --note "client liked the ending"`, so that you can return to a version.

@@ -8,7 +8,7 @@ from dataclasses import replace
 from functools import partial
 from pathlib import Path
 
-from reelskit.cli import checks, console, safe_area
+from reelskit.cli import checks, console, safe_area, versions
 from reelskit.cli.arguments import Commands, positive
 from reelskit.cli.loudness import measure_or_explain, print_loudness, print_report, warn_about_peak
 from reelskit.delivery.file_type import require_type
@@ -196,7 +196,7 @@ def _render(args: argparse.Namespace) -> int:
     for conflict in settings.platform.conflicts(settings.size):
         print(f"Note: {conflict}.")
     engine = _render_motion if path.name == "motion.json" else _render_film
-    loudness = engine(args, path, out, settings)
+    loudness = versions.run_engine(engine, _project_name(args), args, path, out, settings)
     if _is_preview(args):
         print("Note: file size and loudness are checked only for the whole film.")
         return 0
@@ -258,6 +258,7 @@ def register(commands: Commands) -> None:
     render.add_argument("--from", dest="start", type=float, metavar="SECOND", help="render a preview from this moment")
     render.add_argument("--to", dest="end", type=float, metavar="SECOND", help="render a preview up to this moment")
     render.add_argument("--workers", type=positive, help=f"browsers for motion.json only (default: {DEFAULT_WORKERS})")
+    render.add_argument("--keep", action="store_true", help="also save the film as a version, see reels versions")
     render.set_defaults(handler=_render)
 
     frames = commands.add_parser("frames", help="save a review sheet with frames of the film")

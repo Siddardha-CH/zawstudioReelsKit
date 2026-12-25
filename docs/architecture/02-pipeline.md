@@ -25,6 +25,8 @@ flowchart LR
 | `reels frames <folder> --at 1 2 3` | review | saves a [review sheet](#review-sheet) of frames to `out/frames.png` without a render; `--zones` shades what the platform covers |
 | `reels render <folder>` | render | validates the spec, renders the MP4 to `out/`, checks its size and measures loudness |
 | `reels render <folder> --from 4 --to 8` | review | renders one range with its sound to `out/<name>.preview.mp4` and never replaces the full render |
+| `reels render <folder> --keep` | render | also saves the film as `out/<name>-v01.mp4`, `-v02` and so on, see [Earlier versions of a film](#earlier-versions-of-a-film) |
+| `reels versions <folder>` | review | lists the saved versions and which files changed since, adds notes with `--note`, and removes old versions after a question |
 | `reels cover <folder> --at 2.5 --grid` | publishing | saves a PNG or JPEG cover at the output size, and the part that a 3:4 profile grid shows |
 | `reels loudness <file>` | sound | measures loudness, true peak and loudness range, and names the loudest and quietest moments, see [Loudness report](#loudness-report) |
 | `reels skills list` | agents | shows the skills and header problems |
@@ -91,6 +93,58 @@ old: the project changed after this render or check, so do it again.
 The command ends with `0` also when a project is damaged or failed, with `--failed` too. Use `reels check <folder>` when a script needs an exit code.
 A name that does not fit in the window loses its middle: `a-very-long-...k-version-2`. Outside of a terminal the table has at most 80 columns.
 
+## Earlier versions of a film
+
+A render replaces the last film. With `--keep`, or with `"keep_versions": true` in `data/reel.json`, every finished film also stays under its own number:
+
+```text
+out/my-film.mp4        the newest film, as without --keep
+out/my-film-v01.mp4    the first saved version
+out/my-film-v01.json   how it was made
+out/my-film-v02.mp4
+out/my-film-v02.json
+```
+
+The number is one higher than the highest one in `out/`, also after a change of the project name. A render that fails leaves no version, and two renders at the same time take different numbers.
+After the render the command measures the film. When you stop it there, the finished film stays under its number, but without its JSON file it is not in the list of versions.
+Versions are always saved in `out/` of the project, also when `--out` sends the usual file somewhere else. The `.gitignore` of this repository covers every `out/` folder, so versions are never committed.
+
+| Render | Saved with `--keep` | Saved with `keep_versions` |
+|---|---|---|
+| whole film, `standard` or `master` quality | yes | yes |
+| whole film, `draft` quality | yes | no, a note says so |
+| preview with `--from` or `--to` | refused | no |
+
+The JSON file holds the number, the date with its time zone, the version of the kit, the engine, the frame rate, size and quality, the options of the command, and the SHA-256, length and loudness of the film.
+It also holds the state of the project at the start of the render:
+
+- **Project files:** the SHA-256 of every file of the project, except `out/`, hidden files, the `~$` files that Office programs make next to an open document, `__pycache__` and `node_modules`. The files in a linked folder count too, for example recordings on another disk. A link that leads back to one of its own parent folders is not followed.
+- **Assets:** the SHA-256 of files outside of the project, such as a shared font, that its JSON, HTML, CSS, JavaScript, SVG and Python files name. A name that a program puts together is not found, and a file outside of the folder where you run `reels` is not recorded.
+- **Commit:** only when git tracks the project, with `uncommitted_changes` when the commit alone does not describe it. A project in `work/` has none.
+
+Paths start in the project or in the folder where you run `reels`, so the file has no user name and no folder of your computer. The value of `--out` is left out for the same reason.
+
+A file that another program holds open, or a linked folder whose disk is not connected, does not stop the render. It gets `null` in place of its SHA-256, and one `[WARN]` names it.
+Reading 1 GB takes between one and two seconds on a fast disk, so a large linked folder makes `--keep` and `reels versions` slower.
+
+`reels versions work/projects/<slug>` compares these sums with the files as they are now. Run it in the same folder as the render. `--version 1` shows everything about one version.
+`not certain` in the table means that no change was found, but some files had no SHA-256 then or have none now. The line below the table says `cannot compare` with their names.
+
+```text
+Version  Date              Length  Size    Sources        Note
+-------  ----------------  ------  ------  -------------  -----------------------
+1        2026-03-02 14:20  30.0 s  9.8 MB  changed since  client liked the ending
+2        2026-03-02 16:05  30.0 s  9.6 MB  same as now
+Since version 1: changed data/film.json, added film/logo.svg
+```
+
+- `--note "client liked the ending"` saves a note with the newest version, or with the one in `--version 1`. An empty note deletes it.
+- `--remove 1` removes one version, and `--keep-last 3` removes all but the newest three. The command lists them and asks first. `--yes` skips the question.
+- Only films saved by `--keep` or `keep_versions` are removed. A film without its JSON file, or one that another program changed, stays.
+
+The usual file and the newest version are one file on the disk with two names when the file system allows it, and two copies otherwise.
+`reels render` never writes into an old file, so it cannot change a version. Another program that edits `out/my-film.mp4` in place changes the newest version too, and `reels versions` then prints `[WARN]`. Edit a copy instead.
+
 ## `data/reel.json`
 
 | Field | Required | Rule |
@@ -101,6 +155,7 @@ A name that does not fit in the window loses its middle: `a-very-long-...k-versi
 | `fps` | yes | `auto`, 24, 25, 30, 50 or 60 |
 | `resolution` | yes | `auto`, `720p`, `1080p`, `4k` or a matching `[width, height]` |
 | `quality` | no | `draft`, `standard` or `master`, default `standard` |
+| `keep_versions` | no | `true` saves every whole film in `standard` or `master` quality as a [version](#earlier-versions-of-a-film), default `false` |
 | `duration_s` | yes | from 3 to 180 s |
 | `elements` | yes | items with `name`, `x` and `width`, checked against the 130 px margins; with `y` and `height` also against the [covered zones](13-render-settings.md#covered-zones) |
 | `lines` | no | list of texts, a note for you and your agent; no command reads it |

@@ -678,6 +678,27 @@ class TextFilmTests(PaletteTestCase):
             distance = picture_distance((preview, moment), (full, moment + 1.5))
             self.assertLess(distance, 2, f"other picture at {moment} s")
 
+    def test_kept_versions_survive_other_renders_and_a_stop(self) -> None:
+        out, options = self.project / "out", ("--quality", "draft", "--size", "720p", "--keep")
+        for color in ("#101018", "#E0E0E0"):
+            self.write("work/projects/text/data/film.json", self.film | {"background": color, "duration_s": 5})
+            self.reels("render", self.project, *options)
+        films = [out / f"text-v{number:02d}.mp4" for number in (1, 2)]
+        for film in films:
+            details = json.loads(film.with_suffix(".json").read_text(encoding="utf-8"))
+            self.assertEqual(details["film"]["length_s"], 5)
+            self.assertAlmostEqual(details["film"]["loudness_lufs"], -14, delta=0.5)
+            self.assertEqual(details["sources"]["assets"][0]["path"], self.film["font"])
+        dark, light = (raw_picture(film, 4.5, (9, 16))[0] for film in films)
+        self.assertLess(dark, 40)
+        self.assertGreater(light, 200)
+        self.assertEqual((out / "text.mp4").read_bytes(), films[1].read_bytes())
+        self.assertIn("Since version 1: changed data/film.json", self.reels("versions", self.project))
+        for number in ("1", "2"):
+            self.reels("versions", self.project, "--remove", number, "--yes")
+        (out / "text.mp4").write_bytes(b"old film")
+        self.assert_survives_a_stop(out / "text.mp4", *options)
+
     def test_scenes_that_touch_never_share_a_frame(self) -> None:
         logo = self.write("logo.png", "")
         run("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=white:s=80x80", "-frames:v", "1", logo)
