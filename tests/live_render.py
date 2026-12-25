@@ -13,6 +13,7 @@ from unittest import mock
 
 from live_support import (
     LiveTestCase,
+    bright_rows,
     picture_distance,
     probe,
     raw_picture,
@@ -21,13 +22,15 @@ from live_support import (
     shown_colors,
     sound_start,
 )
-from reelskit.delivery.profiles import QUALITIES, SIZES
+from reelskit.delivery.profiles import PLATFORMS, QUALITIES, SIZES
 from reelskit.delivery.timing import Span
 from reelskit.film import ffmpeg
+from reelskit.film.font import load_font
 from reelskit.film.spec import load_spec
 from reelskit.motion import render as motion
 from reelskit.motion.camera import MotionError
 from reelskit.motion.spec import MotionSpec
+from reelskit.standards import KERNING_RESERVE, LAYOUT_SIZE
 from support import ROOT
 
 SCORE = """
@@ -363,6 +366,52 @@ class TextFilmTests(PaletteTestCase):
         self.reels("render", self.project, *options, "--from", "1.4", "--to", "1.6")
         shown = list(map(visible, raw_pictures(self.project / "out/text.preview.mp4", (54, 96))))
         self.assertEqual(shown, [first] * 3 + [second] * 3)
+
+    def test_lines_keep_an_equal_edge_between_the_margins(self) -> None:
+        text = {"text": "House\nHide the house\nHe", "size": 90, "line_height": 1.6, "place": "middle", "fade_s": 0}
+        cover, film = self.project / "out/cover.png", self.project / "out/text.mp4"
+        for align, side, limits in (("left", 0, range(130, 145)), ("right", 1, range(935, 950))):
+            scene = text | {"start": 0, "end": 2, "align": align}
+            content = self.film | {"duration_s": 3, "scenes": [scene]}
+            spec = load_spec(self.write("work/projects/text/data/film.json", content))
+            block, font = spec.scenes[0], load_font(self.root / spec.font)
+            self.reels("cover", self.project, "--at", "1", "--size", "1080p")
+            self.reels("render", self.project, "--quality", "draft", "--size", "720p")
+            for file, moment, tolerance in ((cover, 0, 1), (film, 1, 2)):
+                rows, edges = bright_rows(file, moment), []
+                for line, top in zip(block.lines, block.line_tops, strict=True):
+                    columns = [rows[row] for row in range(top, top + block.size) if row in rows]
+                    left, right = min(first for first, _ in columns), max(last for _, last in columns)
+                    share = (right - left) / (font.width(line, block.size) or 0)
+                    self.assertTrue(0.85 < share < KERNING_RESERVE, f"{line}: {share}")
+                    edges.append((left, right)[side])
+                with self.subTest(align=align, file=file.name):
+                    self.assertLessEqual(max(edges) - min(edges), tolerance)
+                    self.assertTrue(all(edge in limits for edge in edges), edges)
+
+    def test_three_texts_appear_in_turn_between_the_covered_zones(self) -> None:
+        places = (("top", "left", 0), ("middle", "center", 0.5), ("lower-third", "right", 1))
+        texts = [
+            {"text": f"Type\n{place}", "size": 90, "place": place, "align": align, "start": start, "fade_s": 0}
+            for place, align, start in places
+        ]
+        content = self.film | {"duration_s": 3, "scenes": [{"start": 0, "end": 2, "texts": texts}]}
+        data = self.write("work/projects/text/data/film.json", content)
+        config = json.loads(data.with_name("reel.json").read_text(encoding="utf-8"))
+        cover, film = self.project / "out/cover.png", self.project / "out/text.mp4"
+        for name in ("all", "tiktok"):
+            self.write("work/projects/text/data/reel.json", config | {"platform": name})
+            self.reels("check", self.project)
+            self.reels("render", self.project, "--quality", "draft", "--size", "720p")
+            self.reels("cover", self.project, "--at", "1", "--size", "1080p")
+            zones, blocks = PLATFORMS[name].zones, load_spec(data).scenes[0].blocks
+            for file, moment, count in ((film, 0.25, 1), (film, 0.75, 2), (film, 1.5, 3), (cover, 0, 3)):
+                rows = bright_rows(file, moment)
+                shown = [any(row in rows for row in range(text.top, text.top + text.height)) for text in blocks]
+                with self.subTest(platform=name, file=file.name, moment=moment):
+                    self.assertEqual(shown, [True] * count + [False] * (3 - count))
+                    self.assertAlmostEqual(min(rows), zones.top, delta=2)
+                    self.assertLess(max(rows), LAYOUT_SIZE[1] - zones.bottom)
 
     def test_old_film_survives_an_empty_render_and_a_stop(self) -> None:
         spec = load_spec(self.write("work/projects/text/data/film.json", self.film))

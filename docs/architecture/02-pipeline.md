@@ -110,18 +110,23 @@ These three commands check the project before they draw: `reel.json`, the rules 
 | `start` | | 0 or more, lower than `end` |
 | `end` | | at most `duration_s` |
 | `text` | | not empty |
+| `texts` | none | several texts instead of `text`, see [position of the texts](#position-of-the-texts) |
 | `size` | 96 | from 16 to 1464 px: smaller text cannot be read on a phone, and a single larger letter does not fit between the margins |
 | `color` | `#FFFFFF` | `#RRGGBB` |
-| `y` | 860 | top of the text, from 0 to 1920 px minus its height, which is lines × `size` × 1.2 |
-| `fade_s` | 0.4 | from 0 to the length of the scene; the default also works in a shorter scene |
+| `y` | 860 | top of the text, from 0 to 1920 px minus its height, which is `size` × 1.2 plus `size` × `line_height` for every further line |
+| `place` | none | `top`, `middle` or `lower-third` instead of `y` |
+| `align` | `center` | `left`, `center` or `right` |
+| `line_height` | 1.2 | distance from line to line as a multiple of `size`, from 0.8 to 3 |
+| `fade_s` | 0.4 | from 0 to the time of the text on screen; the default also works in a shorter scene |
 | `font` | `font` of the film | relative path to an existing file |
 | `boxes` | none | `x`, `y`, `w`, `h` and `color`; `w` and `h` above 0, the whole box in the frame |
 | `logo` | none | `x`, `y` and `w`, inside the frame |
 
-A scene has `start`, `end` and `text`, and optionally `size`, `color`, `y`, `fade_s`, `font`, `boxes` and `logo`.
+A scene has `start`, `end` and either `text` or `texts`. The other fields are optional.
 It is on screen from `start` up to, but not including, `end`, so the next scene can start at the same second.
 Its text fades in from transparent within `fade_s` seconds, default 0.4, so save a cover after the fade. With `fade_s: 0` the text is fully visible from the first frame.
-It must end before the film does, and its text must stay in the safe area between 130 and 950 px. The width is estimated as characters × size × 0.56.
+It must end before the film does, and its text must stay in the safe area between 130 and 950 px. The width of each line is measured with the font.
+The check adds 2 %, because ffmpeg can also move single pairs of letters apart. For a font that cannot be read, the width is estimated as characters × size × 0.56.
 Each line of multi-line text becomes its own filter, because `drawtext` does not wrap lines.
 
 `drawtext` draws an empty box for a character that the font does not have. `reels check`, `reels render` and `reels cover` therefore stop with `[FAIL]` and
@@ -132,9 +137,44 @@ It looks at single characters, so it does not find Arabic letters whose joined f
 The whole box of a logo must be inside the frame. `w` is its width, at least 1 px, and the height follows from the size of the picture.
 `reels check` reads that size from PNG, JPEG and WebP files. For another format, such as BMP or TIFF, it checks everything except the height.
 
-`reels check` prints `[WARN]` with both scene numbers and the shared time when the texts of two scenes overlap.
-That means that the scenes share time and a line of one crosses a line of the other. A line counts as `size` high, and its width does not matter, because every line is centred.
-Scenes that only follow each other, texts at different heights and empty lines give no warning. A box that hides the text of another scene is not taken into account.
+`reels check` prints `[WARN]` with the names of both texts and the shared time when two texts overlap, also inside one scene.
+That means that they are on screen together and a line of one crosses a line of the other. A line counts as `size` high and as wide as in the margin check.
+Scenes that only follow each other, texts at different heights or next to each other and empty lines give no warning. A box that hides the text of another scene is not taken into account.
+
+### Position of the texts
+
+```json
+{
+  "scenes": [
+    {
+      "start": 0,
+      "end": 4,
+      "texts": [
+        { "text": "Opening hours", "size": 48, "color": "#9CA3AF", "place": "top", "align": "left" },
+        { "text": "Monday to Friday\n9:00 to 17:00\nFree parking", "size": 72, "line_height": 1.5, "place": "middle", "align": "left", "start": 0.5 },
+        { "text": "Book online", "size": 60, "place": "lower-third", "align": "right", "start": 1.5 }
+      ]
+    }
+  ]
+}
+```
+
+With `align`, every line starts at 130 px (`left`), ends at 950 px (`right`) or is in the middle of the frame (`center`). There is no field for another horizontal position.
+
+`place` puts the text between the [covered zones](13-render-settings.md#covered-zones) of the `platform` in `reel.json`:
+
+| Place | Position | With the platform `all` |
+|---|---|---|
+| `top` | the text starts where the upper zone ends | starts at 288 px |
+| `middle` | same distance to both zones, so a little above the middle of the frame | centre at 768 px |
+| `lower-third` | the text ends where the lower zone starts, because the apps cover the real lower third of the frame | ends at 1248 px |
+
+`reels check`, `reels render` and `reels cover` use the same position, and stop with `[FAIL]` when the text is higher than the free part between the zones or has `place` and `y`.
+A text with its own `y` is not compared with the covered zones.
+
+Each of the `texts` has its own `text`, `size`, `color`, `y` or `place`, `align`, `line_height`, `fade_s` and `font`, with the defaults from the table above. The scene itself then has none of these fields.
+`start` is a second of the film within the scene, by default the start of the scene. Every text stays until the scene ends, and a later one is drawn over an earlier one.
+The checks look at each text and name it, for example `scene 1, text 2`.
 
 ### Your own music or voice
 

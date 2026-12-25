@@ -3,10 +3,17 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from reelskit.film.ffmpeg import LINE_SPACING
 from reelskit.film.spec import CHAR_WIDTH_RATIO, FilmSpec
 from reelskit.film.validation import font_notes, validate_film
-from reelskit.standards import DEFAULT_FADE_S, LAYOUT_SIZE, MAX_TEXT_SIZE, MIN_TEXT_SIZE, SAFE_MARGIN
+from reelskit.standards import (
+    DEFAULT_FADE_S,
+    DEFAULT_LINE_HEIGHT,
+    KERNING_RESERVE,
+    LAYOUT_SIZE,
+    MAX_TEXT_SIZE,
+    MIN_TEXT_SIZE,
+    SAFE_MARGIN,
+)
 from support import FONT, film_spec, scene, tiny_font, touch
 
 
@@ -39,6 +46,51 @@ class FilmValidationTests(unittest.TestCase):
     def test_text_outside_the_safe_margin_is_reported(self) -> None:
         self.assert_reported(film_spec(scenes=[scene(text="X" * 60, size=120)]), "scene 1: left edge")
 
+    def test_each_of_the_texts_is_checked_on_its_own(self) -> None:
+        good, wide = {"text": "Fits"}, {"text": "X" * 60, "size": 120, "place": "top"}
+        texts = [good, wide, wide | {"align": "left"}, good | {"y": 1900}]
+        self.assertEqual(
+            validate_film(film_spec(scenes=[{"start": 0, "end": 2, "texts": texts[:1] * 3}]), self.root), []
+        )
+        self.assertEqual(
+            validate_film(film_spec(scenes=[scene(), {"start": 0, "end": 2, "texts": texts}]), self.root),
+            [
+                "scene 2, text 4: y is 1900, it must be from 0 to 1805 px to keep the whole text in the frame",
+                "scene 2, text 2: left edge at -1476 px, minimum is 130 px",
+                "scene 2, text 2: right edge at 2556 px, maximum is 950 px",
+                "scene 2, text 3: right edge at 4162 px, maximum is 950 px",
+            ],
+        )
+
+    def test_width_is_measured_with_the_font_of_the_text(self) -> None:
+        touch(self.root / FONT, tiny_font("iW", (500, 1000, 250)))
+        touch(self.root / "fonts/Narrow.ttf", tiny_font("iW", (500, 100, 100)))
+        for text, size in (("W" * 8, 100), ("i" * 32, 100), ("i\n\nWWWW", 200)):
+            for align, crossed in (("left", 1), ("center", 2), ("right", 1)):
+                with self.subTest(text=text, align=align):
+                    fitting = scene(text=text, size=size, align=align, y=300)
+                    self.assertEqual(validate_film(film_spec(scenes=[fitting]), self.root), [])
+                    longer = fitting | {"text": f"{text}i"}
+                    self.assertEqual(len(validate_film(film_spec(scenes=[longer]), self.root)), crossed)
+                    narrow = longer | {"font": "fonts/Narrow.ttf"}
+                    self.assertEqual(validate_film(film_spec(scenes=[narrow]), self.root), [])
+
+    def test_measured_width_has_a_reserve_for_kerning(self) -> None:
+        self.assertEqual(KERNING_RESERVE, 1.02)
+        touch(self.root / FONT, tiny_font("W", (500, 1000)))
+        self.assertEqual(
+            validate_film(film_spec(scenes=[scene(text="WWWW", size=250, align="left")]), self.root),
+            ["scene 1: right edge at 1150 px, maximum is 950 px"],
+        )
+
+    def test_width_of_an_unreadable_font_is_estimated(self) -> None:
+        for content in (b"x", tiny_font("iW")):
+            touch(self.root / FONT, content)
+            for text in ("i" * 14, "W" * 14):
+                with self.subTest(font=len(content), text=text):
+                    self.assertEqual(validate_film(film_spec(scenes=[scene(text=text, size=100)]), self.root), [])
+                    self.assert_reported(film_spec(scenes=[scene(text=text + "i", size=100)]), "left edge at 120 px")
+
     def test_text_size_out_of_range_is_named(self) -> None:
         for size in (-20, 0, MIN_TEXT_SIZE - 1, MAX_TEXT_SIZE + 1, 5000):
             with self.subTest(size=size):
@@ -55,7 +107,7 @@ class FilmValidationTests(unittest.TestCase):
 
     def test_text_above_or_below_the_frame_is_reported(self) -> None:
         for text, lowest in (("A", 1800), ("A\nB\nC", 1560)):
-            self.assertEqual(lowest, LAYOUT_SIZE[1] - round((text.count("\n") + 1) * 100 * LINE_SPACING))
+            self.assertEqual(lowest, LAYOUT_SIZE[1] - round((text.count("\n") + 1) * 100 * DEFAULT_LINE_HEIGHT))
             for y in (0, lowest):
                 with self.subTest(text=text, y=y):
                     self.assertEqual(validate_film(film_spec(scenes=[scene(text=text, size=100, y=y)]), self.root), [])
@@ -75,11 +127,13 @@ class FilmValidationTests(unittest.TestCase):
         for fade in (0, 0.05, 0.2, DEFAULT_FADE_S):
             with self.subTest(fade=fade):
                 self.assertEqual(validate_film(film_spec(scenes=[short | {"fade_s": fade}]), self.root), [])
+        late = {"start": 0.1, "end": 2, "texts": [{"text": "A", "start": 1.5, "fade_s": 0.6}]}
+        self.assert_reported(film_spec(scenes=[late]), "scene 1, text 1: fade_s is 0.6, it must be from 0 to 0.5 s")
         for fade in (-3, 0.21, 30):
             with self.subTest(fade=fade):
                 self.assertEqual(
                     validate_film(film_spec(scenes=[short | {"fade_s": fade}]), self.root),
-                    [f"scene 1: fade_s is {fade}, it must be from 0 to 0.2 s, the length of the scene"],
+                    [f"scene 1: fade_s is {fade}, it must be from 0 to 0.2 s, the time of the text"],
                 )
 
     def test_scene_with_only_the_required_fields_passes(self) -> None:
@@ -145,10 +199,10 @@ class FilmValidationTests(unittest.TestCase):
         texts = ({"text": "Zazolc"}, {"text": "Zażółć\ngęślą"}, {"text": "jaźń", "font": "fonts/Polish.ttf"})
         spec = film_spec(scenes=[scene(**text) for text in texts])
         message = "ż (U+017C), ó (U+00F3), ł (U+0142), ć (U+0107), ę (U+0119), ś (U+015B), ą (U+0105)"
-        self.assertEqual(
-            validate_film(spec, self.root),
-            [f"scene 2: characters missing in {FONT}, use another font or change the text: {message}"],
-        )
+        problem = f"characters missing in {FONT}, use another font or change the text: {message}"
+        self.assertEqual(validate_film(spec, self.root), [f"scene 2: {problem}"])
+        together = film_spec(scenes=[{"start": 0, "end": 2, "texts": list(texts)}])
+        self.assertEqual(validate_film(together, self.root), [f"scene 1, text 2: {problem}"])
 
     def test_font_that_cannot_be_read_is_only_a_note(self) -> None:
         spec = film_spec(scenes=[scene()])

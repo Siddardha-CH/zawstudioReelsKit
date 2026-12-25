@@ -1,13 +1,16 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, fields, replace
 from math import log10
 from pathlib import Path
 from typing import Any
 
-from reelskit.schema import build, read_object
-from reelskit.standards import DEFAULT_FADE_S, LAYOUT_SIZE, TARGET_LUFS
+from reelskit.delivery.profiles import PLATFORMS, Platform
+from reelskit.delivery.settings import read_json
+from reelskit.film.layout import TextBlock, grown, place_problem, placed
+from reelskit.schema import SpecError, build, read_object
+from reelskit.standards import LAYOUT_SIZE, TARGET_LUFS
 
 COMPOSITION_DEFAULTS = {
     "provider": "hyperframes",
@@ -46,34 +49,56 @@ class Logo:
     w: int
 
 
-@dataclass(frozen=True, slots=True)
-class Scene:
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Scene(TextBlock):
+    """Part of a film with one text of its own, or with several ``texts``."""
+
     start: float
     end: float
-    text: str
-    size: int = 96
-    color: str = "#FFFFFF"
-    y: int = 860
-    fade_s: float = DEFAULT_FADE_S
-    font: str | None = None
+    text: str = ""
+    texts: tuple[TextBlock, ...] = ()
     boxes: tuple[Box, ...] = ()
     logo: Logo | None = None
 
     def __post_init__(self) -> None:
         if not 0 <= self.start < self.end:
             raise ValueError(f"scene '{self.text[:20]}': start must be lower than end")
-        if not self.text.strip():
-            raise ValueError("scene text cannot be empty")
+        if self.texts:
+            self._check_texts()
+        else:
+            super().__post_init__()
         if not is_hex_color(self.color):
             raise ValueError(f"invalid color: {self.color}")
 
-    @property
-    def lines(self) -> list[str]:
-        return self.text.splitlines()
+    def _check_texts(self) -> None:
+        own = {field.name for field in fields(TextBlock)} - {"start"}
+        if unused := [
+            field.name for field in fields(self) if field.name in own and getattr(self, field.name) != field.default
+        ]:
+            raise ValueError(f"{', '.join(unused)}: not used with texts, each of the texts has its own")
+        for number, block in enumerate(self.texts, start=1):
+            if not is_hex_color(block.color):
+                raise ValueError(f"text {number}: invalid color: {block.color}")
+            if block.start is not None and not self.start <= block.start < self.end:
+                limits = f"from {self.start:g} s and before {self.end:g} s, the time of the scene"
+                raise ValueError(f"text {number}: start is {block.start:g}, it must be {limits}")
 
-    def estimated_width(self) -> float:
-        """Estimate the widest line in pixels from the average glyph width."""
-        return max(map(len, self.lines)) * self.size * CHAR_WIDTH_RATIO
+    @property
+    def blocks(self) -> tuple[Scene, ...]:
+        """Return each of the ``texts`` as a scene of its own. A scene with one text is its only block."""
+        times: dict[str, Any] = {"start": self.start, "end": self.end}
+        own = ({name: value for name, value in asdict(block).items() if value is not None} for block in self.texts)
+        return tuple(Scene(**times | values) for values in own) or (self,)
+
+    def placed(self, platform: Platform) -> Scene:
+        if self.texts:
+            return replace(self, texts=tuple(placed(block, platform) for block in self.texts))
+        return placed(self, platform)
+
+    def grown(self, factor: float) -> Scene:
+        if self.texts:
+            return replace(self, texts=tuple(grown(block, factor) for block in self.texts))
+        return grown(self, factor)
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,10 +139,23 @@ class FilmSpec:
         """Loudness of the finished film, with the volume of its own audio."""
         return self.audio_lufs + (20 * log10(self.audio.volume) if self.audio else 0)
 
+    @property
+    def blocks(self) -> dict[str, Scene]:
+        """Return every text by the name that messages use."""
+        return {
+            f"scene {index}" + (f", text {number}" if scene.texts else ""): block
+            for index, scene in enumerate(self.scenes, start=1)
+            for number, block in enumerate(scene.blocks, start=1)
+        }
+
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> FilmSpec:
+    def from_dict(cls, data: dict[str, Any], platform: Platform = PLATFORMS["all"]) -> FilmSpec:
         """Read ``film.json``. A film with a composition needs no background, font or scenes."""
-        return build(cls, COMPOSITION_DEFAULTS | data if data.get("composition") else data, "film.json")
+        spec = build(cls, COMPOSITION_DEFAULTS | data if data.get("composition") else data, "film.json")
+        problems = {name: place_problem(block, platform) for name, block in spec.blocks.items()}
+        if found := [f"film.json: {name}: {problem}" for name, problem in problems.items() if problem]:
+            raise SpecError(found)
+        return replace(spec, scenes=tuple(scene.placed(platform) for scene in spec.scenes))
 
     def scaled(self, factor: float) -> FilmSpec:
         """Return the film with every position and font size multiplied, so that text stays sharp at any size."""
@@ -127,9 +165,7 @@ class FilmSpec:
 
         scenes = tuple(
             replace(
-                scene,
-                size=grow(scene.size),
-                y=grow(scene.y),
+                scene.grown(factor),
                 boxes=tuple(Box(grow(box.x), grow(box.y), grow(box.w), grow(box.h), box.color) for box in scene.boxes),
                 logo=Logo(grow(scene.logo.x), grow(scene.logo.y), grow(scene.logo.w)) if scene.logo else None,
             )
@@ -140,9 +176,14 @@ class FilmSpec:
     @property
     def fonts(self) -> dict[str, str]:
         """Map each font path to its file name inside the render directory."""
-        paths = dict.fromkeys([self.font, *(scene.font for scene in self.scenes if scene.font)])
+        paths = dict.fromkeys([self.font, *(block.font for block in self.blocks.values() if block.font)])
         return {path: f"font{index}.ttf" for index, path in enumerate(paths)}
 
 
 def load_spec(path: Path) -> FilmSpec:
-    return FilmSpec.from_dict(read_object(path))
+    """Read a film. The platform in ``reel.json`` next to it moves the named places.
+
+    A wrong platform counts as all of them, because every command reports it anyway.
+    """
+    name = str(read_json(path.with_name("reel.json")).get("platform"))
+    return FilmSpec.from_dict(read_object(path), PLATFORMS.get(name, PLATFORMS["all"]))

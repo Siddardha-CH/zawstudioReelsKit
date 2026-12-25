@@ -1,7 +1,12 @@
+import json
+import tempfile
 import unittest
+from pathlib import Path
+from typing import Any
 
-from reelskit.film.spec import FilmSpec, Scene
-from support import FONT, film_spec, scene
+from reelskit.film.spec import FilmSpec, Scene, load_spec
+from reelskit.schema import SpecError
+from support import FONT, film_spec, scene, touch
 
 
 class FilmSpecTests(unittest.TestCase):
@@ -27,6 +32,94 @@ class FilmSpecTests(unittest.TestCase):
         bold = scene(font="fonts/Bold.ttf")
         spec = film_spec(scenes=[bold, bold, scene()])
         self.assertEqual(spec.fonts, {FONT: "font0.ttf", "fonts/Bold.ttf": "font1.ttf"})
+        texts = {"start": 0, "end": 2, "texts": [{"text": "A"}, {"text": "B", "font": "fonts/Bold.ttf"}]}
+        self.assertEqual(film_spec(scenes=[texts]).fonts, spec.fonts)
+
+
+class TextsTests(unittest.TestCase):
+    def test_each_text_keeps_its_own_style_and_start(self) -> None:
+        texts = [{"text": "A", "size": 40, "align": "left", "y": 300}, {"text": "B", "color": "#2563EB", "start": 2.5}]
+        first, second = film_spec(scenes=[{"start": 2, "end": 5, "texts": texts}]).scenes[0].blocks
+        self.assertEqual(
+            (first.text, first.start, first.end, first.size, first.align, first.y), ("A", 2, 5, 40, "left", 300)
+        )
+        self.assertEqual(
+            (second.text, second.start, second.end, second.size, second.color), ("B", 2.5, 5, 96, "#2563EB")
+        )
+
+    def test_texts_are_named_after_their_scene(self) -> None:
+        several = {"start": 0, "end": 2, "texts": [{"text": "B"}, {"text": "C"}]}
+        blocks = film_spec(scenes=[scene(), several]).blocks
+        self.assertEqual(
+            {name: block.text for name, block in blocks.items()},
+            {"scene 1": "A", "scene 2, text 1": "B", "scene 2, text 2": "C"},
+        )
+
+    def test_wrong_texts_are_explained(self) -> None:
+        time = "the time of the scene"
+        for changes, message in (
+            ({"text": "A"}, "text: not used with texts, each of the texts has its own"),
+            ({"size": 40, "align": "left"}, "size, align: not used with texts, each of the texts has its own"),
+            ({"texts": []}, "text cannot be empty"),
+            ({"texts": [{"text": "A"}, {"text": ""}]}, "texts item 2: text cannot be empty"),
+            ({"texts": [{"text": "A", "end": 1}]}, "texts item 1: unknown fields: end"),
+            ({"texts": [{"text": "A", "color": "red"}]}, "text 1: invalid color: red"),
+            (
+                {"texts": [{"text": "A", "start": 0.5}]},
+                f"text 1: start is 0.5, it must be from 1 s and before 4 s, {time}",
+            ),
+            (
+                {"texts": [{"text": "A"}, {"text": "B", "start": 4}]},
+                f"text 2: start is 4, it must be from 1 s and before 4 s, {time}",
+            ),
+        ):
+            with self.subTest(message), self.assertRaises(SpecError) as caught:
+                film_spec(scenes=[scene(), {"start": 1, "end": 4, "texts": [{"text": "A"}]} | changes])
+            self.assertIn(f"scenes item 2: {message}", str(caught.exception))
+
+    def test_every_text_grows_with_the_output_size(self) -> None:
+        texts = [{"text": "A", "size": 40, "y": 300, "line_height": 1.5}, {"text": "B", "place": "top"}]
+        spec = film_spec(scenes=[{"start": 0, "end": 2, "texts": texts}, scene()]).scaled(2)
+        shown = [(block.size, block.top, block.line_height) for block in spec.blocks.values()]
+        self.assertEqual(shown, [(80, 600, 1.5), (192, 576, 1.2), (192, 1720, 1.2)])
+
+
+class PlaceTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.data = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        film: dict[str, Any] = {"duration_s": 2, "fps": 30, "size": [1080, 1920], "background": "#000000", "font": FONT}
+        places = [{"text": "A", "size": 100, "place": place} for place in ("top", "middle", "lower-third")]
+        film["scenes"] = [{"start": 0, "end": 2, "texts": places}, places[2] | {"start": 0, "end": 2}]
+        touch(self.data / "film.json", json.dumps(film).encode())
+
+    def tops(self) -> list[int]:
+        return [block.top for block in load_spec(self.data / "film.json").blocks.values()]
+
+    def test_places_follow_the_platform_of_the_project(self) -> None:
+        shared = [288, 708, 1128, 1128]
+        self.assertEqual(self.tops(), shared)
+        for reel, expected in (
+            ({"platform": "tiktok"}, [240, 690, 1140, 1140]),
+            ({"platform": "instagram"}, [269, 699, 1128, 1128]),
+            ({"platform": "all"}, shared),
+            ({}, shared),
+            ({"platform": "cinema"}, shared),
+            ({"platform": ["tiktok"]}, shared),
+        ):
+            with self.subTest(reel):
+                touch(self.data / "reel.json", json.dumps(reel).encode())
+                self.assertEqual(self.tops(), expected)
+
+    def test_every_text_that_does_not_fit_in_its_place_is_named(self) -> None:
+        tall = {"text": "\n".join("A" * 9), "size": 100, "place": "top"}
+        times = {"start": 0, "end": 2}
+        with self.assertRaises(SpecError) as caught:
+            film_spec(scenes=[tall | times, times | {"texts": [{"text": "B"}, tall]}])
+        advice = "use fewer lines, a smaller size or y instead of place"
+        problem = f"the text is 1080 px high, but the apps leave only 960 px uncovered, {advice}"
+        self.assertEqual(
+            caught.exception.problems, [f"film.json: scene 1: {problem}", f"film.json: scene 2, text 2: {problem}"]
+        )
 
 
 if __name__ == "__main__":

@@ -1,18 +1,18 @@
 from __future__ import annotations
 
-from contextlib import suppress
+from dataclasses import replace
 from itertools import combinations
 from pathlib import Path
 
-from reelskit.film.ffmpeg import LINE_SPACING
-from reelskit.film.font import FontError, describe, load_font
+from reelskit.film.font import Font, FontError, describe, load_font
 from reelskit.film.hyperframes import PROGRAM as HYPERFRAMES
 from reelskit.film.picture import picture_size, scaled_height
-from reelskit.film.spec import FilmSpec, Logo, Scene, is_hex_color
+from reelskit.film.spec import CHAR_WIDTH_RATIO, FilmSpec, Logo, Scene, is_hex_color
 from reelskit.project.margins import Element, violations
 from reelskit.standards import (
     DEFAULT_FADE_S,
     FRAME_RATES,
+    KERNING_RESERVE,
     LAYOUT_SIZE,
     MAX_DURATION_S,
     MAX_LUFS,
@@ -87,7 +87,6 @@ def _scene_problems(index: int, scene: Scene, spec: FilmSpec, picture: tuple[int
     problems: list[str] = []
     if scene.end > spec.duration_s:
         problems.append(f"scene {index} ends after the film ({scene.end:g} s > {spec.duration_s:g} s)")
-    problems += [f"scene {index}: {problem}" for problem in _range_problems(scene)]
     for box in scene.boxes:
         if box.x < 0 or box.y < 0 or box.x + box.w > width or box.y + box.h > height:
             problems.append(f"a box in scene {index} leaves the frame")
@@ -98,14 +97,34 @@ def _scene_problems(index: int, scene: Scene, spec: FilmSpec, picture: tuple[int
     return problems
 
 
-def _character_problems(spec: FilmSpec, root: Path) -> list[str]:
+def _load_fonts(spec: FilmSpec, root: Path) -> dict[str, Font | None]:
+    """Read each font of the film once. A font that cannot be read is None, and ``font_notes`` names it."""
+    fonts: dict[str, Font | None] = {}
+    for name in spec.fonts:
+        try:
+            fonts[name] = load_font(root / name)
+        except FontError:
+            fonts[name] = None
+    return fonts
+
+
+def _character_problems(spec: FilmSpec, fonts: dict[str, Font | None]) -> list[str]:
     problems: list[str] = []
-    for index, scene in enumerate(spec.scenes, start=1):
-        font = scene.font or spec.font
-        with suppress(FontError):
-            if missing := load_font(root / font).missing(scene.text):
-                problems.append(f"scene {index}: {describe(font, missing)}")
+    for name, block in spec.blocks.items():
+        file = block.font or spec.font
+        font = fonts[file]
+        if font is not None and (missing := font.missing(block.text)):
+            problems.append(f"{name}: {describe(file, missing)}")
     return problems
+
+
+def _line_widths(block: Scene, font: Font | None) -> list[float]:
+    """Measure each line. Without a readable font the width is an estimate from the number of characters."""
+    measured = [font.width(line, block.size) if font else None for line in block.lines]
+    return [
+        len(line) * block.size * CHAR_WIDTH_RATIO if width is None else width * KERNING_RESERVE
+        for line, width in zip(block.lines, measured, strict=True)
+    ]
 
 
 def font_notes(spec: FilmSpec, root: Path) -> list[str]:
@@ -124,21 +143,21 @@ def _has_valid_size(scene: Scene) -> bool:
     return MIN_TEXT_SIZE <= scene.size <= MAX_TEXT_SIZE
 
 
-def _range_problems(scene: Scene) -> list[str]:
+def _range_problems(block: Scene) -> list[str]:
     """Check the values that decide whether the text can be seen. A wrong size leaves only a rough range for ``y``."""
     problems: list[str] = []
-    size = scene.size if _has_valid_size(scene) else MIN_TEXT_SIZE
-    if size != scene.size:
-        problems.append(f"size is {scene.size}, it must be from {MIN_TEXT_SIZE} to {MAX_TEXT_SIZE} px")
-    height = round(len(scene.lines) * size * LINE_SPACING)
+    size = block.size if _has_valid_size(block) else MIN_TEXT_SIZE
+    if size != block.size:
+        problems.append(f"size is {block.size}, it must be from {MIN_TEXT_SIZE} to {MAX_TEXT_SIZE} px")
+    height = replace(block, size=size).height
     lowest = LAYOUT_SIZE[1] - height
     if lowest < 0:
         problems.append(f"the text is {height} px high, more than the frame, use fewer lines or a smaller size")
-    elif not 0 <= scene.y <= lowest:
-        problems.append(f"y is {scene.y}, it must be from 0 to {lowest} px to keep the whole text in the frame")
-    length = round(scene.end - scene.start, 6)
-    if not 0 <= scene.fade_s <= length and scene.fade_s != DEFAULT_FADE_S:
-        problems.append(f"fade_s is {scene.fade_s:g}, it must be from 0 to {length:g} s, the length of the scene")
+    elif not 0 <= block.top <= lowest:
+        problems.append(f"y is {block.top}, it must be from 0 to {lowest} px to keep the whole text in the frame")
+    length = round(block.end - block.start, 6)
+    if not 0 <= block.fade_s <= length and block.fade_s != DEFAULT_FADE_S:
+        problems.append(f"fade_s is {block.fade_s:g}, it must be from 0 to {length:g} s, the time of the text")
     return problems
 
 
@@ -147,32 +166,33 @@ def validate_film(spec: FilmSpec, root: Path) -> list[str]:
     problems = _shared_problems(spec)
     if spec.composition is not None:
         return problems + _composition_problems(spec, root / spec.composition)
-    problems += _text_problems(spec, root) + _character_problems(spec, root)
+    fonts = _load_fonts(spec, root)
+    problems += _text_problems(spec, root) + _character_problems(spec, fonts)
     picture = picture_size(root / spec.logo) if spec.logo is not None else None
     elements: list[Element] = []
     for index, scene in enumerate(spec.scenes, start=1):
         problems += _scene_problems(index, scene, spec, picture)
-        width = scene.estimated_width()
-        if _has_valid_size(scene):
-            elements.append(Element(name=f"scene {index}", x=(LAYOUT_SIZE[0] - width) / 2, width=width))
+    for name, block in spec.blocks.items():
+        problems += [f"{name}: {problem}" for problem in _range_problems(block)]
+        if _has_valid_size(block):
+            width = max(_line_widths(block, fonts[block.font or spec.font]))
+            elements.append(Element(name=name, x=block.left(width), width=width))
     return problems + violations(elements)
 
 
-def _line_boxes(scene: Scene) -> list[range]:
-    """Return the rows of each line with text. Its letters are about as high as the font size."""
-    tops = {index: scene.y + round(index * scene.size * LINE_SPACING) for index, _ in enumerate(scene.lines)}
-    return [range(tops[index], tops[index] + scene.size) for index, line in enumerate(scene.lines) if line.strip()]
-
-
-def overlapping_texts(spec: FilmSpec) -> list[str]:
-    """Name each pair of scenes whose lines cross. The width does not matter, because every line is centred."""
+def overlapping_texts(spec: FilmSpec, root: Path) -> list[str]:
+    """Name each pair of texts that are on screen together and have lines that cross."""
+    fonts = _load_fonts(spec, root)
+    texts = [
+        (name, block, block.areas(_line_widths(block, fonts[block.font or spec.font])))
+        for name, block in spec.blocks.items()
+    ]
     notes: list[str] = []
-    for (number, scene), (later_number, later) in combinations(enumerate(spec.scenes, start=1), 2):
-        start, end = max(scene.start, later.start), min(scene.end, later.end)
-        rows = ((a, b) for a in _line_boxes(scene) for b in _line_boxes(later))
-        if start < end and any(a.start < b.stop and b.start < a.stop for a, b in rows):
+    for (name, block, areas), (other_name, other, other_areas) in combinations(texts, 2):
+        start, end = max(block.start, other.start), min(block.end, other.end)
+        if start < end and any(area.meets(other_area) for area in areas for other_area in other_areas):
             notes.append(
-                f"the texts of scenes {number} and {later_number} overlap from {start:g} to {end:g} s, "
-                "change y of one of them or its time"
+                f"{name} and {other_name}: the texts overlap from {start:g} to {end:g} s, "
+                "change y, place or align of one of them, or its time"
             )
     return notes

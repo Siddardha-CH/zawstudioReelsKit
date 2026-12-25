@@ -9,10 +9,10 @@ from unittest import mock
 from reelskit.delivery.profiles import QUALITIES, SIZES
 from reelskit.delivery.timing import Span
 from reelskit.film import ffmpeg
-from reelskit.film.ffmpeg import LINE_SPACING, build_command, build_filter_graph, build_still_command
+from reelskit.film.ffmpeg import build_command, build_filter_graph, build_still_command
 from reelskit.film.providers import get_provider
 from reelskit.film.soundtrack import Track
-from reelskit.standards import FRAME_RATES
+from reelskit.standards import DEFAULT_LINE_HEIGHT, FRAME_RATES
 from support import film_spec, scene, touch
 
 LOGO = {"x": 340, "y": 560, "w": 400}
@@ -47,7 +47,38 @@ class FilterGraphTests(unittest.TestCase):
         graph = build_filter_graph(film_spec(scenes=[scene(text="A\nB", size=80, y=800)]))
         self.assertIn("textfile=scene0_line0.txt", graph)
         self.assertIn("textfile=scene0_line1.txt", graph)
-        self.assertIn(f"y={800 + round(80 * LINE_SPACING)}", graph)
+        self.assertIn(f"y={800 + round(80 * DEFAULT_LINE_HEIGHT)}", graph)
+
+    def test_line_height_and_alignment_reach_every_line(self) -> None:
+        text = scene(text="A\nB\nC", size=80, y=800, line_height=1.5)
+        for align, left in (("left", "130"), ("center", "(w-text_w)/2"), ("right", "w-text_w-130")):
+            with self.subTest(align=align):
+                graph = build_filter_graph(film_spec(scenes=[text | {"align": align}]))
+                self.assertEqual(
+                    re.findall(r":x=([^:]*):y=(\d+)", graph), [(left, "800"), (left, "920"), (left, "1040")]
+                )
+
+    def test_every_text_of_a_scene_has_its_own_style_and_time(self) -> None:
+        texts = [
+            {"text": "A\nB", "size": 80, "y": 300, "color": "#2563EB", "fade_s": 0},
+            {"text": "C", "size": 40, "y": 700, "start": 1.5, "font": "fonts/Bold.ttf", "align": "right"},
+        ]
+        graph = build_filter_graph(film_spec(scenes=[scene(), {"start": 1, "end": 3, "texts": texts}]))
+        drawn = [part for part in graph.split(";") if "scene1_" in part]
+        self.assertEqual(
+            [re.findall(r"textfile=(\w+)", part)[0] for part in drawn], [f"scene1_line{n}" for n in range(3)]
+        )
+        for part in drawn[:2]:
+            for option in ("fontfile=font0.ttf", "fontsize=80", "fontcolor=0x2563EB", "enable=gte(n\\,30)*lt(n\\,90)"):
+                self.assertIn(option, part)
+        for option in (
+            "font1.ttf",
+            "fontsize=40",
+            "alpha=clip((t-1.5)/0.4",
+            "enable=gte(n\\,45)*lt(n\\,90)",
+            "x=w-text_w-130",
+        ):
+            self.assertIn(option, drawn[2])
 
     def test_text_is_drawn_without_expansion(self) -> None:
         graph = build_filter_graph(film_spec(scenes=[scene(text="Sale 50% off")]))
@@ -118,6 +149,8 @@ class CommandTests(unittest.TestCase):
         command = " ".join(build_command(spec, Path("out.mp4"), SIZES["4k"], QUALITIES["master"]))
         for part in ("s=2160x3840", "drawbox=x=260:y=1240:w=280:h=16", "fontsize=180", "-crf 12", "-maxrate 68M"):
             self.assertIn(part, command)
+        spec = film_spec(scenes=[scene(size=90, place="top", align="left")])
+        self.assertIn(":x=260:y=576:", " ".join(build_command(spec, Path("out.mp4"), SIZES["4k"])))
 
     def test_span_is_cut_after_the_filters(self) -> None:
         command = build_command(film_spec(), Path("out.mp4"), span=Span(120, 240, 30))

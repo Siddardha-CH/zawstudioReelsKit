@@ -13,7 +13,6 @@ from reelskit.delivery.timing import Span
 from reelskit.film.soundtrack import Track, prepare, tone
 from reelskit.film.spec import FilmSpec, Scene
 
-LINE_SPACING = 1.2
 LOGO_FILE = "logo.png"
 
 
@@ -60,12 +59,13 @@ def _scene_layers(spec: FilmSpec) -> list[str]:
             )
         if scene.logo is not None:
             layers.append(f"[lg{index}]overlay=x={scene.logo.x}:y={scene.logo.y}:enable={enable}:format=rgb")
-        for line_index in range(len(scene.lines)):
-            y = scene.y + round(line_index * scene.size * LINE_SPACING)
+        lines = [(block, y) for block in scene.blocks for y in block.line_tops]
+        for line_index, (block, y) in enumerate(lines):
             layers.append(
-                f"drawtext=fontfile={spec.fonts[scene.font or spec.font]}:textfile={_line_file(index, line_index)}"
-                f":expansion=none:fontsize={scene.size}:fontcolor={_color(scene.color)}"
-                f":x=(w-text_w)/2:y={y}{_fade_in(scene, spec.fps)}:enable={enable}"
+                f"drawtext=fontfile={spec.fonts[block.font or spec.font]}:textfile={_line_file(index, line_index)}"
+                f":expansion=none:fontsize={block.size}:fontcolor={_color(block.color)}"
+                f":x={block.drawn_left(spec.size[0])}:y={y}{_fade_in(block, spec.fps)}"
+                f":enable={_visible(block, spec.fps)}"
             )
     return layers
 
@@ -136,7 +136,7 @@ def _collect_inputs(spec: FilmSpec, root: Path, folder: Path) -> None:
     if spec.logo is not None:
         _save_logo(root / spec.logo, folder)
     for scene_index, scene in enumerate(spec.scenes):
-        for line_index, line in enumerate(scene.lines):
+        for line_index, line in enumerate(line for block in scene.blocks for line in block.lines):
             (folder / _line_file(scene_index, line_index)).write_text(line, encoding="utf-8")
 
 

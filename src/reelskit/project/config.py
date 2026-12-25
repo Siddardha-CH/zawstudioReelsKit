@@ -172,7 +172,11 @@ def warnings(project_dir: Path) -> list[str]:
     notes = [f"{texts.name}: {note}" for note in caption_notes(project_dir, items)]
     notes += _film_file_notes(project_dir)
     spec = film.load_spec(path) if path.is_file() else None
-    notes += [f"film.json: {note}" for note in font_notes(spec, Path.cwd()) + overlapping_texts(spec)] if spec else []
+    notes += (
+        [f"film.json: {note}" for note in font_notes(spec, Path.cwd()) + overlapping_texts(spec, Path.cwd())]
+        if spec
+        else []
+    )
     audio = spec.audio if spec else None
     if audio is not None and not has_license(Path.cwd(), Path(audio.file)):
         advice = "run `reels assets scan` and fill in its license"

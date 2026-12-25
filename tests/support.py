@@ -3,7 +3,7 @@ from __future__ import annotations
 import importlib.util
 import struct
 import sys
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -48,8 +48,11 @@ def character_table(characters: str) -> bytes:
     return struct.pack(f">{len(values)}H", *values)
 
 
-def tiny_font(tables: str | Mapping[tuple[int, int], bytes]) -> bytes:
-    """Build a font that only says which characters it has, from the characters or from finished subtables."""
+def tiny_font(tables: str | Mapping[tuple[int, int], bytes], widths: Sequence[int] = ()) -> bytes:
+    """Build a font that only says which characters it has, from the characters or from finished subtables.
+
+    With ``widths`` it also says how wide glyph 0 and the next ones are, in thousandths of the font size.
+    """
     if isinstance(tables, str):
         tables = {(3, 1): character_table(tables)}
     records, content = b"", b""
@@ -57,8 +60,19 @@ def tiny_font(tables: str | Mapping[tuple[int, int], bytes]) -> bytes:
         records += struct.pack(">HHL", platform, encoding, 4 + len(tables) * 8 + len(content))
         content += table
     cmap = struct.pack(">HH", 0, len(tables)) + records + content
-    head = struct.pack(">4s4H", b"\0\1\0\0", 1, 0, 0, 0)
-    return head + struct.pack(">4s3L", b"cmap", 0, 28, len(cmap)) + cmap
+    parts = {b"cmap": cmap}
+    if widths:
+        parts |= {b"head": bytes(18) + struct.pack(">H", 1000), b"hhea": bytes(34) + struct.pack(">H", len(widths))}
+        parts[b"hmtx"] = b"".join(struct.pack(">HH", width, 0) for width in widths)
+    return _font_file(parts)
+
+
+def _font_file(parts: Mapping[bytes, bytes]) -> bytes:
+    head, content = struct.pack(">4s4H", b"\0\1\0\0", len(parts), 0, 0, 0), b""
+    for tag, part in parts.items():
+        head += struct.pack(">4s3L", tag, 0, 12 + len(parts) * 16 + len(content), len(part))
+        content += part
+    return head + content
 
 
 def load_script(name: str) -> ModuleType:

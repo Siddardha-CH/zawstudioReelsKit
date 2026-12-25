@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from reelskit.film.font import FontError, describe, load_font
+from reelskit.film.font import Font, FontError, describe, load_font
 from support import ROOT, character_table, tiny_font, touch
 
 POLISH = "ąćęłńóśźżĄĆĘŁŃÓŚŹŻ"
@@ -68,6 +68,43 @@ class CharacterTests(FontTestCase):
         self.assertEqual(self.missing(tiny_font("-"), "\u2011"), ["\u2011"])
 
 
+class WidthTests(FontTestCase):
+    def assert_widths(self, font: Font, widths: dict[str, float]) -> None:
+        for line, expected in widths.items():
+            with self.subTest(line=line):
+                width = font.width(line, 100)
+                assert width is not None
+                self.assertAlmostEqual(width, expected, places=3)
+
+    def test_width_is_the_sum_of_the_characters(self) -> None:
+        font = load_font(touch(self.file, tiny_font(" AWi", (900, 250, 700, 1000, 300))))
+        self.assert_widths(font, {"": 0, "W": 100, "iii": 90, "Wi A": 225, "A\tA": 240, "A\u00a0A": 165})
+
+    def test_hidden_and_joined_characters_add_no_width(self) -> None:
+        font = load_font(touch(self.file, tiny_font("az\u0328", (900, 500, 400, 200))))
+        self.assert_widths(font, {"a\u0328z": 90, "a\u200bz": 90, "a\u00adz\ufe0f": 90, "a你": 140})
+
+    def test_glyphs_after_the_last_width_repeat_it(self) -> None:
+        self.assert_widths(load_font(touch(self.file, tiny_font("abc", (900, 600)))), {"abc": 180})
+
+    def test_width_of_a_real_font(self) -> None:
+        self.assert_widths(load_font(ARCHIVO), {"ZAWStudio": 600, "iiiiiiiiii": 333, "WWWWWWWWWW": 1000})
+
+    def test_font_without_usable_widths_still_names_its_characters(self) -> None:
+        font = tiny_font("A", (900, 500))
+        for name, content in (
+            ("no widths", tiny_font("A")),
+            ("no head", font.replace(b"head", b"none")),
+            ("no hhea", font.replace(b"hhea", b"none")),
+            ("no hmtx", font.replace(b"hmtx", b"none")),
+            ("cut off", font[:-1]),
+            ("no units", font.replace(struct.pack(">H", 1000), bytes(2))),
+        ):
+            with self.subTest(name):
+                self.assertIsNone(load_font(touch(self.file, content)).width("A", 100))
+                self.assertEqual(self.missing(content, "AB"), ["B"])
+
+
 class FontFileTests(FontTestCase):
     def test_both_formats_give_the_same_glyphs(self) -> None:
         ranges = groups((0x41, 0x43, 1), (0x1F600, 0x1F601, 4))
@@ -128,7 +165,7 @@ class FontFileTests(FontTestCase):
             load_font(self.file.with_name("none.ttf"))
 
     def test_damage_never_ends_with_another_error(self) -> None:
-        for font in (tiny_font("Aż"), tiny_font({(3, 10): groups((0x41, 0x5A, 1))})):
+        for font in (tiny_font("Aż", (900, 500)), tiny_font({(3, 10): groups((0x41, 0x5A, 1))})):
             damaged = [font[:size] for size in range(len(font))]
             damaged += [
                 font[:place] + bytes([value]) + font[place + 1 :] for place in range(len(font)) for value in (0, 255)

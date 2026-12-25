@@ -82,6 +82,14 @@ def shown_colors(file: Path, moment: float, points: Iterable[tuple[int, int]]) -
     return [tuple(pixels[(y * width + x) * 3 :][:3]) for x, y in points]
 
 
+def bright_rows(file: Path, moment: float) -> dict[int, tuple[int, int]]:
+    """Return the first and the last bright column of every row of the layout that has one."""
+    width, height = LAYOUT_SIZE
+    bright = raw_picture(file, moment, LAYOUT_SIZE).translate(bytes(value > 128 for value in range(256)))
+    rows = [bright[row * width : (row + 1) * width] for row in range(height)]
+    return {number: (row.find(1), row.rfind(1)) for number, row in enumerate(rows) if 1 in row}
+
+
 def picture_distance(first: tuple[Path, float], second: tuple[Path, float]) -> float:
     """Return the mean difference between two moments of two films, from 0 to 255."""
     pictures = (raw_picture(file, moment, (90, 160)) for file, moment in (first, second))
