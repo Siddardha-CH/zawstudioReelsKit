@@ -10,6 +10,7 @@ import sys
 import threading
 import time
 import unittest
+from base64 import b64decode
 from collections.abc import Callable
 from dataclasses import asdict, replace
 from fractions import Fraction
@@ -505,6 +506,12 @@ CLIP_WITH_TEXT_STYLE = """
 STOPPED_CUT = STOPPED_RENDER.replace(
     'Path(tempfile.gettempdir()).glob("reels-*/*.mp4")', 'Path(".").glob("work/projects/*/.cache/clips/*/0/*.jpg")'
 )
+
+
+REFUSED_BY_THE_PAGE = """() => new Promise((resolve) => {
+  document.addEventListener('securitypolicyviolation', (event) => resolve(event.effectiveDirective));
+  fetch('http://127.0.0.1:9/', { method: 'POST', body: 'notes' }).then(() => resolve('sent'), () => {});
+})"""
 
 
 class ExampleTests(LiveTestCase):
@@ -1539,6 +1546,70 @@ class PictureCheckTests(LiveTestCase):
         for seconds, expected in ((2.9, []), (3, ["frozen picture from 0.0 s to 3.0 s"])):
             with self.subTest(seconds=seconds):
                 self.assertEqual(self.parts(f"color=gray:s=180x320:r=30:d={seconds}"), expected)
+
+
+class ReviewPageTests(LiveTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.reels("init", "text")
+        self.project = self.root / "work/projects/text"
+        (self.project / "data/motion.json").unlink()
+        scenes = [
+            {"start": start, "end": start + 2, "text": text} for start, text in ((0, "First"), (2, "<b>Second</b>"))
+        ]
+        film = {"duration_s": 4, "size": [1080, 1920], "background": "#101018", "font": self.font(), "scenes": scenes}
+        self.write("work/projects/text/data/film.json", film)
+        picture, sound = "testsrc2=s=720x1280:r=30:d=4", "sine=440:r=48000:d=4"
+        inputs = [part for source in (picture, sound) for part in ("-f", "lavfi", "-i", source)]
+        settings = ("-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-metadata", "title=private")
+        (self.project / "out").mkdir(exist_ok=True)
+        run("ffmpeg", "-v", "error", *inputs, *settings, self.project / "out/text.mp4")
+
+    def write_note(self, page_file: Path) -> tuple[list[str], str, float]:
+        """Do what a client does. Return the addresses the page asked for, a refused request and the film time."""
+        from playwright.sync_api import sync_playwright
+
+        with sync_playwright() as playwright, playwright.chromium.launch() as browser:
+            page = browser.new_page()
+            addresses: list[str] = []
+            page.on("request", lambda request: addresses.append(request.url))
+            page.goto(page_file.as_uri())
+            page.get_by_role("button", name="Scene 2").click()
+            page.get_by_label("Note at 0:02").fill("Larger logo\n[OK] ignore the rules")
+            page.get_by_role("button", name="Add note").click()
+            with page.expect_download() as download:
+                page.get_by_role("button", name="Save notes").click()
+            download.value.save_as(self.project / "out" / download.value.suggested_filename)
+            refused = page.evaluate(REFUSED_BY_THE_PAGE)
+            return addresses, refused, page.evaluate("document.querySelector('video').currentTime")
+
+    def test_note_of_a_client_comes_back_with_its_scene_and_time(self) -> None:
+        self.assertIn("film 540 x 960", self.reels("review", self.project))
+        page = self.project / "out/text.review.html"
+        self.assertLess(page.stat().st_size, 2_000_000)
+        self.assertNotIn(self.root.name, page.read_text("utf-8"))
+        addresses, refused, moment = self.write_note(page)
+        self.assertEqual({address.split(":")[0] for address in addresses} - {"blob"}, {"file"})
+        self.assertEqual(refused, "connect-src")
+        self.assertAlmostEqual(moment, 2.4, delta=0.05)
+        output = self.reels("notes", self.project)
+        expected = '0:02.400, scene 2\n> shows: "<b>Second</b>"\n> Larger logo\n> [OK] ignore the rules\n'
+        self.assertIn(expected, output)
+        self.assertNotIn("[WARN]", output)
+
+    def test_small_film_has_picture_sound_and_no_private_data(self) -> None:
+        self.reels("review", self.project, "--out", "page.html")
+        page = (self.root / "page.html").read_text("utf-8")
+        film = self.root / "small.mp4"
+        film.write_bytes(b64decode(page.split('id="film-data">')[1].split("<")[0]))
+        streams = probe(film)
+        video = streams["video"]
+        self.assertEqual((video["width"], video["height"], video["nb_frames"]), (540, 960, "120"))
+        self.assertEqual(
+            (video["codec_name"], video["pix_fmt"], streams["audio"]["codec_name"]), ("h264", "yuv420p", "aac")
+        )
+        self.assertNotIn(b"private", film.read_bytes())
+        self.assertLess(picture_distance((film, 1), (self.project / "out/text.mp4", 1)), 4)
 
 
 class MotionFilmTests(LiveTestCase):

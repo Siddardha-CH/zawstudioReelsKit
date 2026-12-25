@@ -79,3 +79,15 @@ The filter mixes neighbouring frames, so a strobe turns into an almost still gra
 ## Browser
 
 The project page in `site/` is static, without scripts or external fonts. There is no dashboard. Adding one needs a separate decision and a section here.
+
+### Review page
+
+`reels review` saves a page for a person who has no terminal: a client. Its template is in `src/reelskit/delivery/review/`, and
+[02-pipeline.md](02-pipeline.md#review-page-for-a-client) describes what it holds.
+
+1. **One file.** Film, style and script are inside. The page loads and sends nothing, and its Content Security Policy refuses requests, forms and any other script.
+2. **The film comes first.** The scenes stand next to it and the field for a note is always close. On a phone everything stands in one column.
+3. **A note belongs to a moment.** A click on a scene moves the film and the note. A note that you have started keeps its time while the film plays on.
+4. **Nothing is lost quietly.** The page asks before it deletes a note and before it closes with unsaved notes.
+5. **Everyone can use it.** Every action works with the keyboard and has a visible focus and a label. Colors follow the light or dark setting of the system,
+   and no message depends on color alone.
