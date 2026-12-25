@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import argparse
-import math
 import os
 import time
 from collections.abc import Callable
@@ -11,6 +10,7 @@ from pathlib import Path
 
 from reelskit.cli import checks, console
 from reelskit.cli.arguments import Commands, positive
+from reelskit.cli.loudness import measure_or_explain, print_loudness, print_report, warn_about_peak
 from reelskit.delivery.file_type import require_type
 from reelskit.delivery.output import require_unused
 from reelskit.delivery.profiles import QUALITIES, SIZES, Platform
@@ -24,7 +24,6 @@ from reelskit.motion import render as motion_render
 from reelskit.motion import spec as motion
 from reelskit.project import workspace
 from reelskit.project.config import length_notes
-from reelskit.sound.loudness import NoSoundTrackError, measure_integrated_lufs, within_target
 from reelskit.standards import FRAME_RATES, TARGET_LUFS
 
 REVIEW_FRAMES = 24
@@ -40,17 +39,12 @@ FAILURE_REASONS: tuple[tuple[type[BaseException], str], ...] = (
 
 
 def _report_loudness(file: Path, target: float) -> int:
-    try:
-        measured = measure_integrated_lufs(file)
-    except NoSoundTrackError as error:
-        print(console.status(False, str(error)))
+    sound = measure_or_explain(file)
+    if sound is None:
         return 1
-    if math.isinf(measured):
-        print(console.status(False, f"the sound track is silent: {file.name}"))
-        return 1
-    ok = within_target(measured, target)
-    print(console.status(ok, f"loudness {measured:.1f} LUFS (target {target:g})"))
-    return 0 if ok else 1
+    code = print_loudness(sound.integrated, target)
+    warn_about_peak(sound, target)
+    return code
 
 
 def _report_file_size(file: Path, platform: Platform) -> int:
@@ -209,7 +203,7 @@ def _frames(args: argparse.Namespace) -> int:
 
 
 def _loudness(args: argparse.Namespace) -> int:
-    return _report_loudness(args.file, args.target)
+    return print_report(args.file, args.target)
 
 
 def register(commands: Commands) -> None:
@@ -233,7 +227,7 @@ def register(commands: Commands) -> None:
     frames.add_argument("--out", type=Path, help="PNG file (default: out/frames.png)")
     frames.set_defaults(handler=_frames)
 
-    loudness = commands.add_parser("loudness", help="measure the loudness of a finished file (needs ffmpeg)")
+    loudness = commands.add_parser("loudness", help="measure the loudness and peaks of a finished file (needs ffmpeg)")
     loudness.add_argument("file", type=Path)
     loudness.add_argument("--target", type=float, default=TARGET_LUFS)
     loudness.set_defaults(handler=_loudness)

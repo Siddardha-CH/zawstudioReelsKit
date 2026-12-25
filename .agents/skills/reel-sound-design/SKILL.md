@@ -40,6 +40,6 @@ Goal: music that leads the edit and effects that give the picture weight. A cons
 
 ## Checking
 
-- Loudness −14 LUFS (±1), peak below −1 dBFS, no clicks at the cuts.
+- Loudness −14 LUFS (±1), true peak at most −1.5 dB, no clicks at the cuts.
 - `reels loudness work/projects/<slug>/out/<slug>.mp4`.
 - A measurement does not replace the ear. Ask the owner to listen on a phone and in headphones.

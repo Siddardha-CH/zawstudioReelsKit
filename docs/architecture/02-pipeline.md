@@ -23,7 +23,7 @@ flowchart LR
 | `reels render <folder>` | render | validates the spec, renders the MP4 to `out/`, checks its size and measures loudness |
 | `reels render <folder> --from 4 --to 8` | review | renders one range with its sound to `out/<name>.preview.mp4` and never replaces the full render |
 | `reels cover <folder> --at 2.5 --grid` | publishing | saves a PNG or JPEG cover at the output size, and the part that a 3:4 profile grid shows |
-| `reels loudness <file>` | sound | measures integrated loudness |
+| `reels loudness <file>` | sound | measures loudness, true peak and loudness range, and names the loudest and quietest moments, see [Loudness report](#loudness-report) |
 | `reels skills list` | agents | shows the skills and header problems |
 | `reels skills sync --agent claude-code` | agents | copies the skills to `.claude/skills/` |
 | `reels assets scan` / `verify` | assets | builds and checks the manifest |
@@ -200,7 +200,7 @@ The checks look at each text and name it, for example `scene 1, text 2`.
 | `volume` | above 0, at most 1; applied after `audio_lufs`, so 0.5 makes the film 6 dB quieter on purpose |
 | `fade_in_s`, `fade_out_s` | length of the fades, default 0 |
 
-The track is cut to the film, measured, and brought to `audio_lufs` with one constant gain when its peaks allow it. A shorter track ends in silence.
+The track is cut to the film, measured with the same `ebur128` filter as the finished film, and brought to `audio_lufs` with one constant gain when its peaks allow it. A shorter track ends in silence.
 `reels check` reports a missing file and prints `[WARN]` when the track has no license in the nearest `manifest.json`.
 
 ### Your own video clips
@@ -303,6 +303,32 @@ A difference above one frame gives a `[WARN]` with every place and its value. Th
   With `auto` it counts with 24 fps, the lowest rate with the longest frame, so it never warns about a difference that the render accepts.
 - When a project has both `motion.json` and `film.json`, only `motion.json` is compared.
 - A HyperFrames composition is not compared here. Its render reports a composition that is [too short](03-providers.md#hyperframes-optional-tested).
+
+## Loudness report
+
+`reels loudness <file>` measures a finished film, or another file with sound, in one pass of the `ebur128` filter of ffmpeg:
+
+```text
+[OK] loudness -14.1 LUFS (target -14): the average of the whole file, also called integrated loudness
+[OK] true peak -3.4 dB (limit -1.5): the highest point of the sound wave, also between two samples
+Loudness range: 1.3 LU between the quiet and the loud parts, only a hint in a film under 2 minutes
+Highest short-term loudness: -13.3 LUFS in the loudest 3 seconds
+Loudest moment: 3.9 to 6.9 s (-13.3 LUFS)
+Quietest moment: 9.0 to 12.0 s (-15.5 LUFS)
+```
+
+- **Loudness** is the only value that decides about the exit code: 0 within ±1 LU of `--target`, default −14, and 1 outside of it.
+- **True peak** above −1.5 dB gives `[WARN]` with advice. It offers a quieter whole sound only when the film then still reaches the target. The kit keeps the sound below this limit, but the AAC encoder can lift a peak above it afterwards.
+  In `film.json` an audio `volume` of 0.9 makes the film 0.9 dB quieter.
+- **Loudness range** needs 3.4 seconds with sound. The EBU calls it not useful for short-form content, up to about 2 minutes,
+  because there are too few values ([EBU R 128 s1](https://tech.ebu.ch/docs/r/r128s1.pdf), checked 2026-12-25).
+- **Moments** last 3 seconds and never overlap. The command shows up to two of each kind. The second one is listed only when the loudness
+  changes by at least 1 LU on the way to it, so one long loud part is not listed twice. When there is no quietest moment, a sentence says why:
+  no other 3 seconds are clearly quieter, or a short film has fewer than 3 seconds left before and after its loudest moment. Sound at or below −70 LUFS is shown as `silence`.
+
+A sound shorter than 3 seconds has only the first two lines and a note. A file without a sound track, a silent one and a sound shorter than 0.4 seconds give `[FAIL]` with the reason.
+
+`reels render` prints only the loudness of the new film, and the warning when its true peak is too high.
 
 ## `data/captions.json`
 

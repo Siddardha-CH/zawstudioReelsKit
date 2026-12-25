@@ -1,0 +1,1 @@
+`reels loudness` also shows the true peak, the loudness range, the highest short-term loudness, and the two loudest and two quietest moments with their times. A true peak above −1.5 dB gives a warning with advice, also after `reels render`.

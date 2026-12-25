@@ -1,6 +1,7 @@
 import itertools
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -313,6 +314,14 @@ class TextFilmTests(PaletteTestCase):
         empty = raw_picture(out, 1, (180, 40), "iw:ih*200/1920:0:ih*1200/1920")
         self.assertLess(max(empty) - min(empty), 10, "the second scene shows too early")
         self.assertIn("render_finished", self.reels("events"))
+
+    def test_own_sound_that_grows_louder_passes_the_check_of_the_film(self) -> None:
+        self.write("work/projects/text/data/film.json", self.film | {"duration_s": 6, "audio": {"file": "song.wav"}})
+        chord = "+".join(f"sin({tone}*2*PI*t)" for tone in (220, 277, 330))
+        source = f"aevalsrc=exprs='if(lt(t,3),0.1,0.4)*({chord})/3':d=6:s=48000"
+        run("ffmpeg", "-v", "error", "-f", "lavfi", "-i", source, self.root / "song.wav")
+        output = self.reels("render", self.project, "--quality", "draft", "--size", "720p")
+        self.assertIn("[OK] loudness -14.0 LUFS", output)
 
     def test_preview_matches_the_same_part_of_the_film(self) -> None:
         self.write("work/projects/text/data/film.json", self.film)
@@ -1007,6 +1016,62 @@ class MotionFilmTests(LiveTestCase):
         result = run(sys.executable, "-c", start_wait, "frames", self.project, "--at", "1", cwd=self.root)
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertIn(f"exceeded. Check the requests that are still open: {address}", result.stdout + result.stderr)
+
+
+class LoudnessTests(LiveTestCase):
+    """Compares the printed levels with the results of ffmpeg itself."""
+
+    def sound(self, name: str, source: str, *options: str) -> Path:
+        file = self.root / name
+        command = ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", source, *options, str(file)]
+        subprocess.run(command, check=True)
+        return file
+
+    def filter_output(self, file: Path, filters: str) -> str:
+        return run("ffmpeg", "-hide_banner", "-nostats", "-i", file, "-af", filters, "-f", "null", "-").stderr
+
+    def printed(self, output: str, name: str) -> float:
+        return float(re.findall(rf"{name}:? (-?[\d.]+) L?[dU]", output)[0])
+
+    def test_levels_agree_with_the_summary_of_ffmpeg(self) -> None:
+        loud, quiet, silent = "between(t,4,8)", "between(t,11,15)", "gt(t,18)"
+        level = f"if({loud},0.6,if({quiet},0.02,if({silent},0,0.2)))"
+        file = self.sound("zażółć.wav", f"aevalsrc=exprs='{level}*sin(2*PI*440*t)':d=22:s=44100")
+        output = self.reels("loudness", file, code=1)
+        summary = self.filter_output(file, "ebur128=peak=true")
+        for name, printed in (("I", "loudness"), ("LRA", "Loudness range"), ("Peak", "true peak")):
+            expected = float(re.findall(rf"^\s+{name}:\s+(\S+)", summary, re.MULTILINE)[-1])
+            self.assertAlmostEqual(self.printed(output, printed), expected, delta=0.1, msg=name)
+        self.assertRegex(output, r"Loudest moments?: 4\.\d to 7\.\d s")
+        self.assertRegex(
+            output, r"Quietest moments: 18\.\d to 21\.\d s \(silence\), 11\.\d to 14\.\d s \(-3\d\.\d LUFS\)"
+        )
+
+    def test_steady_sound_agrees_with_loudnorm(self) -> None:
+        file = self.sound(
+            "steady.wav", "sine=frequency=997:duration=12:sample_rate=48000", "-af", "volume=2,pan=stereo|c0=c0|c1=c0"
+        )
+        measured = json.loads(re.findall(r"\{[^{}]*\}", self.filter_output(file, "loudnorm=print_format=json"))[-1])
+        output = self.reels("loudness", file, "--target", measured["input_i"])
+        self.assertAlmostEqual(self.printed(output, "loudness"), float(measured["input_i"]), delta=0.1)
+        self.assertAlmostEqual(self.printed(output, "true peak"), float(measured["input_tp"]), delta=0.1)
+        self.assertAlmostEqual(self.printed(output, "Loudness range"), float(measured["input_lra"]), delta=0.1)
+
+    def test_high_peak_between_two_samples_is_a_warning(self) -> None:
+        for volume, peak, warnings in ((1, 0, 1), (0.7, -3.1, 0)):
+            tone = f"aevalsrc=exprs='{volume}*sin(PI*t/4)*sin(2*PI*12000*t+PI/4)':d=4:s=48000"
+            output = self.reels("loudness", self.sound("tone.wav", tone), code=1)
+            self.assertAlmostEqual(self.printed(output, "true peak"), peak, delta=0.1)
+            self.assertEqual(output.count("[WARN] true peak"), warnings, output)
+
+    def test_silence_and_very_short_sound_are_explained(self) -> None:
+        for source, reason in (
+            ("sine=duration=0.2", "[FAIL] the sound track is shorter than 0.4 seconds, too short to measure: tone.wav"),
+            ("anullsrc=duration=4", "[FAIL] the sound track is silent: tone.wav"),
+            ("sine=duration=2", "Note: loudness range, short-term loudness and the loudest and quietest moments need"),
+        ):
+            with self.subTest(source=source):
+                self.assertIn(reason, self.reels("loudness", self.sound("tone.wav", source), code=1))
 
 
 class FootageTests(LiveTestCase):

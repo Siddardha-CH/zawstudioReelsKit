@@ -4,14 +4,17 @@ import json
 import re
 import shutil
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from math import inf
 from pathlib import Path
 
 from reelskit.standards import LOUDNESS_TOLERANCE_LU, TARGET_LUFS
 
 TRUE_PEAK_DB = -1.5
 LOUDNESS_RANGE_LU = 11.0
+SILENCE_LUFS = -70.0
 _LOUDNORM_JSON = re.compile(r"\{[^{}]*\"input_i\"[^{}]*\}")
+_EBUR128_INTEGRATED = re.compile(r"^\s*I:\s+(\S+) LUFS", re.MULTILINE)
 _AUDIO_STREAM = re.compile(r"^\s*Stream #\d+:\d+.*: Audio:", re.MULTILINE)
 
 
@@ -21,7 +24,7 @@ class NoSoundTrackError(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class Loudness:
-    """Result of the loudnorm analysis. Silence has an integrated loudness of minus infinity."""
+    """Levels that ``loudnorm`` needs. Silence has an integrated loudness of minus infinity."""
 
     integrated: float
     peak: float
@@ -54,24 +57,38 @@ def loudnorm_after(measured: Loudness, target: float) -> str:
     )
 
 
-def analyse(path: Path, *filters: str, target: float = TARGET_LUFS) -> Loudness:
-    """Measure a media file after optional audio filters."""
+def run_filters(path: Path, chain: str) -> subprocess.CompletedProcess[str]:
+    """Send the sound of a media file through ffmpeg filters that measure it, and keep only what they print."""
     if not path.is_file():
         raise FileNotFoundError(f"the file does not exist: {path}")
     if shutil.which("ffmpeg") is None:
         raise RuntimeError("ffmpeg was not found in PATH. Install it and try again.")
-    chain = ",".join([*filters, f"{loudnorm(target)}:print_format=json"])
     command = ["ffmpeg", "-hide_banner", "-nostats", "-i", str(path), "-vn", "-af", chain, "-f", "null", "-"]
     result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
     if result.returncode != 0:
         if "Input #0" in result.stderr and not _AUDIO_STREAM.search(result.stderr):
             raise NoSoundTrackError(f"the file has no sound track: {path.name}")
         raise RuntimeError(f"ffmpeg failed: {result.stderr[-400:]}")
-    return parse_loudnorm_output(result.stderr)
+    return result
 
 
-def measure_integrated_lufs(path: Path) -> float:
-    return analyse(path).integrated
+def analyse(path: Path, *filters: str, target: float = TARGET_LUFS) -> Loudness:
+    """Measure a media file after optional audio filters.
+
+    The integrated loudness comes from ``ebur128``, as in the check of a finished film. ``loudnorm`` can be 4 LU off.
+    """
+    chain = ",".join([*filters, "ebur128=framelog=quiet", f"{loudnorm(target)}:print_format=json"])
+    output = run_filters(path, chain).stderr
+    return replace(parse_loudnorm_output(output), integrated=parse_ebur128_summary(output))
+
+
+def parse_ebur128_summary(output: str) -> float:
+    """Read the integrated loudness. Silence is minus infinity, which ffmpeg writes as -70 LUFS, -inf or nan."""
+    values = _EBUR128_INTEGRATED.findall(output)
+    if not values:
+        raise ValueError("ffmpeg printed no ebur128 result")
+    integrated = float(values[-1])
+    return integrated if integrated > SILENCE_LUFS else -inf
 
 
 def within_target(lufs: float, target: float = TARGET_LUFS, tolerance: float = LOUDNESS_TOLERANCE_LU) -> bool:
