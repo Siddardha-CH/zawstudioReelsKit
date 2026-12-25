@@ -1,0 +1,1 @@
+An endless loop in the `seek` of a film page stops the render after 30 seconds with a message that names the moment of the film. Before, `reels render`, `reels frames` and `reels cover` waited for ever.

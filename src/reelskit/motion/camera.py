@@ -15,6 +15,7 @@ CHROMIUM_FIX |= dict.fromkeys(("win32", "darwin"), "playwright install chromium"
 NOT_INSTALLED = "Executable doesn't exist"
 START_TIMEOUT_MS = 30_000
 READY_TIMEOUT_MS = START_TIMEOUT_MS
+SEEK_TIMEOUT_MS = 30_000
 JPEG_QUALITY = 96
 CAPTURE_ATTEMPTS = 5
 CAPTURE_PAUSE_MS = 200
@@ -143,15 +144,27 @@ class Camera:
         """Join the errors. The browser reports a missing font or style twice, by its status and as a failed request."""
         return "; ".join(error for error in self.errors if error.partition(": net::")[0] not in self._missing)
 
+    def _seek(self, time: float) -> None:
+        """Show one moment. Only Chrome itself can stop a page that never answers, so it gets the time limit."""
+        command = {"expression": f"void window.film.seek({time})", "timeout": SEEK_TIMEOUT_MS}
+        try:
+            failure = self._session.send("Runtime.evaluate", command).get("exceptionDetails")
+        except Exception as error:
+            if "Execution was terminated" not in str(error):
+                raise MotionError(f"the film page failed at {time:g} s: {error}") from error
+            limit = f"needs more than {SEEK_TIMEOUT_MS // 1000} s to draw {time:g} s of the film"
+            raise MotionError(f"the film page {limit}, look for an endless loop in its code") from error
+        if failure:
+            thrown = failure.get("exception", {})
+            reason = thrown.get("description") or thrown.get("value") or failure["text"]
+            raise MotionError(f"the film page failed at {time:g} s: {reason}")
+
     def _screenshot(self, time: float, options: dict[str, Any]) -> bytes:
         """Capture one moment. Chrome ignores the device scale here, so the clip sets the output size.
 
         Chrome sometimes refuses a single screenshot, so a refused one is taken again after a short pause.
         """
-        try:
-            self._page.evaluate("t => { window.film.seek(t) }", time)
-        except Exception as error:
-            raise MotionError(f"the film page failed at {time:g} s: {error}") from error
+        self._seek(time)
         for attempt in range(1, CAPTURE_ATTEMPTS + 1):
             try:
                 answer = self._session.send("Page.captureScreenshot", options | {"clip": self._clip})
