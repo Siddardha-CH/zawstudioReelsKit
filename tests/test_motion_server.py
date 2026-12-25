@@ -5,7 +5,9 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.request import urlopen
 
+from reelskit.motion.render import _page_url
 from reelskit.motion.server import serve
+from reelskit.motion.spec import MotionSpec
 from support import touch
 
 
@@ -18,6 +20,16 @@ class ServerTests(unittest.TestCase):
             self.assertEqual(page.read(), b"film")
         with urlopen(f"{base}/@reelskit/motion.js") as script:
             self.assertEqual(script.headers["Content-Type"], "text/javascript")
+
+    def test_page_opens_from_a_folder_with_any_name(self) -> None:
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        base = self.enterContext(serve(root))
+        for folder in ("C# film", "50%20off", "50% off", "żółty+biały", "a;b&c=d"):
+            page = f"{folder}/index.html"
+            touch(root / page, folder.encode())
+            with self.subTest(folder), urlopen(_page_url(base, MotionSpec(page, 1))) as answer:
+                self.assertEqual(answer.read().decode(), folder)
+        self.assertEqual(_page_url("http://a", MotionSpec("why?/a.html", 1)), "http://a/why%3F/a.html")
 
     def test_server_starts_without_asking_dns_for_its_name(self) -> None:
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))

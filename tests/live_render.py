@@ -571,6 +571,13 @@ class MotionFilmTests(LiveTestCase):
             sharpness[size] = max(abs(a - b) for a, b in itertools.pairwise(pixels[2160 * 1500 : 2160 * 2300]))
         self.assertGreater(sharpness["4k"], sharpness["1080p"] * 1.3)
 
+    def test_film_page_opens_from_a_folder_with_special_characters(self) -> None:
+        film = self.project / "film"
+        film.rename(self.project / "50%20 C# film")
+        page = "work/projects/motion/50%20 C# film/index.html"
+        self.write("work/projects/motion/data/motion.json", {"page": page, "duration": 3})
+        self.assertIn("[OK]", self.reels("frames", self.project, "--at", "0.5"))
+
     def test_review_sheet_has_every_requested_frame(self) -> None:
         self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 3})
         self.reels("frames", self.project, "--at", "0.5", "1", "1.5")

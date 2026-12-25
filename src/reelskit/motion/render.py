@@ -15,6 +15,7 @@ import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import BinaryIO, cast
+from urllib.parse import quote
 
 from reelskit.delivery.encoding import video_arguments, video_filter
 from reelskit.delivery.output import replacing
@@ -109,6 +110,11 @@ def _require_tools() -> None:
         raise MotionError(f"missing packages: {', '.join(missing)}. Run: {packages_fix()}")
     if shutil.which("ffmpeg") is None:
         raise MotionError("ffmpeg was not found in PATH")
+
+
+def _page_url(base: str, spec: MotionSpec) -> str:
+    """Return the address of the film page. Signs such as ``#`` and ``%`` in a folder name have a meaning in a URL."""
+    return f"{base}/{quote(Path(spec.page).as_posix())}"
 
 
 class _Stop:
@@ -235,7 +241,7 @@ def _capture(
             stop.request()
 
     with serve(root) as base:
-        url = f"{base}/{spec.page}"
+        url = _page_url(base, spec)
         _supervise([threading.Thread(target=work, args=(url,), daemon=True) for _ in range(workers)], stop)
         if failures:
             _await_interrupt()
@@ -306,7 +312,7 @@ def still(spec: MotionSpec, root: Path, second: float, out: Path, size: Size) ->
     from playwright.sync_api import sync_playwright
 
     with serve(root) as base, sync_playwright() as playwright:
-        camera = Camera(playwright, f"{base}/{spec.page}", spec, size.scale)
+        camera = Camera(playwright, _page_url(base, spec), spec, size.scale)
         picture = camera.photograph(second)
         camera.close()
     out.write_bytes(picture)
@@ -334,7 +340,7 @@ def contact_sheet(
 
     out.parent.mkdir(parents=True, exist_ok=True)
     with serve(root) as base, sync_playwright() as playwright:
-        camera = Camera(playwright, f"{base}/{spec.page}", spec)
+        camera = Camera(playwright, _page_url(base, spec), spec)
         shots = [camera.shoot(time) for time in times]
         camera.close()
     shade = _zone_filter(zones) if zones else ""
