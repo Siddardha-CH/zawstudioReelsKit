@@ -4,7 +4,7 @@ import argparse
 from collections.abc import Sequence
 from pathlib import Path
 
-from reelskit.cli import console
+from reelskit.cli import asset_report, console
 from reelskit.cli.arguments import Commands
 from reelskit.project import assets, workspace
 
@@ -68,3 +68,4 @@ def register(commands: Commands) -> None:
     actions = group.add_subparsers(dest="action", required=True)
     actions.add_parser("verify", help="check the manifest and SHA-256 sums").set_defaults(handler=_verify)
     actions.add_parser("scan", help="build the manifest from files in work/assets").set_defaults(handler=_scan)
+    asset_report.register(actions)

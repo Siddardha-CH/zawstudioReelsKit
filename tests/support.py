@@ -39,8 +39,9 @@ def scene(**changes: Any) -> dict[str, Any]:
 
 def film_with_shared_files(root: Path) -> tuple[dict[str, Any], list[str]]:
     """Save a file of every kind that a text film can use, and return its ``film.json`` and the names of the files."""
-    names = [THEME.as_posix(), "shared/title.ttf", "shared/logo.png", "shared/text.ttf", "shared/block.ttf"]
-    names += ["shared/captions.ttf", "shared/spoken.json", "shared/voice.wav", "shared/song.mp3", "shared/walk.mp4"]
+    shared = ["fonts/title.ttf", "brand/logo.png", "fonts/text.ttf", "fonts/block.ttf", "fonts/captions.ttf"]
+    shared += ["spoken.json", "voice/voice.wav", "music/song.mp3", "video/walk.mp4"]
+    names = [THEME.as_posix(), *(f"work/assets/{name}" for name in shared)]
     theme, title, logo, text, block, small, captions, voice, music, clip = names
     for name in names:
         touch(root / name)

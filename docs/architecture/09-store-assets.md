@@ -226,6 +226,45 @@ When it cannot decide, it names a file too many and never leaves one out silentl
 Run it in the folder that holds `work/`, like `reels render`: when it finds none of the files that the film names, it stops with exit code 2.
 Creative Commons also asks you to say when you changed the work, for example `cropped from the original`. The command cannot know this, so add it yourself.
 
+## Finding duplicate and unused files
+
+`reels assets report` lists files that take space for nothing. It only reads files and deletes nothing.
+You decide what to delete, because a film that is packed, in another folder or on another computer can still use a file.
+
+| List | What is in it |
+|---|---|
+| Equal files | files with the same SHA-256 sum, with the projects that use each one |
+| Pictures that look the same | the same picture in another size or format, also a transparent logo and its copy on a white or black background. Compare them yourself |
+| Maybe used | files of which only the name, a part of it or the folder is written somewhere, so code can build the path, e.g. `` `photos/day-${number}.jpg` ``, and files that only an [earlier version of a film](02-pipeline.md#earlier-versions-of-a-film) or another file in `out/` names |
+| Not used | files that nothing names, the largest first, with their total size. Look at a file before you delete it |
+
+Each list shows 20 lines, `--all` shows everything. The report covers `work/assets/` and the `assets/` folder of every project.
+Texts, licenses, code and data are not listed, such as `.txt`, `.md`, `.pdf`, `.srt`, `.css`, `.js` and `.json`. Hidden files and `node_modules` are skipped.
+
+A file counts as used when a text file in `work/` or `examples/` holds its path. These types are searched:
+
+- pages, style sheets and drawings: `.html`, `.htm`, `.xhtml`, `.css`, `.svg`, `.gltf`
+- scripts: `.js`, `.mjs`, `.cjs`, `.py`, `.sh`, `.ps1`, `.bat`, `.cmd`
+- data: `.json`, `.csv`, `.tsv`, `.txt`, `.xml`, `.yaml`, `.yml`, `.toml`
+
+The path can count from the repository root, from the file itself or from the film page of the project. `%20`, `?v=1`, `\` and capital letters make no difference.
+For projects in another folder add `--projects-root <folder>`, the same option as in `reels init`.
+
+- A name in a comment counts as use. A name in `brief.md`, in the manifest of the assets or in a `.txt` file next to them does not.
+- The fonts and logos that the [brand theme](#brand-theme) names count as used, even when no film uses them.
+- A folder counts with a slash, such as `photos/` or `ASSETS / "photos"`, in a call that joins a path, such as `os.path.join(ASSETS, "photos", name)`,
+  and next to its parent folder, such as `"assets", "photos"`. The folder `work/assets/` alone says nothing about a single file.
+- These files look unused, although code can use them: a name without its ending when no folder is written (`` `${name}.jpg` ``),
+  a folder that is written as a single word (`folder = "photos"`), a name that code changes (`"day-NN.jpg".replace("NN", number)`)
+  and a name that is written only in a type that is not searched, such as `.ts`.
+- A `[WARN]` names each file that is not saved as UTF-8, because special letters in it cannot be read.
+- Links to other folders are not followed. A `[WARN]` names each one, because assets that are used only behind it look unused.
+- SVG and HEIC pictures, videos, music and fonts are compared only by their sum. ffmpeg cannot read some pictures, such as an animated WebP, and a `[WARN]` names them.
+- Without ffmpeg the report works, but it has no list of pictures that look the same.
+
+Two pictures look the same when they share 90 % of their edges (`SIMILAR_PICTURE_SHARE` in `standards.py`) in a small copy of 17 x 17 pixels.
+A cropped picture and a picture that is almost empty are not found, and two shades of one color or two screens of one app can look the same.
+
 ## Protection
 
 - Absolute paths, drives and `..` are rejected by `safe_relative_path`.

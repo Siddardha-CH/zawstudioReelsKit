@@ -2529,6 +2529,45 @@ class FlashingTests(LiveTestCase):
         self.assertIn("convert the film to SDR first", self.reels("flashing", bright, code=2))
 
 
+class AssetReportTests(LiveTestCase):
+    def picture(self, name: str, *options: str, bars: str = "", source: str = "") -> None:
+        """Draw black bars, given as ``x:y:w:h``, on a transparent picture, or convert another picture."""
+        file = self.root / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        boxes = "".join(f",drawbox={box}:color=black:t=fill:replace=1" for box in bars.split())
+        drawing = ("-f", "lavfi", "-i", f"color=black@0:s=800x600:d=1,format=rgba{boxes}")
+        given = ("-i", str(self.root / source)) if source else drawing
+        result = run("ffmpeg", "-v", "error", *given, *options, "-frames:v", "1", "-update", "1", file)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_same_logo_in_another_size_or_format_is_found(self) -> None:
+        brand, own = "work/assets/brand", "work/projects/wiosna/assets"
+        on_white = "split[a][b];[a]drawbox=color=white:t=fill:replace=1[c];[c][b]overlay,format=yuvj420p"
+        self.picture(f"{brand}/one.png", bars="100:60:120:480 220:60:380:90 220:255:260:90 220:450:380:90")
+        self.picture(f"{brand}/two.png", bars="100:60:120:480 580:60:120:480 220:255:360:90")
+        self.picture(f"{own}/małe logo.png", "-vf", "scale=200:-1", source=f"{brand}/one.png")
+        self.picture(f"{own}/logo.jpg", "-vf", on_white, source=f"{brand}/one.png")
+        self.picture(f"{own}/logo.webp", "-c:v", "libwebp", "-vf", "scale=500:-1", source=f"{brand}/one.png")
+        self.write(f"{brand}/damaged.png", "not a picture")
+        self.write("work/projects/wiosna/film/index.html", '<img src="../assets/ma%C5%82e%20logo.png">')
+        output = self.reels("assets", "report")
+        similar = output.partition("Pictures that look the same")[2].partition("Not used")[0]
+        rows = [re.split(" {2,}", line) for line in similar.splitlines() if "work/" in line]
+        self.assertIn("(1 group)", similar)
+        self.assertEqual(
+            {file: users for _, _, file, users in rows},
+            {
+                f"{brand}/one.png": "nobody",
+                f"{own}/logo.jpg": "nobody",
+                f"{own}/logo.webp": "nobody",
+                f"{own}/małe logo.png": "wiosna",
+            },
+        )
+        self.assertIn(
+            f"[WARN] ffmpeg cannot read 1 of the pictures, so they were not compared: {brand}/damaged.png", output
+        )
+
+
 class FootageTests(LiveTestCase):
     def test_repeated_frames_lower_the_recommended_fps(self) -> None:
         self.reels("init", "clip", "--content", "gaming")

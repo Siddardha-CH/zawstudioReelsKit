@@ -38,6 +38,7 @@ flowchart LR
 | `reels skills list` | agents | shows the skills and header problems |
 | `reels skills sync --agent claude-code` | agents | copies the skills to `.claude/skills/` |
 | `reels assets scan` / `verify` | assets | builds and checks the manifest |
+| `reels assets report` | assets | lists equal, similar and unused files and deletes nothing |
 | `reels theme import <file>` | assets | checks a design tokens file, shows its values and saves it as the [brand theme](09-store-assets.md#brand-theme) |
 | `reels credits <folder>` | publishing | writes the [credits](09-store-assets.md#credits-of-a-film) and licenses of the files that the film uses; stops when a license or its author is missing |
 | `reels events --last N` | analytics | shows the latest events |

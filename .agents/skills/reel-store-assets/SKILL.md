@@ -23,6 +23,7 @@ The whole `work/` folder is private. Details: `docs/architecture/09-store-assets
 
 After you rename, move or delete a file, run `reels assets scan` again. The entry follows the content of the file and keeps its license, source, tags and id.
 Read every `[WARN]`: an entry without a file stays in the manifest, and only the user decides whether to delete it.
+To find duplicate and unused files, run `reels assets report`, show the user the lists and never delete a file on your own.
 
 ## Rules
 
