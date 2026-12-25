@@ -213,6 +213,27 @@ class CommandTests(unittest.TestCase):
         self.assertIn("second", self.output.getvalue())
         self.assertIn("events.jsonl, line 2", self.errors.getvalue())
 
+    def test_asset_scan_names_every_skipped_file_and_its_new_place(self) -> None:
+        for name in ("loose.png", "pictures/a.txt", "photos/b.png", ".DS_Store"):
+            touch(workspace.ASSETS / name)
+        self.assertEqual(main(["assets", "scan"]), 0)
+        folders = "brand/, copy/, fonts/, music/, photos/ {} video/"
+        self.assertEqual(
+            self.errors.getvalue().splitlines(),
+            [
+                "[WARN] skipped loose.png, move it to photos/ or brand/",
+                f"[WARN] skipped pictures/a.txt, move it to {folders.format('or')}",
+                f"[WARN] 2 files have no entry, because the scan reads only {folders.format('and')}",
+            ],
+        )
+        self.assertIn("[OK] saved 1 entries.", self.output.getvalue())
+
+    def test_asset_scan_gives_no_warning_when_every_file_is_read(self) -> None:
+        touch(workspace.ASSETS / "photos" / "b.png")
+        for _ in range(2):
+            self.assertEqual(main(["assets", "scan"]), 0)
+        self.assertEqual(self.errors.getvalue(), "")
+
     def test_loudness_of_a_missing_file_fails_with_its_own_message(self) -> None:
         self.assertEqual(main(["loudness", "missing.mp4"]), 2)
         self.assertIn("the file does not exist", self.errors.getvalue())

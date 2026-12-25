@@ -1,11 +1,28 @@
 from __future__ import annotations
 
 import argparse
+from collections.abc import Sequence
 from pathlib import Path
 
 from reelskit.cli import console
 from reelskit.cli.arguments import Commands
 from reelskit.project import assets, workspace
+
+
+def _folder_list(names: Sequence[str], link: str) -> str:
+    *rest, last = (f"{name}/" for name in names)
+    return f"{', '.join(rest)} {link} {last}" if rest else last
+
+
+def _warn_about_skipped_files() -> None:
+    files = assets.skipped(Path.cwd() / workspace.ASSETS)
+    for file in files:
+        console.warning(f"skipped {file.as_posix()}, move it to {_folder_list(assets.suggested_folders(file), 'or')}")
+    if files:
+        count = "1 file has" if len(files) == 1 else f"{len(files)} files have"
+        console.warning(
+            f"{count} no entry, because the scan reads only {_folder_list(assets.scanned_folders(), 'and')}"
+        )
 
 
 def _verify(_: argparse.Namespace) -> int:
@@ -37,6 +54,7 @@ def _report_changes(result: assets.ScanResult) -> None:
 
 def _scan(_: argparse.Namespace) -> int:
     workspace.prepare(Path.cwd())
+    _warn_about_skipped_files()
     root = Path.cwd() / workspace.ASSETS
     result = assets.scan(root)
     assets.save_manifest(root, result.records)

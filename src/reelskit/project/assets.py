@@ -15,6 +15,12 @@ LICENSE_REQUIRED = frozenset({"font", "music", "photo", "video"})
 FOLDERS = {"font": "fonts", "photo": "photos"}
 MANIFEST_NAME = "manifest.json"
 IGNORED_FILES = frozenset({"thumbs.db", "desktop.ini"})
+FILE_TYPES = {
+    ("fonts",): frozenset({".otf", ".ttf", ".woff", ".woff2"}),
+    ("music",): frozenset({".aac", ".flac", ".m4a", ".mp3", ".ogg", ".wav"}),
+    ("photos", "brand"): frozenset({".avif", ".gif", ".heic", ".jpeg", ".jpg", ".png", ".svg", ".webp"}),
+    ("video",): frozenset({".avi", ".m4v", ".mkv", ".mov", ".mp4", ".webm"}),
+}
 REQUIRED_FIELDS = ("id", "kind", "path", "sha256")
 
 
@@ -148,6 +154,24 @@ def verify(root: Path, records: list[AssetRecord], require_files: bool = True) -
         if sha256_file(file_path) != record.sha256:
             problems.append(f"{label}: SHA-256 does not match the manifest (was the file changed?)")
     return problems
+
+
+def scanned_folders() -> tuple[str, ...]:
+    return tuple(sorted(FOLDERS.get(kind, kind) for kind in KINDS))
+
+
+def suggested_folders(path: Path) -> tuple[str, ...]:
+    """Return the folders that fit the file type, or every folder for an unknown type."""
+    suffix = path.suffix.lower()
+    return next((folders for folders, suffixes in FILE_TYPES.items() if suffix in suffixes), scanned_folders())
+
+
+def skipped(root: Path) -> list[Path]:
+    """List the files that a scan does not read, relative to the root. System and hidden files are left out."""
+    known = [path for name in (*scanned_folders(), MANIFEST_NAME) if (path := root / name).exists()]
+    others = [entry for entry in sorted(root.iterdir()) if entry.exists() and not any(map(entry.samefile, known))]
+    files = [path for entry in others for path in (sorted(entry.rglob("*")) if entry.is_dir() else [entry])]
+    return [path.relative_to(root) for path in files if path.is_file() and not _is_ignored_file(path, root)]
 
 
 def _files(root: Path) -> list[tuple[str, Path]]:

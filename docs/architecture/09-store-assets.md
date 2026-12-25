@@ -53,7 +53,8 @@ e.g. `/work/assets/fonts/brand.ttf`.
 ## Adding a file
 
 1. Put the file in the folder of its kind.
-2. Run `reels assets scan` to build the entries with their sums.
+2. Run `reels assets scan` to build the entries with their sums. It reads only the six folders above. A file anywhere
+   else, such as `pictures/a.png` or `loose.png`, gets no entry, and a `[WARN]` line says where to move it.
 3. Fill in `license` and `source`.
 4. Run `reels assets verify` or `reels ci`.
 

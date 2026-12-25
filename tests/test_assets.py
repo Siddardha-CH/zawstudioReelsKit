@@ -9,6 +9,8 @@ from reelskit.project.assets import (
     safe_relative_path,
     save_manifest,
     scan,
+    skipped,
+    suggested_folders,
     verify,
 )
 from reelskit.schema import SpecError
@@ -179,6 +181,37 @@ class AssetTests(unittest.TestCase):
         )
         records = scan(self.root).records
         self.assertEqual([record.path for record in records], ["fonts/a.ttf"])
+
+    def test_files_outside_the_known_folders_are_listed(self) -> None:
+        outside = ("font/b.ttf", "loose.png", "pictures/2026/a.png", "pictures/manifest.json")
+        system = (
+            ".DS_Store",
+            ".cache/x.png",
+            "Thumbs.db",
+            "manifest.json",
+            "pictures/.hidden.png",
+            "pictures/desktop.ini",
+        )
+        for name in (*outside, *system, "photos/a.png", "photos/pictures/b.png"):
+            touch(self.root / name)
+        (self.root / "empty").mkdir()
+        self.assertEqual([path.as_posix() for path in skipped(self.root)], list(outside))
+
+    def test_a_known_folder_in_other_letter_case_counts_when_the_system_reads_it(self) -> None:
+        touch(self.root / "Photos" / "a.png")
+        read = (self.root / "photos" / "a.png").exists()
+        self.assertEqual([path.as_posix() for path in skipped(self.root)], [] if read else ["Photos/a.png"])
+
+    def test_the_suggested_folder_fits_the_file_type(self) -> None:
+        for name, folders in (
+            ("font/a.TTF", ("fonts",)),
+            ("songs/a.mp3", ("music",)),
+            ("pictures/a.png", ("photos", "brand")),
+            ("clips/a.mov", ("video",)),
+            ("notes.txt", ("brand", "copy", "fonts", "music", "photos", "video")),
+        ):
+            with self.subTest(name=name):
+                self.assertEqual(suggested_folders(Path(name)), folders)
 
     def test_damaged_manifests_name_the_file_the_entry_and_the_field(self) -> None:
         entry = '{"id": "a", "kind": "copy", "path": "copy/a.txt", "sha256": "f", "tags": null}'
