@@ -3,7 +3,7 @@ from unittest import mock
 from urllib.parse import urljoin
 
 from reelskit.motion import camera as motion_camera
-from reelskit.motion.camera import CAPTURE_ATTEMPTS, Camera, MotionError
+from reelskit.motion.camera import CAPTURE_ATTEMPTS, CHROMIUM_FIX, Camera, MotionError
 from reelskit.motion.spec import MotionSpec
 
 PAGE = "http://127.0.0.1:5000/work/projects/demo/film/index.html"
@@ -107,6 +107,26 @@ class PageStartTests(unittest.TestCase):
                 self.assertRaisesRegex(Exception, "no page", self.start)
                 self.browser.close.assert_called_once_with()
             self.browser.close.reset_mock()
+
+
+class BrowserTests(unittest.TestCase):
+    def start(self, system: str, message: str) -> str:
+        playwright = mock.Mock()
+        playwright.chromium.launch.side_effect = Exception(message)
+        with mock.patch("sys.platform", system), self.assertRaises(MotionError) as caught:
+            Camera(playwright, "http://127.0.0.1", MotionSpec("a.html", 1))
+        return str(caught.exception)
+
+    def test_missing_browser_gives_the_command_for_each_system(self) -> None:
+        for system, fix in (*CHROMIUM_FIX.items(), ("freebsd", CHROMIUM_FIX["linux"])):
+            with self.subTest(system=system):
+                message = self.start(system, "BrowserType.launch: Executable doesn't exist at .../chrome")
+                self.assertEqual(message, f"Chromium is not installed. Run: {fix}")
+
+    def test_browser_that_does_not_start_keeps_the_reason(self) -> None:
+        message = self.start("linux", "BrowserType.launch: Host system is missing dependencies")
+        self.assertIn("does not start. Run: playwright install --with-deps chromium", message)
+        self.assertIn("Host system is missing dependencies", message)
 
 
 class ExposureTests(unittest.TestCase):
