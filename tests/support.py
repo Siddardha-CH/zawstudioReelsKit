@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib.util
 import struct
 import sys
+import unittest
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import ModuleType
@@ -37,6 +38,20 @@ def touch(path: Path, content: bytes = b"x") -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(content)
     return path
+
+
+def link(path: Path, target: Path) -> None:
+    """Link to a folder or a file. Windows lets everybody link folders, but the link to a file can skip the test."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if sys.platform == "win32" and target.is_dir():
+        import _winapi
+
+        _winapi.CreateJunction(str(target.resolve()), str(path))
+        return
+    try:
+        path.symlink_to(target.resolve(), target_is_directory=target.is_dir())
+    except OSError as error:
+        raise unittest.SkipTest(f"this computer does not allow links to files: {error}") from None
 
 
 def character_table(characters: str) -> bytes:

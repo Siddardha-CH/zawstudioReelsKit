@@ -1,0 +1,1 @@
+A film page can read only its own project, `work/assets/` and the folders named in the new `allow_folders` list of `motion.json`. A page that uses files from another folder now stops with an error that names the file and the way to fix it.

@@ -17,13 +17,18 @@ def require_engine_file(project: Path) -> Path:
 
 
 def require_renderable(spec: motion.MotionSpec | FilmSpec) -> None:
-    """Refuse a film that breaks a rule or names a missing file. Every command that draws a film calls this first.
-
-    It also names the addresses outside the film that the page may use, because such a film can change by itself.
-    """
+    """Refuse a film that breaks a rule or names a missing file. Every command that draws a film calls this first."""
     root = Path.cwd()
     problems = validate_film(spec, root) if isinstance(spec, FilmSpec) else motion.problems(spec, root)
     if problems:
         raise ValueError("; ".join(problems))
-    if isinstance(spec, motion.MotionSpec) and spec.allow_network:
+    if isinstance(spec, motion.MotionSpec):
+        name_access(spec)
+
+
+def name_access(spec: motion.MotionSpec) -> None:
+    """Print what the page may use outside the film, because these lists can come with a foreign project."""
+    if spec.allow_network:
         console.warning(f"motion.json allows the film page to use {', '.join(spec.allow_network)}")
+    if spec.allow_folders:
+        print(f"The film page may also read: {', '.join(spec.allow_folders)}")

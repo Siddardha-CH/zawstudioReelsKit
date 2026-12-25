@@ -6,7 +6,9 @@ from pathlib import Path
 from reelskit import doctor
 from reelskit.cli import console
 from reelskit.cli.arguments import Commands
+from reelskit.cli.checks import name_access
 from reelskit.delivery.profiles import AUTO, CONTENT, PLATFORMS
+from reelskit.motion.spec import load_spec
 from reelskit.project import workspace
 from reelskit.project.config import check_project, warnings
 from reelskit.project.scaffold import path_from_run_folder, run_folder, scaffold
@@ -40,6 +42,9 @@ def _init(args: argparse.Namespace) -> int:
 
 def _check(args: argparse.Namespace) -> int:
     problems = check_project(args.project_dir)
+    motion = args.project_dir / "data" / "motion.json"
+    if not problems and motion.is_file():
+        name_access(load_spec(motion))
     for note in [] if problems else warnings(args.project_dir):
         console.warning(note)
     return console.report(problems, "configuration and margins are valid")

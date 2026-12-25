@@ -26,7 +26,7 @@ Each film is saved in the `out/` folder of its example, which git ignores.
 
 ## Make it yours
 
-Copy a folder to `work/projects/<name>/` and correct the paths in `data/`: `font` and the `file` of the captions in `film.json`, or `page` and `score` in `motion.json`. In the animated film, change the font address in `film/style.css` to `/examples/assets/fonts/ArchivoBlack-Regular.ttf` or to your own font.
+Copy a folder to `work/projects/<name>/` and correct the paths in `data/`: `font` and the `file` of the captions in `film.json`, or `page` and `score` in `motion.json`. In the animated film, change the font address in `film/style.css` to `/examples/assets/fonts/ArchivoBlack-Regular.ttf` or to your own font. The copy may read `examples/assets/`, because `allow_folders` in its `motion.json` names that folder.
 
 The scenes of the animated film follow the lengths in `data/timeline.json`. One new length there moves the later scenes and their sounds. Set the new sum in `duration_s` of `data/reel.json` and `duration` of `data/motion.json`, and import captions with new times.
 

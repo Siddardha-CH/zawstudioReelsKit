@@ -13,6 +13,7 @@ from support import ROOT, film_spec, scene, touch
 class MotionSpecTests(unittest.TestCase):
     def setUp(self) -> None:
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        touch(self.root / "data/motion.json")
 
     def load(self, **values: Any) -> MotionSpec:
         path = self.root / "motion.json"
@@ -38,6 +39,13 @@ class MotionSpecTests(unittest.TestCase):
                 message = f"^motion.json: {field} must be {expected}$"
                 with self.subTest(field=field, value=value), self.assertRaisesRegex(ValueError, message):
                     self.load(**{"page": "a.html", "duration": 1, field: value})
+
+    def test_folders_are_a_list_of_texts(self) -> None:
+        self.assertEqual(self.load(page="a.html", duration=1).allow_folders, ())
+        self.assertEqual(self.load(page="a.html", duration=1, allow_folders=["brand"]).allow_folders, ("brand",))
+        for value, message in (("brand", "must be a list"), ([1], "item 1 must be text")):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, f"allow_folders {message}$"):
+                self.load(page="a.html", duration=1, allow_folders=value)
 
     def test_samples_stay_inside_the_open_shutter(self) -> None:
         times = MotionSpec("a.html", 1, fps=60, samples=5, shutter=0.5).sample_times(30)
@@ -89,6 +97,12 @@ class MotionSpecTests(unittest.TestCase):
             problems(MotionSpec("a.html", 3, score="song.mp3"), self.root),
             ["motion.json: score must be a Python file with a compose() function, not song.mp3"],
         )
+
+    def test_folder_that_the_page_cannot_get_is_reported(self) -> None:
+        touch(self.root / "a.html")
+        spec = MotionSpec("a.html", 3, allow_folders=("brand",))
+        message = "motion.json: allow_folders cannot open brand: there is no such folder where reels runs"
+        self.assertEqual(problems(spec, self.root), [message])
 
     def test_template_film_is_complete(self) -> None:
         spec = load_spec(ROOT / "templates" / "project" / "data" / "motion.json")

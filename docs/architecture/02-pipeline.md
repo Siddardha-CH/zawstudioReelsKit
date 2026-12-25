@@ -83,6 +83,7 @@ The loudness target of a film is `audio_lufs` in `motion.json` or `film.json`.
 | `shutter` | no | fraction of the frame with an open shutter, from 0 to 1 |
 | `audio_lufs` | no | from −70 to −5, default −14 |
 | `allow_network` | no | list of addresses outside the film that the page may use, such as `["https://example.com"]`, default none, see [network access](11-security-privacy.md#network-access-of-a-film-page) |
+| `allow_folders` | no | list of folders outside the project that the page may read, paths from the folder where you run `reels`, see [what a film page can read](11-security-privacy.md#what-a-film-page-can-read) |
 
 When a project has both files, `reels render` uses `motion.json`. `reels cover` and `reels frames` do the same.
 A new project has it, so delete `data/motion.json` to make a film from `film.json`.

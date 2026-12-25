@@ -7,11 +7,13 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from reelskit.motion.server import RUNTIME_URL, serve
+from reelskit.motion.access import RUNTIME_NAME
+from reelskit.motion.server import serve
+from reelskit.motion.spec import MotionSpec
 
 ROOT = Path(__file__).resolve().parents[1]
 PICTURE = ROOT / "docs/assets/easing-curves.svg"
-LIBRARY = f"{RUNTIME_URL}motion.js"
+LIBRARY = f"{RUNTIME_NAME}/motion.js"
 EXAMPLES = (
     ("bezier(.7, -.4, .4, 1.4)", "bezier(.7, -.4, .4, 1.4)", "cubic-bezier() in CSS"),
     ("steps(5)", "steps(5)", "steps() in CSS"),
@@ -47,11 +49,11 @@ def library_page() -> Iterator[Any]:
     """Open a browser tab that can import the animation library, as a film page does."""
     from playwright.sync_api import sync_playwright
 
-    with serve(ROOT) as address, sync_playwright() as playwright:
+    with serve(ROOT, MotionSpec(LIBRARY, 1)) as address, sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         try:
             page = browser.new_page()
-            page.goto(address + LIBRARY)
+            page.goto(f"{address}/{LIBRARY}")
             yield page
         finally:
             browser.close()
@@ -59,7 +61,7 @@ def library_page() -> Iterator[Any]:
 
 def evaluate(page: Any, code: str) -> Any:
     """Return the value of a JavaScript expression that can use every name of the library."""
-    names = f"const library = await import('{LIBRARY}');"
+    names = f"const library = await import('/{LIBRARY}');"
     result = "return new Function(...Object.keys(library), `return (${code})`)(...Object.values(library));"
     return page.evaluate(f"async (code) => {{ {names} {result} }}", code)
 

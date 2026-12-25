@@ -20,7 +20,8 @@ work/
 ```
 
 All paths are defined in `src/reelskit/project/workspace.py`. A film page links files from the repository root,
-e.g. `/work/assets/fonts/brand.ttf`.
+e.g. `/work/assets/fonts/brand.ttf`. It can read its own project and `work/assets/`. Any other folder needs its name in `allow_folders` of `motion.json`,
+see [what a film page can read](11-security-privacy.md#what-a-film-page-can-read).
 
 `reels init <slug> --projects-root <folder>` creates a project in another folder. The motion engine reads only files inside the folder
 where `reels` runs, so for a folder outside of it the message after `init` names the folder to open the terminal in.

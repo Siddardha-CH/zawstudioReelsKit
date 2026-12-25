@@ -166,7 +166,7 @@ class MissingFileTests(unittest.TestCase):
         return request
 
     def answer(self, request: mock.Mock, status: int) -> None:
-        self.emit("response", mock.Mock(url=request.url, status=status, request=request))
+        self.emit("response", mock.Mock(url=request.url, status=status, status_text="the reason", request=request))
 
     def test_all_missing_files_are_named_once_before_the_film_starts(self) -> None:
         def load(url: str, timeout: int) -> None:
@@ -176,8 +176,10 @@ class MissingFileTests(unittest.TestCase):
                 ("missing.png?v=2", 404),
                 ("missing.png%20(1).png", 404),
                 ("scenes/Zdj%C4%99cie%201.png", 404),
-                ("../../../assets/logo.svg", 403),
+                ("../../../brand/%C5%BC/logo.svg?v=1", 403),
+                ("/", 403),
                 ("https://example.com/css?family=None", 400),
+                ("https://example.com/logo.svg", 403),
             ):
                 self.answer(self.ask(address), status)
             font = self.ask("none.woff2")
@@ -194,8 +196,10 @@ class MissingFileTests(unittest.TestCase):
                 "cannot load missing.png (status 404)",
                 "cannot load missing.png (1).png (status 404)",
                 "cannot load scenes/Zdjęcie 1.png (status 404)",
-                "cannot load ../../../assets/logo.svg (status 403)",
+                "cannot load work/brand/ż/logo.svg (status 403): the reason",
+                "cannot load / (status 403): the reason",
                 "cannot load https://example.com/css?family=None (status 400)",
+                "cannot load https://example.com/logo.svg (status 403)",
                 "cannot load none.woff2 (status 404)",
                 "https://example.com/cut.js: net::ERR_ABORTED",
             ],

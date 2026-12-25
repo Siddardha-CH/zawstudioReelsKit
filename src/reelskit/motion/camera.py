@@ -4,6 +4,7 @@ import base64
 import posixpath
 import sys
 from collections.abc import Sequence
+from http import HTTPStatus
 from time import monotonic
 from typing import Any
 from urllib.parse import unquote, urlsplit
@@ -45,6 +46,12 @@ def _page_path(address: str, page: str) -> str:
     if (file.scheme, file.netloc) != (film.scheme, film.netloc):
         return address
     return posixpath.relpath(unquote(file.path), posixpath.dirname(unquote(film.path)))
+
+
+def _refusal(response: Any) -> str:
+    """Explain why the film server keeps a file closed. The path starts where reels runs, as in ``allow_folders``."""
+    path = unquote(urlsplit(response.url).path).lstrip("/") or "/"
+    return f"cannot load {path} (status {response.status}): {response.status_text}"
 
 
 def _launch(playwright: Any, guard: NetworkGuard) -> Any:
@@ -131,6 +138,8 @@ class Camera:
             self._missing.add(response.url)
             path = _page_path(response.url, self._url)
             message = f"cannot load {path} (status {response.status})"
+            if response.status == HTTPStatus.FORBIDDEN and path != response.url:
+                message = _refusal(response)
             if posixpath.basename(path) != "favicon.ico" and message not in self.errors:
                 self.errors.append(message)
 

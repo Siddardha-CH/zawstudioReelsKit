@@ -107,7 +107,7 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(self.errors.getvalue().count("outside the film, choose a moment from 0 to less than 4 s"), 4)
 
     def test_render_cover_and_frames_refuse_the_same_projects(self) -> None:
-        page = touch(Path("page.html")).name
+        page = touch(Path("reel/page.html")).as_posix()
         good = {"page": page, "duration": 4}
         for motion, reel, message in (
             (None, {}, "no motion.json or film.json in "),
@@ -168,24 +168,36 @@ class CommandTests(unittest.TestCase):
                 self.assertIn(message, self.errors.getvalue())
                 draw.assert_not_called()
 
-    def test_allowed_addresses_are_named_before_every_drawing(self) -> None:
-        film = {"page": touch(Path("page.html")).name, "duration": 4}
-        addresses = ["https://example.com", "http://127.0.0.1:8080"]
+    def test_allowed_addresses_and_folders_are_named_by_the_check_and_before_every_drawing(self) -> None:
+        main(["init", "reel"])
+        project = workspace.PROJECTS / "reel"
+        path = project / "data" / "motion.json"
+        film = json.loads(path.read_text(encoding="utf-8"))
+        for folder in ("brand", "other/fonts"):
+            Path(folder).mkdir(parents=True)
+        network = {"allow_network": ["https://example.com", "http://127.0.0.1:8080"]}
+        folders = {"allow_folders": ["brand", "other/fonts"]}
         warning = "[WARN] motion.json allows the film page to use https://example.com, http://127.0.0.1:8080\n"
-        for spec, expected in ((film, ""), (film | {"allow_network": addresses}, warning)):
-            touch(Path("reel/data/motion.json"), json.dumps(spec).encode())
-            for command, engine in (("render", "render"), ("cover", "still"), ("frames", "contact_sheet")):
-                options = ("--at", "1") if command == "cover" else ()
+        line = "The film page may also read: brand, other/fonts\n"
+        refuse = mock.Mock(side_effect=ValueError("drawn"))
+        for allowed in ({}, network, folders, network | folders):
+            path.write_text(json.dumps(film | allowed), encoding="utf-8")
+            for command, options in (("check", ()), ("render", ()), ("cover", ("--at", "1")), ("frames", ())):
+                code, failure = (0, "") if command == "check" else (2, "[FAIL] drawn\n")
                 with (
-                    self.subTest(expected=expected, command=command),
-                    mock.patch(f"reelskit.motion.render.{engine}", side_effect=ValueError("drawn")),
+                    self.subTest(allowed=allowed, command=command),
+                    mock.patch.multiple(
+                        "reelskit.motion.render", **dict.fromkeys(("render", "still", "contact_sheet"), refuse)
+                    ),
+                    contextlib.redirect_stdout(io.StringIO()) as output,
                     contextlib.redirect_stderr(io.StringIO()) as errors,
                 ):
-                    self.assertEqual(main([command, "reel", *options]), 2)
-                    self.assertEqual(errors.getvalue(), f"{expected}[FAIL] drawn\n")
+                    self.assertEqual(main([command, str(project), *options]), code)
+                    self.assertEqual(errors.getvalue(), (warning if "allow_network" in allowed else "") + failure)
+                    self.assertEqual(output.getvalue().count(line), int("allow_folders" in allowed))
 
     def test_frames_use_the_zones_of_the_platform_without_reading_the_footage(self) -> None:
-        page = touch(Path("page.html")).name
+        page = touch(Path("reel/page.html")).as_posix()
         touch(Path("reel/data/motion.json"), json.dumps({"page": page, "duration": 4}).encode())
         touch(Path("reel/data/reel.json"), b'{"platform": "tiktok"}')
         with (
@@ -225,8 +237,8 @@ class CommandTests(unittest.TestCase):
         self.assertIn("cannot save to cover.grid.png, it is a folder", self.errors.getvalue())
 
     def test_frames_refuse_a_wrong_output_before_the_browser_starts(self) -> None:
-        touch(Path("a.html"))
-        touch(Path("reel/data/motion.json"), b'{"page": "a.html", "duration": 4}')
+        touch(Path("reel/a.html"))
+        touch(Path("reel/data/motion.json"), b'{"page": "reel/a.html", "duration": 4}')
         Path("sheets.png").mkdir()
         with mock.patch("reelskit.motion.render.contact_sheet") as sheet:
             for name, message in (
@@ -599,7 +611,7 @@ class RenderEventTests(unittest.TestCase):
 
     def test_animated_film_names_the_length_that_its_page_reports(self) -> None:
         out = touch(workspace.PROJECTS / "reel" / "out" / "reel.mp4")
-        page = touch(Path("page.html"))
+        page = touch(workspace.PROJECTS / "reel" / "page.html")
         film = {"page": page.as_posix(), "duration": 5}
         (self.data / "motion.json").write_text(json.dumps(film), encoding="utf-8")
 
