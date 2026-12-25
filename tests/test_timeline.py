@@ -1,4 +1,5 @@
 import contextlib
+import json
 import os
 import tempfile
 import unittest
@@ -63,9 +64,9 @@ class TimelineTests(unittest.TestCase):
         for name in ("data/motion.json", "data/film.json", "film/index.html", "film/film.js", "film/score.py"):
             self.save(name, age=100)
 
-    def save(self, name: str, age: float) -> Path:
+    def save(self, name: str, age: float, content: str = "") -> Path:
         path = PROJECT / name
-        touch(path)
+        touch(path, content.encode())
         os.utime(path, (1_000_000 - age, 1_000_000 - age))
         return path
 
@@ -105,6 +106,34 @@ class TimelineTests(unittest.TestCase):
         self.assertEqual(timeline.sound_source, "read from the finished film reel.mp4")
         self.assertEqual(timeline.change_source, "unknown, because reel.mp4 is older than the project")
 
+    def test_changed_file_outside_the_project_makes_its_part_of_the_film_old(self) -> None:
+        self.save("out/reel.mp4", age=50)
+        self.save(
+            "film/index.html", 100, "<img src='/work/assets/photo.png'><script>clip('/work/assets/walk.mp4')</script>"
+        )
+        self.save("film/score.py", 100, 'SONG = "work/assets/song.wav"')
+        for name, old_sound, old_picture in (
+            ("photo.png", False, True),
+            ("song.wav", True, False),
+            ("walk.mp4", True, True),
+            ("other.png", False, False),
+        ):
+            with self.subTest(name=name):
+                path = self.save(f"../../assets/{name}", age=10)
+                timeline = self.read()
+                self.assertEqual("older than the project" in timeline.sound_source, old_sound)
+                self.assertEqual(timeline.changes is None, old_picture)
+                path.unlink()
+
+    def test_changed_data_makes_the_whole_film_old_and_new_beats_do_not(self) -> None:
+        self.save("out/reel.mp4", age=50)
+        self.save("data/beats.json", 10, '{"beats": [1]}')
+        self.assertEqual(self.read().changes, (2,))
+        self.save("data/timeline.json", age=10)
+        timeline = self.read()
+        self.assertIn("older than the project", timeline.sound_source)
+        self.assertIsNone(timeline.changes)
+
     def test_results_and_compiled_python_do_not_make_a_film_old(self) -> None:
         self.save("out/reel.mp4", age=50)
         self.save("out/wave.png", age=10)
@@ -132,6 +161,7 @@ class TimelineTests(unittest.TestCase):
             {"scenes": [scene(clip=clip)]},
         ):
             spec = film_spec(**changes)
+            self.save("data/film.json", 100, json.dumps(changes))
             with (
                 self.subTest(changes=changes),
                 mock.patch("reelskit.project.timeline.soundtrack", return_value=nullcontext(track)) as soundtrack,

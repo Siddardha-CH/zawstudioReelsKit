@@ -8,11 +8,12 @@ from pathlib import Path
 from reelskit import __version__
 from reelskit.cli import console
 from reelskit.cli.arguments import Commands, positive
+from reelskit.delivery.freshness import RESULTS
 from reelskit.delivery.output import replacing
 from reelskit.delivery.settings import Settings
 from reelskit.film import spec as film_spec
 from reelskit.project import versions
-from reelskit.project.sources import OUTPUT_FOLDER, Sources, differences, not_compared, snapshot
+from reelskit.project.sources import Sources, differences, not_compared, snapshot
 from reelskit.project.versions import Description, RenderSettings, SavedVersion
 
 type Engine = Callable[[argparse.Namespace, Path, Path, Settings], float | None]
@@ -76,7 +77,7 @@ def run_engine(
     sources = _snapshot(args.project_dir)
     choices = _render_settings(args, path, settings)
     with replacing(out) as usual:
-        with versions.next_version(args.project_dir / OUTPUT_FOLDER, name) as (number, film):
+        with versions.next_version(args.project_dir / RESULTS, name) as (number, film):
             target = engine(args, path, film, settings)
         now = datetime.now(UTC).astimezone().isoformat(timespec="seconds")
         facts = versions.measure(film, with_loudness=target is not None)
@@ -206,7 +207,7 @@ def _versions(args: argparse.Namespace) -> int:
     _refuse_options_without_effect(args)
     if not project.is_dir():
         raise FileNotFoundError(f"the project folder does not exist: {project}")
-    saved, problems = versions.load(project / OUTPUT_FOLDER)
+    saved, problems = versions.load(project / RESULTS)
     for problem in problems:
         console.warning(f"a version is left out: {problem}")
     if args.remove is not None:

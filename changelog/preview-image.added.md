@@ -1,0 +1,1 @@
+`reels preview-image` saves a short looped GIF, WebP or APNG of a film for a README, an e-mail or a pull request. It chooses the frame rate, the width and the colors so that the file stays below a size limit, and says what it reduced.

@@ -23,6 +23,8 @@ description: >-
 3. Alternative text for blind and low-vision people.
 4. Cover: `reels cover work/projects/<slug> --at <second> --grid` saves a frame from the film and its 3:4 crop from the
    profile grid. Choose a moment with a short text that stays readable in both.
+5. Moving preview for a README, an e-mail or a pull request, when the user asks for one:
+   `reels preview-image work/projects/<slug> --from <second> --to <second>` saves a looped GIF below 5 MB.
 
 ## Approval
 

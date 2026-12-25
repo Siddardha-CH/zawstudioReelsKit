@@ -1,0 +1,158 @@
+from __future__ import annotations
+
+import argparse
+import math
+import os
+import tempfile
+from collections.abc import Callable
+from dataclasses import replace
+from fractions import Fraction
+from functools import partial
+from pathlib import Path
+
+from reelskit.cli import checks, console
+from reelskit.cli.arguments import Commands, positive
+from reelskit.delivery.footage import UnusableClipError, probe
+from reelskit.delivery.freshness import changed_input
+from reelskit.delivery.output import replacing
+from reelskit.delivery.preview_image import (
+    FORMATS,
+    Request,
+    Result,
+    Source,
+    choose_part,
+    find_encoder,
+    plan,
+    rate_name,
+    require_ending,
+    save,
+)
+from reelskit.delivery.profiles import SIZES
+from reelskit.delivery.settings import Choice, resolve
+from reelskit.film import spec as film
+from reelskit.film.providers import require_provider
+from reelskit.motion import render as motion_render
+from reelskit.motion import spec as motion
+from reelskit.standards import PREVIEW_IMAGE_MB, PREVIEW_IMAGE_S
+
+type Spec = motion.MotionSpec | film.FilmSpec
+
+
+def _above_zero(text: str) -> float:
+    try:
+        value = float(text)
+    except ValueError:
+        value = 0
+    if not 0 < value < math.inf:
+        raise argparse.ArgumentTypeError(f"must be a number above 0, not '{text}'")
+    return value
+
+
+def _rate(text: str) -> Fraction:
+    return Fraction(str(_above_zero(text)))
+
+
+def _load(path: Path) -> Spec:
+    return motion.load_spec(path) if path.name == "motion.json" else film.load_spec(path)
+
+
+def _length(spec: Spec) -> float:
+    return spec.duration_s if isinstance(spec, film.FilmSpec) else spec.duration
+
+
+def _finished(args: argparse.Namespace, path: Path, file: Path) -> Source:
+    try:
+        clip = probe(file)
+    except UnusableClipError as error:
+        raise RuntimeError(f"cannot read {file}: {error}. Render the film again with `reels render`") from error
+    fps = Fraction(clip.fps).limit_denominator(1001)
+    span = choose_part(args.start, args.end, min(_length(_load(path)), clip.duration), round(fps))
+    return Source(file, clip.width, clip.height, fps, span, span.start)
+
+
+def _draft_size(width: int | None) -> str:
+    """Return the smallest size that has the wanted width."""
+    return next((size.name for size in SIZES.values() if size.width >= (width or 0)), "4k")
+
+
+def _draft(args: argparse.Namespace, path: Path, file: Path) -> tuple[Source, Callable[[], Path]]:
+    """Describe a draft of the wanted part, and return the job that renders it."""
+    settings = resolve(args.project_dir, Choice(None, _draft_size(args.width), "draft"))
+    for problem in settings.footage_warnings:
+        console.warning(problem)
+    spec, root, size, quality = _load(path), Path.cwd(), settings.size, settings.quality
+    checks.require_renderable(spec)
+    span = choose_part(args.start, args.end, _length(spec), settings.fps)
+    source = Source(file, size.width, size.height, Fraction(settings.fps), span, 0)
+    if isinstance(spec, film.FilmSpec):
+        spec = replace(spec, fps=settings.fps)
+        provider = require_provider(spec.provider)
+        return source, partial(provider.render, spec, root, file, size, quality, span)
+    silent = replace(spec, fps=settings.fps, samples=1, score=None)
+    return source, partial(motion_render.render, silent, root, file, size=size, quality=quality, span=span)
+
+
+def _draft_reason(project: Path, file: Path) -> str | None:
+    """Say why the finished film cannot be used. None means that it can."""
+    if not file.is_file():
+        return f"the finished film {file} does not exist"
+    changed = changed_input(project, file, Path.cwd())
+    return f"{changed} changed after {file} was rendered" if changed else None
+
+
+def _describe(source: Source, reason: str | None) -> str:
+    part = f"{source.part.start:g} to {source.part.start + source.part.duration:g} s"
+    if reason is not None:
+        return f"Source: a new draft of {part}, because {reason}"
+    unchecked = "Not checked: files outside the project that none of its files names in full"
+    return f"Source: {part} of {source.file}\n{unchecked}. After a change there run `reels render` first."
+
+
+def _describe_result(request: Request, source: Source, result: Result) -> str:
+    recipe = result.recipe
+    picture = f"{recipe.width} x {source.picture_height(recipe.width)} px, {rate_name(recipe.fps)} fps"
+    return f"{result.size / 1e6:.2f} MB (limit {request.limit / 1e6:g} MB), {picture}, {recipe.detail.name}"
+
+
+def _preview_image(args: argparse.Namespace) -> int:
+    project: Path = args.project_dir
+    path = checks.require_engine_file(project)
+    kind, name = FORMATS[args.format], os.path.basename(os.path.abspath(project))
+    out: Path = args.out or project / "out" / f"{name}.preview{kind.endings[0]}"
+    require_ending(kind, out)
+    encoder = find_encoder(kind)
+    request = Request(kind, args.max_mb * 1e6, args.width, args.fps)
+    full = project / "out" / f"{name}.mp4"
+    reason = _draft_reason(project, full)
+    with tempfile.TemporaryDirectory(prefix="reels-preview-") as folder:
+        if reason is None:
+            source, render = _finished(args, path, full), None
+        else:
+            source, render = _draft(args, path, Path(folder) / "draft.mp4")
+        recipes = plan(request, source)
+        print(_describe(source, reason))
+        with replacing(out) as target:
+            if render is not None:
+                render()
+            result = save(request, source, recipes, encoder, target)
+    console.success(f"saved {out}: {_describe_result(request, source, result)}")
+    reductions = result.recipe.reductions(recipes[0])
+    print(f"Reduced to fit the limit: {', '.join(reductions) or 'nothing'}.")
+    return 0
+
+
+def register(commands: Commands) -> None:
+    preview = commands.add_parser("preview-image", help="save a short looped GIF, WebP or APNG below a size limit")
+    preview.add_argument("project_dir", type=Path)
+    preview.add_argument("--from", dest="start", type=float, metavar="SECOND", help="first moment (default: 0)")
+    preview.add_argument(
+        "--to", dest="end", type=float, metavar="SECOND", help=f"last moment (default: {PREVIEW_IMAGE_S} s later)"
+    )
+    preview.add_argument("--format", choices=tuple(FORMATS), default="gif", help="file format (default: gif)")
+    preview.add_argument("--width", type=positive, metavar="PIXELS", help="keep this width")
+    preview.add_argument("--fps", type=_rate, help="keep this frame rate")
+    preview.add_argument(
+        "--max-mb", type=_above_zero, default=PREVIEW_IMAGE_MB, help=f"size limit (default: {PREVIEW_IMAGE_MB})"
+    )
+    preview.add_argument("--out", type=Path, help="output file (default: out/<name>.preview with the ending)")
+    preview.set_defaults(handler=_preview_image)

@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from reelskit.delivery import settings
+from reelskit.delivery.freshness import inputs
 from reelskit.film import spec as film
 from reelskit.integrations.events import Event, EventLog
 from reelskit.motion import spec as motion
@@ -27,7 +28,6 @@ STATUSES = ("damaged", "failed", "outdated", "unchecked", "passed")
 RESULTS = {"check_passed": "passed", "check_failed": "failed", "render_finished": "finished", "render_failed": "failed"}
 STOPPED = "stopped by the user"
 PATH_FIELDS = frozenset({"page", "score", "composition", "font", "logo", "file"})
-GENERATED_FOLDERS = frozenset({"__pycache__", "node_modules"})
 LOG_PRECISION_S = 1
 
 
@@ -84,7 +84,6 @@ class _Entry:
 class _Film:
     engine: str | None = None
     length_s: float | None = None
-    files: tuple[Path, ...] = ()
 
 
 type _History = dict[tuple[str, str], _Entry]
@@ -194,32 +193,18 @@ def _read_film(project: Path, found: _Film) -> None:
         text = film.load_spec(path)
         found.length_s, content = text.duration_s, asdict(text)
         found.engine = "text" if text.composition is None else "animated"
-    files = {name: run_folder(project) / name for name in _named_files(content) if name}
-    found.files = tuple(file for file in files.values() if file.is_file())
-    if missing := [name for name, file in files.items() if not file.is_file()]:
+    names = dict.fromkeys(name for name in _named_files(content) if name)
+    if missing := [name for name in names if not (run_folder(project) / name).is_file()]:
         raise SpecError([f"{path.name}: missing file {name}" for name in missing])
 
 
-def _newest(folder: str) -> float:
-    """Return the time of the newest file in a folder. Hidden files, caches and links to folders do not count."""
+def _last_change(project: Path) -> float:
+    """Return the time of the newest file that the film can show or play."""
     newest = 0.0
-    with os.scandir(folder) as entries:
-        for entry in entries:
-            if entry.name.startswith(".") or entry.name in GENERATED_FOLDERS or entry.is_junction():
-                continue
-            with suppress(FileNotFoundError):
-                if entry.is_dir(follow_symlinks=False):
-                    newest = max(newest, _newest(entry.path))
-                elif entry.is_file():
-                    newest = max(newest, entry.stat().st_mtime)
+    for file in inputs(project, run_folder(project)):
+        with suppress(FileNotFoundError):
+            newest = max(newest, file.stat().st_mtime)
     return newest
-
-
-def _last_change(project: Path, files: Iterable[Path]) -> float:
-    """Return the time of the newest source: files in the folders of the project, except ``out``, and named files."""
-    with os.scandir(project) as entries:
-        folders = [entry.path for entry in entries if entry.is_dir() and entry.name != "out" and entry.name[0] != "."]
-    return max([*map(_newest, folders), *(file.stat().st_mtime for file in files)], default=0.0)
 
 
 def _film_file(project: Path) -> Path | None:
@@ -246,7 +231,7 @@ def _read_project(project: Path, history: _History) -> Project:
     with _noted(problems):
         _read_film(project, facts)
     with _noted(problems):
-        change = _last_change(project, facts.files)
+        change = _last_change(project)
         render = _last_render(film_file, history.get(("render", folder)))
     check = history.get(("check", folder))
     more = f" (and {len(problems) - 1} more)" if len(problems) > 1 else ""

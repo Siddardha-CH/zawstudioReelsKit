@@ -1,18 +1,22 @@
-"""Finds the pictures, videos, sounds and fonts that a film really uses."""
+"""Finds the files that a film uses by their names in its data and code."""
 
 from __future__ import annotations
 
 import ast
 import json
+import os
 import re
 from collections.abc import Iterable, Iterator
+from contextlib import suppress
 from html import unescape
 from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import unquote
 
+from reelskit.project import theme
 from reelskit.project.assets import FILE_TYPES, MANIFEST_NAME
-from reelskit.schema import read_object
+from reelskit.project.workspace import THEME
+from reelskit.schema import SpecError, read_object
 
 MEDIA_TYPES = frozenset().union(*FILE_TYPES.values()) | {
     *(".3gp", ".ac3", ".aif", ".aiff", ".bmp", ".caf", ".exr", ".glb", ".gltf", ".hdr", ".heif", ".ico", ".jfif"),
@@ -21,6 +25,8 @@ MEDIA_TYPES = frozenset().union(*FILE_TYPES.values()) | {
 PAGES = frozenset({".htm", ".html"})
 WEB_TYPES = PAGES | {".css", ".js", ".mjs"}
 SPEC_TYPES = frozenset({".json", ".py"})
+DRAWING = ".svg"
+CODE_TYPES = WEB_TYPES | SPEC_TYPES | {DRAWING}
 CODE_FIELDS = ("page", "score", "composition")
 LONGEST_NAME = 1000
 _COMMENT = re.compile(
@@ -41,6 +47,7 @@ _NAME_PATTERNS = tuple(
         r"""(?<![^"'\s,])([^"'\s,]++)(?=\s+[\d.]+[wx]\b|,\s+[^"'\s,]++\s+[\d.]+[wx]\b)""",
     )
 )
+_IN_A_DRAWING = re.compile(r"""\bhref\s*=\s*["']([^"']+)|\burl\(\s*["']?([^"')]+)""", re.IGNORECASE)
 _BEFORE_A_NAME = ('"', "'", "`", "\n", "&quot;")
 _ENDING = re.compile(
     rf"""\.(?:{"|".join(sorted(kind[1:] for kind in MEDIA_TYPES | WEB_TYPES | SPEC_TYPES))})"""
@@ -48,6 +55,7 @@ _ENDING = re.compile(
     re.IGNORECASE,
 )
 _REMOTE = re.compile(r"(?:\w{2,}:)?[/\\]{2}")
+_WITH_ENDING = re.compile(rf"[^\n]{{0,{LONGEST_NAME}}}\.\w{{1,10}}")
 
 
 class UsedAssets(NamedTuple):
@@ -91,21 +99,34 @@ def _names(code: str) -> Iterator[str]:
             yield name
 
 
-def _texts(source: Path) -> list[str]:
-    """Return every text in a file that can name another file."""
+def _path(address: str) -> str:
+    return unquote(re.split("[?#]", unescape(address))[0])
+
+
+def _texts(source: Path, root: Path, look: theme.Theme) -> list[str]:
+    """Return every text in a file that can name another file, and the files behind its names from the theme."""
     content = source.read_text(encoding="utf-8-sig", errors="replace")
+    if source.suffix.lower() == DRAWING:
+        return [_path(name or address) for name, address in _IN_A_DRAWING.findall(content)]
     if source.suffix.lower() in WEB_TYPES:
         code = _COMMENT.sub(" ", content)
         if source.suffix.lower() != ".css":
             code = _LINE_END.sub(_without_comment, code)
-        return [unquote(re.split("[?#]", unescape(name))[0]) for name in _names(code)]
+        return [*map(_path, _names(code)), *(f"/{file}" for file in look.page_files(code))]
     try:
         if source.suffix.lower() == ".json":
-            return list(_strings(json.loads(content)))
+            data = json.loads(content)
+            texts = list(_strings(data))
+            return [*texts, *theme.film_files(data, root, look), *look.page_files("\n".join(texts))]
         constants = [node.value for node in ast.walk(ast.parse(content)) if isinstance(node, ast.Constant)]
         return [value for value in constants if isinstance(value, str)]
     except (SyntaxError, ValueError) as error:
         raise ValueError(f"cannot read {source.name}: {error}") from None
+
+
+def _names_files(file: Path, root: Path) -> bool:
+    """The manifest and the theme name files too, but a film uses only some of them."""
+    return file.suffix.lower() in CODE_TYPES and file.name != MANIFEST_NAME and file != root / THEME
 
 
 def _find(name: str, source: Path, page: Path, root: Path) -> Path | None:
@@ -120,7 +141,7 @@ def _find(name: str, source: Path, page: Path, root: Path) -> Path | None:
     places = [folder / name for folder in folders]
     if name.startswith("/"):
         places.insert(0, root / name.lstrip("/\\"))
-    return next((place.resolve() for place in places if place.is_file()), None)
+    return next((path for path in map(Path, map(os.path.abspath, places)) if path.is_file()), None)
 
 
 def _links(texts: Iterable[str], source: Path, page: Path, root: Path) -> Iterator[tuple[str, Path | None]]:
@@ -146,24 +167,56 @@ def _film_strings(film: Path, root: Path) -> Iterator[str]:
             raise FileNotFoundError(
                 f"{film.name}: missing file {name}. Run the command in the folder where this path starts"
             )
-    return _strings(fields)
+    return _strings(theme.apply(fields, root))
 
 
 def used_assets(film: Path, root: Path) -> UsedAssets:
     """Follow ``film.json`` or ``motion.json`` to its page, styles, scripts, data and score, and list their media."""
     root, film = root.resolve(), film.resolve()
+    look = theme.load(root)
     waiting: list[tuple[Path, Path, Iterable[str]]] = [(film, film, _film_strings(film, root))]
     seen = {film}
     files: dict[Path, None] = {}
     unresolved: list[tuple[Path, str]] = []
     while waiting:
         source, page, texts = waiting.pop(0)
-        for name, file in _links(texts, source, page, root):
-            if file is None:
+        for name, link in _links(texts, source, page, root):
+            if link is None:
                 unresolved.append((_from_root(source, root), name))
-            elif file.suffix.lower() in MEDIA_TYPES:
+                continue
+            file = link.resolve()
+            kind = file.suffix.lower()
+            if kind in MEDIA_TYPES:
                 files[file] = None
-            elif file not in seen and file.name != MANIFEST_NAME:
+            if file not in seen and _names_files(file, root):
                 seen.add(file)
-                waiting.append((file, file if file.suffix.lower() in PAGES else page, _texts(file)))
+                waiting.append((file, file if kind in PAGES else page, _texts(file, root, look)))
     return UsedAssets([_from_root(file, root) for file in files], unresolved)
+
+
+def linked_files(files: Iterable[Path], root: Path) -> set[Path]:
+    """Return the files of every type that code and data files name, also through each other.
+
+    A name that no file has is left out, like all names in a file that cannot be read.
+    """
+    look = theme.Theme()
+    with suppress(SpecError):
+        look = theme.load(root)
+    waiting = [(file, file) for file in files if _names_files(file, root)]
+    seen = set(waiting)
+    texts: dict[Path, set[str]] = {}
+    found: set[Path] = set()
+    while waiting:
+        source, page = waiting.pop()
+        if source not in texts:
+            texts[source] = set()
+            with suppress(OSError, ValueError):
+                written = _texts(source, root, look)
+                texts[source] = {name for name in (*written, *map(_path, written)) if _WITH_ENDING.fullmatch(name)}
+        links = {file for name in texts[source] if (file := _find(name, source, page, root))}
+        code = {file for file in links if _names_files(file, root)}
+        new = {(file, file if file.suffix.lower() in PAGES else page) for file in code} - seen
+        waiting += new
+        seen |= new
+        found |= links
+    return found

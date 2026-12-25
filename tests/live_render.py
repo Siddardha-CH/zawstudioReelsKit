@@ -12,6 +12,7 @@ import time
 import unittest
 from collections.abc import Callable
 from dataclasses import asdict, replace
+from fractions import Fraction
 from http.server import BaseHTTPRequestHandler
 from math import log10
 from pathlib import Path
@@ -38,6 +39,7 @@ from live_support import (
 )
 from reelskit.delivery.encoding import video_filter
 from reelskit.delivery.picture_check import unexpected_parts
+from reelskit.delivery.preview_image import FORMATS, Request, Source, encode, plan
 from reelskit.delivery.profiles import PLATFORMS, QUALITIES, SIZES
 from reelskit.delivery.timing import Span
 from reelskit.film import ffmpeg
@@ -991,6 +993,79 @@ class TextFilmTests(PaletteTestCase):
         clear = picture[320 * 360 + 180]
         self.assertGreater(min(column[: top - 1] + column[bottom + 1 :] + row[: side - 1]), clear + 10)
         self.assertLess(max(column[top + 1 : bottom - 1] + row[side + 1 : -side - 1]), clear + 2)
+
+    def test_preview_images_keep_the_brand_colors(self) -> None:
+        self.write_palette_film()
+        self.reels("render", self.project, "--quality", "draft", "--size", "720p")
+        film = shown_colors(self.project / "out/text.mp4", 1, (point for _, point in PALETTE.values()))
+        for kind, ending in (("gif", "gif"), ("apng", "png"), ("webp", "webp")):
+            self.reels("preview-image", self.project, "--format", kind, "--from", "1", "--to", "2")
+            shown = self.assert_palette(self.project / f"out/text.preview.{ending}", self.TOLERANCE + 1)
+            for part, before, after in zip(PALETTE, film, shown, strict=True):
+                with self.subTest(kind=kind, part=part, film=before, preview=after):
+                    self.assertLessEqual(max(abs(a - b) for a, b in zip(before, after, strict=True)), 2)
+
+    def test_preview_images_loop_for_ever(self) -> None:
+        self.write("work/projects/text/data/film.json", self.film)
+        image = ("preview-image", self.project, "--from", "1.5", "--to", "2.5", "--fps", "10", "--width", "360")
+        for kind, ending, loop in (
+            ("gif", "gif", rb"NETSCAPE2\.0\x03\x01\x00\x00\x00"),
+            ("apng", "png", rb"acTL\x00\x00\x00\x0a\x00\x00\x00\x00"),
+            ("webp", "webp", rb"(?s)ANIM\x06\x00\x00\x00....\x00\x00"),
+        ):
+            output = self.reels(*image, "--format", kind)
+            self.assertIn("360 x 640 px, 10 fps", output)
+            self.assertIn("Reduced to fit the limit: nothing.", output)
+            with self.subTest(kind=kind):
+                self.assertRegex((self.project / f"out/text.preview.{ending}").read_bytes(), loop)
+        animation = self.project / "out/text.preview.png"
+        self.assertEqual(animation.read_bytes()[25], 6, "browsers show holes in an animation without RGBA pixels")
+        command = ["ffmpeg", "-v", "error", "-i", str(animation), "-pix_fmt", "rgba"]
+        pixels = subprocess.run([*command, "-f", "rawvideo", "-"], capture_output=True, check=True).stdout
+        self.assertEqual((len(pixels), set(pixels[3::4])), (10 * 360 * 640 * 4, {255}))
+
+    def test_preview_image_comes_from_the_finished_film_until_the_project_changes(self) -> None:
+        self.write("work/projects/text/data/film.json", self.film)
+        self.reels("render", self.project, "--quality", "draft", "--size", "720p")
+        film, first, second = self.project / "out/text.mp4", self.root / "first.gif", self.root / "second.gif"
+        image = ("preview-image", self.project, "--from", "1.5", "--to", "2.5", "--out")
+        output = self.reels(*image, first)
+        self.assertIn("Source: 1.5 to 2.5 s of ", output)
+        self.assertIn("Not checked: files outside the project that none of its files names in full.", output)
+        self.write("work/projects/text/data/film.json", self.film)
+        before = film.read_bytes()
+        output = self.reels(*image, second)
+        self.assertRegex(output, r"Source: a new draft of 1\.5 to 2\.5 s, .*film\.json changed after")
+        self.assertNotIn("Not checked", output)
+        self.assertEqual(film.read_bytes(), before)
+        for file in (first, second):
+            self.assertEqual(len(raw_pictures(file, (9, 16))), 25)
+            for moment in (0, 0.4, 0.6, 0.8):
+                with self.subTest(file=file.name, moment=moment):
+                    self.assertLess(picture_distance((file, moment), (film, moment + 1.5)), 2)
+
+    def test_preview_image_stays_below_the_limit_or_keeps_the_old_file(self) -> None:
+        self.write("work/projects/text/data/film.json", self.film)
+        image, file = ("preview-image", self.project, "--max-mb"), self.project / "out/text.preview.gif"
+        self.assertRegex(self.reels(*image, "0.05"), r"Reduced to fit the limit: frame rate from 25 to \d")
+        self.assertLessEqual(file.stat().st_size, 50_000)
+        before = file.read_bytes()
+        output = self.reels(*image, "0.005", code=2)
+        self.assertRegex(output, r"cannot save 3 s as gif within 0\.005 MB: the smallest try has .* at 270 px, 10 fps")
+        self.assertEqual([(item.name, item.read_bytes()) for item in file.parent.iterdir()], [(file.name, before)])
+
+    def test_try_of_a_preview_image_ends_soon_after_the_largest_size(self) -> None:
+        film, out = self.root / "noise.mp4", self.root / "try"
+        noise = "testsrc2=s=270x480:r=10:d=2,noise=alls=60:allf=t"
+        run("ffmpeg", "-v", "error", "-f", "lavfi", "-i", noise, "-c:v", "libx264", film)
+        source = Source(film, 270, 480, Fraction(10), Span(0, 20, 10), 0)
+        for kind in ("gif", "apng"):
+            recipe = plan(Request(FORMATS[kind], 1), source)[0]
+            whole = encode(source, FORMATS[kind], recipe, kind, out)
+            with self.subTest(kind=kind):
+                self.assertEqual(encode(source, FORMATS[kind], recipe, kind, out, whole // 4), whole // 4)
+                self.assertLess(out.stat().st_size, whole / 2)
+                self.assertEqual(encode(source, FORMATS[kind], recipe, kind, out, whole * 2), whole)
 
     def test_own_track_is_cut_faded_and_brought_to_the_target(self) -> None:
         self.track("work/assets/music/song.wav", "volume=0.05:enable=lt(t\\,9),volume=0:enable=lt(t\\,2)")

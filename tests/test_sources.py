@@ -10,7 +10,9 @@ from unittest import mock
 
 from reelskit.project import sources
 from reelskit.project.assets import sha256_file
+from reelskit.project.design_tokens import EXTENSION
 from reelskit.project.sources import SourceFile, Sources, differences, not_compared, snapshot
+from reelskit.project.workspace import THEME
 from support import ROOT, touch
 
 if sys.platform == "win32":
@@ -93,6 +95,45 @@ class SnapshotTests(SourcesTestCase):
             "photos/two words.png",
         ]
         self.assertEqual(paths(self.snapshot().assets), [f"work/assets/{name}" for name in expected])
+
+    def test_pictures_for_large_screens_and_names_with_signs_are_assets(self) -> None:
+        names = ["work/assets/photos/a&b.png", "work/assets/photos/large.png", "work/assets/photos/small.png"]
+        for name in names:
+            self.asset(name)
+        self.write(
+            "film/index.html",
+            """<img srcset="/work/assets/photos/small.png 1x, /work/assets/photos/large.png 2x">
+            <img src="/work/assets/photos/a&amp;b.png">""",
+        )
+        self.assertEqual(paths(self.snapshot().assets), names)
+
+    def test_the_theme_is_recorded_with_the_font_that_the_film_uses(self) -> None:
+        fonts = {
+            name: {"$value": name, "$extensions": {EXTENSION: {"file": f"work/assets/fonts/{name}.ttf"}}}
+            for name in ("title", "body")
+        }
+        touch(self.root / THEME, json.dumps({"font": {"$type": "fontFamily", **fonts}}).encode())
+        for name in fonts:
+            self.asset(f"work/assets/fonts/{name}.ttf")
+        self.assertEqual(self.snapshot().assets, ())
+        for path, text in (
+            ("data/film.json", '{"font": "brand.title"}'),
+            ("film/index.html", "<style>h1 { font-family: var(--brand-font-title) }</style>"),
+        ):
+            with self.subTest(path):
+                file = self.write(path, text)
+                self.assertEqual(paths(self.snapshot().assets), [THEME.as_posix(), "work/assets/fonts/title.ttf"])
+                file.write_text("{}", encoding="utf-8")
+
+    def test_an_own_theme_file_of_the_project_is_recorded(self) -> None:
+        self.write("data/theme.json", "{}")
+        self.assertEqual(paths(self.snapshot().project_files), ["data/film.json", "data/theme.json"])
+
+    def test_assets_in_a_linked_folder_are_recorded(self) -> None:
+        touch(self.root / "disk/music/song.mp3")
+        link_folder(self.root / "work/assets", self.root / "disk")
+        self.write("data/film.json", '{"audio": "work/assets/music/song.mp3"}')
+        self.assertEqual(paths(self.snapshot().assets), ["work/assets/music/song.mp3"])
 
     def test_files_outside_the_run_folder_are_never_recorded(self) -> None:
         outside = touch(self.root / "private.txt")

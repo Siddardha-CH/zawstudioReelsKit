@@ -9,6 +9,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, fields
 from pathlib import Path
 
+from reelskit.delivery.freshness import changed_file, inputs
 from reelskit.delivery.runner import require_ffmpeg, run_ffmpeg
 from reelskit.film import clips
 from reelskit.film.ffmpeg import soundtrack
@@ -17,13 +18,16 @@ from reelskit.film.spec import FilmSpec
 from reelskit.motion.render import compose_score, packages_fix
 from reelskit.motion.spec import MotionSpec
 from reelskit.project import captions
+from reelskit.project.assets import FILE_TYPES
 from reelskit.project.beats import FILE_NAME as BEATS_FILE
 from reelskit.project.captions import Caption
+from reelskit.project.used_assets import WEB_TYPES
 from reelskit.schema import build, read_object
 from reelskit.sound.levels import Hit, Levels, find_hits, measure
 
 SCENE_CHANGE_SCORE = 10
-SCORE_FILES = (".py", ".pyc")
+SOUND_TYPES = FILE_TYPES[("music",)] | {".py"}
+PICTURE_TYPES = FILE_TYPES[("photos", "brand")] | FILE_TYPES[("fonts",)] | WEB_TYPES
 _CHANGE = re.compile(r"^lavfi\.scd\.time=(\S+)$", re.MULTILINE)
 
 
@@ -60,26 +64,11 @@ def load_beats(path: Path) -> Beats:
     return build(Beats, {name: value for name, value in read_object(path).items() if name in known}, path.name)
 
 
-def _page_files(page: Path, results: Path) -> list[Path]:
-    """Return the files next to a film page without the sound code and without the results of earlier commands."""
-    files = (file for file in page.resolve().parent.rglob("*") if file.suffix not in SCORE_FILES)
-    return [file for file in files if results.resolve() not in file.parents and file.is_file()]
-
-
-def _sound_files(spec: MotionSpec | FilmSpec, root: Path, results: Path) -> list[Path]:
-    if isinstance(spec, MotionSpec):
-        return sorted((root / spec.score).parent.rglob("*.py")) if spec.score else []
-    if spec.composition:
-        return _page_files(root / spec.composition, results)
-    return [root / name for name in spec.recordings]
-
-
 def _outdated(film: Path, files: Iterable[Path]) -> str:
     """Say why a finished film does not show the project as it is now. The text is empty when it does."""
     if not film.is_file():
         return f"{film.name} is missing"
-    newest = max(file.stat().st_mtime for file in files)
-    return f"{film.name} is older than the project" if newest > film.stat().st_mtime else ""
+    return f"{film.name} is older than the project" if changed_file(files, film) else ""
 
 
 def _project_sound(spec: MotionSpec | FilmSpec, root: Path, target: Path) -> Path:
@@ -146,9 +135,10 @@ def read_timeline(project: Path, engine: Path, spec: MotionSpec | FilmSpec) -> T
     """Read a film from its finished file where that is up to date, and from the project where it is not."""
     require_ffmpeg()
     root, film = Path.cwd(), finished_film(project)
-    sound_reason = _outdated(film, [engine, *_sound_files(spec, root, film.parent)])
-    page = spec.page if isinstance(spec, MotionSpec) else spec.composition
-    picture_reason = _outdated(film, [engine, *(_page_files(root / page, film.parent) if page else ())])
+    files = {file: file.suffix.lower() for file in inputs(project, root)}
+    page_plays = isinstance(spec, FilmSpec) and spec.composition is not None
+    sound_reason = _outdated(film, (file for file, kind in files.items() if page_plays or kind not in PICTURE_TYPES))
+    picture_reason = _outdated(film, (file for file, kind in files.items() if kind not in SOUND_TYPES))
     _require_sound(spec, project, sound_reason)
     duration = spec.duration if isinstance(spec, MotionSpec) else spec.duration_s
     levels, sound_source = _measure_sound(spec, duration, film, sound_reason)

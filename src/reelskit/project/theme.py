@@ -49,6 +49,7 @@ _SOLID = len("#RRGGBB")
 _ADD_THEME = f"{THEME.as_posix()}, add it or run `reels theme import <file>`"
 _COLOR = re.compile(r"(?<![\w&/#-])#(?:[0-9A-Fa-f]{8}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{3,4})(?![\w-])")
 _USED = re.compile(r"""(?:var|getPropertyValue)\(\s*["'`]?--brand-([\w-]+)["'`]?\s*\)""")
+_WRITTEN = re.compile(r"--brand-[\w-]*")
 _DECLARED = re.compile(r"""--brand-([\w-]+)(?:["'`]?\s*[:{]|["'`]\s*,)""")
 _SET_STYLE = """{
   const brand = new CSSStyleSheet();
@@ -169,6 +170,20 @@ class Theme:
         found = [token for token in self.tokens if token.file and not (root / token.file).is_file()]
         return [f"{THEME.name}: missing file {token.file} of {self.film_name(token)}" for token in found]
 
+    def page_files(self, code: str) -> list[str]:
+        """Return the theme file and its fonts and logos that a film page uses, or nothing for a page without them.
+
+        A script can build a name, so ``--brand-font-`` stands for every font, and the path of the theme for every file.
+        """
+        names = set(_WRITTEN.findall(code))
+        starts = tuple(name for name in names if name.endswith("-"))
+        if f"{THEME.parent.name}/{THEME.name}" in code:
+            starts = ("",)
+        if not names and not starts:
+            return []
+        files = {_variable(token.name): token.file for token in self.tokens if token.file}
+        return [THEME.as_posix(), *(files[name] for name in files if name in names or name.startswith(starts))]
+
 
 def read(path: Path) -> Theme:
     return Theme(*read_tokens(read_object(path), path.name))
@@ -202,8 +217,9 @@ def _kinds(field: str) -> tuple[str, ...]:
 class _Names:
     """Replaces the names in the raw data of a text film and collects what is wrong with them."""
 
-    def __init__(self, root: Path) -> None:
-        self.root, self.theme = root, load(root)
+    def __init__(self, root: Path, theme: Theme) -> None:
+        self.root, self.theme = root, theme
+        self.files: list[str] = []
         self.problems: list[str] = []
 
     def replace(self, raw: Any, field: str, where: str) -> Any:
@@ -214,8 +230,11 @@ class _Names:
         kinds = _kinds(field)
         if not kinds or not isinstance(raw, str) or not raw.startswith(PREFIX) or (self.root / raw).is_file():
             return raw
+        self.files.append(THEME.as_posix())
         try:
-            return _film_value(self.theme.find(raw.removeprefix(PREFIX), kinds))
+            token = self.theme.find(raw.removeprefix(PREFIX), kinds)
+            self.files += [token.file] if token.file else []
+            return _film_value(token)
         except ValueError as error:
             self.problems.append(f"{where}: {error}")
             return raw
@@ -223,11 +242,18 @@ class _Names:
 
 def apply(film: dict[str, Any], root: Path) -> dict[str, Any]:
     """Replace every brand name in ``film.json``. The path of a real file, such as ``brand.ttf``, stays."""
-    names = _Names(root)
+    names = _Names(root, load(root))
     result: dict[str, Any] = names.replace(film, "", "film.json")
     if names.problems:
         raise SpecError(names.problems)
     return result
+
+
+def film_files(film: Any, root: Path, theme: Theme) -> list[str]:
+    """Return the theme file and its fonts and logos that ``film.json`` names. A wrong name does not count."""
+    names = _Names(root, theme)
+    names.replace(film, "", "film.json")
+    return names.files
 
 
 def _font_face(token: Token) -> str:

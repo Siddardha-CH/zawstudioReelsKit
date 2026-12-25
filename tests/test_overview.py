@@ -16,7 +16,7 @@ from reelskit.film.providers import FfmpegProvider
 from reelskit.integrations.events import Event, EventLog
 from reelskit.project import workspace
 from reelskit.project.overview import Project, ordered, read_projects
-from support import scene, touch
+from support import film_with_shared_files, scene, touch
 
 NOON = datetime(2026, 1, 5, 12, tzinfo=UTC).timestamp()
 HOUR = 3600
@@ -109,6 +109,33 @@ class StatusTests(OverviewTestCase):
         self.log("check_passed", 1)
         self.assertEqual(self.read().status, "passed")
         self.change(Path("Main.ttf"))
+        self.assertEqual(self.read().status, "outdated")
+
+    def test_every_shared_file_of_a_text_film_counts_and_a_missing_one_is_named(self) -> None:
+        film, names = film_with_shared_files(Path())
+        self.write_text_film(**film)
+        for name in names:
+            os.utime(name, (NOON, NOON))
+        self.log("check_passed", 1)
+        self.assertEqual(self.read().status, "passed")
+        for name in names:
+            with self.subTest(name=name):
+                content = Path(name).read_bytes()
+                self.change(Path(name))
+                self.assertEqual(self.read().status, "outdated")
+                Path(name).unlink()
+                self.assertEqual(self.read().status, "damaged")
+                os.utime(touch(Path(name), content), (NOON, NOON))
+        self.assertEqual(self.read().status, "passed")
+
+    def test_a_shared_file_named_by_the_page_counts(self) -> None:
+        page, photo = self.reel / "film" / "index.html", Path("work/assets/photos/Żółw.png")
+        page.write_text("<style>h1 { background: url('/work/assets/photos/Żółw.png') }</style>", encoding="utf-8")
+        for path in (page, touch(photo)):
+            os.utime(path, (NOON, NOON))
+        self.log("check_passed", 1)
+        self.assertEqual(self.read().status, "passed")
+        self.change(photo)
         self.assertEqual(self.read().status, "outdated")
 
     def write_text_film(self, **changes: Any) -> None:

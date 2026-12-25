@@ -219,6 +219,7 @@ The command knows the licenses below in their common spellings, for example `CC 
 - `brand` and `copy` files need no license and count as your own work.
 
 The command reads `motion.json` or `film.json` and, for an animated film, the page with its styles, scripts, data files and `score.py`.
+It also finds the files that an SVG drawing names, and the fonts and logos behind names from the [brand theme](#brand-theme), such as `brand.title` and `--brand-font-title`.
 It looks for the names in a data file from the folder of the repository, of the data file and of the page. Names in comments do not count.
 It cannot see a name that the code builds while it runs, and it does not open addresses on the internet. It prints a `[WARN]` when it notices such a name, and you add that credit by hand.
 When it cannot decide, it names a file too many and never leaves one out silently. A comment that holds an odd quote, as in `27"`, or a tag such as `<img>` can therefore count, and a text on the screen that ends with `.mp4` gives a `[WARN]`.

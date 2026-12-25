@@ -29,6 +29,7 @@ flowchart LR
 | `reels render <folder> --keep` | render | also saves the film as `out/<name>-v01.mp4`, `-v02` and so on, see [Earlier versions of a film](#earlier-versions-of-a-film) |
 | `reels versions <folder>` | review | lists the saved versions and which files changed since, adds notes with `--note`, and removes old versions after a question |
 | `reels cover <folder> --at 2.5 --grid` | publishing | saves a PNG or JPEG cover at the output size, and the part that a 3:4 profile grid shows |
+| `reels preview-image <folder> --from 2 --to 5` | publishing | saves a short looped [GIF, WebP or APNG](#short-preview-as-gif-webp-or-apng) that stays below a size limit |
 | `reels loudness <file>` | sound | measures loudness, true peak and loudness range, and names the loudest and quietest moments, see [Loudness report](#loudness-report) |
 | `reels wave <folder>` | sound | saves the sound with scene changes, captions, beats and places to check as `out/wave.png` |
 | `reels flashing <file or folder>` | review | searches a finished film for [dangerous flashing](08-ui-ux.md#flashing-light) and saves frames of it; `--soften` offers a copy with weaker flashes |
@@ -46,7 +47,8 @@ All JSON files are UTF-8. A BOM, the hidden mark that Windows PowerShell 5.1 and
 is accepted in the files below and in `manifest.json`. The kit saves its files without it.
 In PowerShell 5.1 use `Set-Content -Encoding utf8`, because `>` saves UTF-16, which every command refuses.
 
-`--out` saves the result somewhere else: `render` needs a name that ends with `.mp4`, `frames` one that ends with `.png`, and `cover` one that ends with `.png`, `.jpg` or `.jpeg`.
+`--out` saves the result somewhere else: `render` needs a name that ends with `.mp4`, `frames` and `wave` one that ends with `.png`, `cover` one that ends with `.png`, `.jpg` or `.jpeg`,
+`preview-image` one that ends like its format, and `credits` one that ends with `.txt`.
 Another name or a folder stops the command before any work starts.
 
 `reels render` writes the new film to a hidden file next to the old one, for example `.my-film-1a2b3c4d.mp4`, and replaces the old film only when the new one is complete.
@@ -78,8 +80,8 @@ old: the project changed after this render or check, so do it again.
 | Last check | `passed`, `failed` or `never`: the result of the last `reels check` |
 | Platform | `platform` in `reel.json` |
 
-- **`, old`** means that a file of the project is newer than the start of the render or the check. All files in the folders of the project count, except `out/` and hidden files,
-  and so do the files that the film names, such as a shared font. `brief.md` does not count. A deleted file and a change inside a page of another folder are not noticed.
+- **`, old`** means that a file of the film is newer than the start of the render or the check. These are the files that [count for a short preview](#short-preview-as-gif-webp-or-apng) too,
+  so a shared font, clip or song counts, and `brief.md` does not. A deleted file and an older file copied over a newer one are not noticed.
 - **`damaged`** stands in the column of the check when `reel.json` is missing, when it or the film file cannot be used, or when a file that the film names does not exist.
   A `[WARN]` line gives the reason, and the other projects are still listed. Margins, fonts and the other rules of a film are left to `reels check`.
 - **Last render** comes from the film in `out/` and from the event log, which also knows a film saved with `--out` and a failed render.
@@ -123,7 +125,7 @@ The JSON file holds the number, the date with its time zone, the version of the 
 It also holds the state of the project at the start of the render:
 
 - **Project files:** the SHA-256 of every file of the project, except `out/`, hidden files, the `~$` files that Office programs make next to an open document, `__pycache__` and `node_modules`. The files in a linked folder count too, for example recordings on another disk. A link that leads back to one of its own parent folders is not followed.
-- **Assets:** the SHA-256 of files outside of the project, such as a shared font, that its JSON, HTML, CSS, JavaScript, SVG and Python files name. A name that a program puts together is not found, and a file outside of the folder where you run `reels` is not recorded.
+- **Assets:** the SHA-256 of files outside of the project, such as a shared font, that its JSON, HTML, CSS, JavaScript, SVG and Python files name. The [brand theme](09-store-assets.md#brand-theme) and its fonts and logos count when the film uses their names. A name that a program puts together is not found, and a file outside of the folder where you run `reels` is not recorded.
 - **Commit:** only when git tracks the project, with `uncommitted_changes` when the commit alone does not describe it. A project in `work/` has none.
 
 Paths start in the project or in the folder where you run `reels`, so the file has no user name and no folder of your computer. The value of `--out` is left out for the same reason.
@@ -148,6 +150,39 @@ Since version 1: changed data/film.json, added film/logo.svg
 
 The usual file and the newest version are one file on the disk with two names when the file system allows it, and two copies otherwise.
 `reels render` never writes into an old file, so it cannot change a version. Another program that edits `out/my-film.mp4` in place changes the newest version too, and `reels versions` then prints `[WARN]`. Edit a copy instead.
+
+## Short preview as GIF, WebP or APNG
+
+`reels preview-image <folder> --from 2 --to 5 --format gif` saves a short animation for a README, an e-mail or a pull request.
+It has no sound and loops for ever. Without `--out` it goes to `out/<name>.preview` with the ending of the format.
+
+| `--format` | Ending | Colors |
+|---|---|---|
+| `gif`, the default | `.gif` | up to 256, chosen from the whole part and mixed with dithering |
+| `webp` | `.webp` | all, with lossy compression, so moving shapes can leave faint lines; the smallest file in our tests |
+| `apng` | `.png`, or `.apng` with `--out` | the same as in the film, until a small limit reduces them to 256 or 128; large files for footage |
+
+GitHub accepts PNG and GIF pictures up to 10 MB in comments, and its [list of file types](https://docs.github.com/en/get-started/writing-on-github/working-with-advanced-formatting/attaching-files)
+does not name WebP, checked on 2026-12-25.
+
+- **Part:** the first 3 seconds. With only `--from` or only `--to` the part is 3 seconds long too.
+- **Source:** the finished film `out/<name>.mp4`, when it is newer than all files that the film can use.
+  Otherwise the command renders only this part as a temporary draft, and the finished film stays as it is. It prints which one it used and why.
+- **What counts as a change:** every file in the folders of the project except `out/`, hidden files and files that programs create again, such as `__pycache__` and `node_modules`.
+  Next to these folders there are also notes and saved previews, so there only code counts, and files that the code names. `data/beats.json` counts only when the code names it.
+  A file outside the project counts when the project uses it: named in `film.json`, the page, the score or a style, or taken from the [brand theme](09-store-assets.md#brand-theme).
+- **Not noticed:** a changed file outside the project when the page or the score puts its name together from parts, and on Windows an older file
+  copied over a newer one. Run `reels render` first after such a change. The command reminds you of the files outside the project when it uses the finished film.
+- **Size:** at most 5 MB, or the value of `--max-mb`. The first try is 540 px wide, with 25 fps for a GIF and up to 30 fps for the others.
+  When it is too large, the command lowers the frame rate to 10 fps, then the width to 270 px, then the colors or the quality.
+  It needs five tries at most, and prints the final size and what was reduced. A GIF or APNG try ends at 20 times the limit, or at 100 MB for a limit below 5 MB,
+  so a long part does not fill the disk.
+- **Your own values:** `--width` and `--fps` are never changed, so only the other settings are reduced.
+  A GIF counts time in [hundredths of a second](https://www.w3.org/Graphics/GIF/spec-gif89a.txt) (checked on 2026-12-25), so it can play at 25, 20, 12.5 or 10 fps, but not at 30 fps.
+- **Impossible limit:** when the smallest file is still too large, the command says how large it is, or at which size it stopped, saves nothing and keeps the old file.
+
+A GIF of a film with flat brand colors shows them at most 2 of 255 levels away from the film.
+Footage uses up most of the 256 colors, so a small logo over it can look different. Choose `--format webp` then.
 
 ## `data/reel.json`
 
@@ -778,10 +813,8 @@ The command reads the finished film `out/<name>.mp4` when it is up to date, and 
 | scene changes of `film.json` with scenes | `start` and `end` of the scenes | `start` and `end` of the scenes |
 | scene changes of any other film | cuts found in the film | unknown, `[WARN]`, and hits are not compared |
 
-A film is up to date when no file of the project is newer. For the sound these files are the settings file and the sounds and clips that `film.json` names,
-or the Python files in the folder of the score. For the picture they are the settings file and all files in the folder of the film page, except Python files.
-A changed score alone therefore keeps the scene changes. Files in other folders, for example images in `work/assets/`, are not compared, so render again after
-you change them.
+A film is up to date when none of the files that [count for a short preview](#short-preview-as-gif-webp-or-apng) is newer. Sounds and Python files do not count for the picture,
+so a changed score alone keeps the scene changes. Pages, styles, scripts, pictures and fonts do not count for the sound, except in a composition.
 
 A hit is a sudden rise of the sound by at least 6 dB, for example a drum, a click or the first sound of a word. When one that is at least half as strong
 lands on the scene change, the change is right. A hit in the middle of a scene is shown and never marked. The time of a hit is known to 0.01 s, so this
