@@ -10,7 +10,8 @@ from unittest import mock
 from reelskit.film.soundtrack import Track
 from reelskit.film.spec import FilmSpec
 from reelskit.motion.spec import MotionSpec
-from reelskit.project import captions
+from reelskit.project import beats, captions
+from reelskit.project.beats import BeatFile
 from reelskit.project.captions import Caption
 from reelskit.project.timeline import Beats, Timeline, load_beats, read_timeline
 from reelskit.schema import SpecError
@@ -30,6 +31,12 @@ class BeatsTests(unittest.TestCase):
     def test_times_are_read_and_the_other_fields_are_left_alone(self) -> None:
         self.file.write_text('{"file": "a.wav", "bpm": 120.0, "beats": [0.5, 1], "bars": [0.5]}', encoding="utf-8")
         self.assertEqual(load_beats(self.file), Beats((0.5, 1), (0.5,)))
+
+    def test_file_of_reels_beats_is_read(self) -> None:
+        project = self.file.parent
+        (project / "data").mkdir()
+        beats.save(project, BeatFile("music.wav", 120, (0.5, 1), (0.5,)))
+        self.assertEqual(load_beats(beats.path_of(project)), Beats((0.5, 1), (0.5,)))
 
     def test_wrong_times_are_named(self) -> None:
         self.file.write_text('{"beats": [1, "a"], "bars": 2}', encoding="utf-8")

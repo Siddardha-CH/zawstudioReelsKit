@@ -17,11 +17,11 @@ from reelskit.film.spec import FilmSpec
 from reelskit.motion.render import compose_score, packages_fix
 from reelskit.motion.spec import MotionSpec
 from reelskit.project import captions
+from reelskit.project.beats import FILE_NAME as BEATS_FILE
 from reelskit.project.captions import Caption
 from reelskit.schema import build, read_object
 from reelskit.sound.levels import Hit, Levels, find_hits, measure
 
-BEATS_FILE = "beats.json"
 SCENE_CHANGE_SCORE = 10
 SCORE_FILES = (".py", ".pyc")
 _CHANGE = re.compile(r"^lavfi\.scd\.time=(\S+)$", re.MULTILINE)

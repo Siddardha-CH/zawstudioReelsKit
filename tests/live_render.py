@@ -1014,6 +1014,29 @@ class TextFilmTests(PaletteTestCase):
         sounds = {"voice": {"file": "voice.wav"}, "music": {"file": "music.mp3"}}
         self.write("work/projects/text/data/film.json", self.film | {"duration_s": 8} | sounds | changes)
 
+    def test_scene_changes_land_on_the_beats_of_the_music(self) -> None:
+        clicks = "aevalsrc='0.5*sin(5500*t)*exp(-12*mod(t+0.4,0.6))':duration=12"
+        run("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", clicks, self.write("song.wav", ""))
+        scenes = [
+            {"start": start, "end": end, "text": text, "size": 160, "y": y, "fade_s": 0}
+            for start, end, text, y in ((0, 2, "First", 600), (2, 4.1, "Second", 900), (4.1, 6, "Third", 1200))
+        ]
+        audio = {"file": "song.wav", "start_s": 1, "volume": 0.5}
+        film = self.film | {"duration_s": 6, "scenes": scenes, "audio": audio}
+        self.write("work/projects/text/data/film.json", film)
+        self.assertIn("tempo: 100.0 BPM", self.reels("beats", self.project))
+        self.reels("beats", self.project, "--snap", "--yes")
+        self.assertIn("2 of 2 scene changes", self.reels("check", self.project, "--beats"))
+        self.reels("render", self.project, "--quality", "draft", "--size", "720p")
+        pictures = raw_pictures(self.project / "out/text.mp4", (36, 64))
+        distances = [max(abs(a - b) for a, b in zip(*pair, strict=True)) for pair in itertools.pairwise(pictures)]
+        cuts = [frame / 30 for frame, distance in enumerate(distances, start=1) if distance > 50]
+        self.assertEqual(cuts, [2.2, 4])
+        self.reels("beats", self.project, self.project / "out/text.mp4")
+        heard = json.loads((self.project / "data/beats.json").read_text(encoding="utf-8"))["beats"]
+        for cut in cuts:
+            self.assertLess(min(abs(beat - cut) for beat in heard), 1 / 30)
+
     def test_short_and_silent_tracks_are_handled(self) -> None:
         self.track("song.wav", "anull", seconds=2)
         self.write("work/projects/text/data/film.json", self.film | {"audio": {"file": "song.wav"}})

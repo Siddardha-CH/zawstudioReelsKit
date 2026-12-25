@@ -22,6 +22,7 @@ flowchart LR
 | `reels recommend <folder>` | settings | recommends fps and size with reasons |
 | `reels captions <folder> <file>` | captions | imports an SRT, WebVTT or ASS file to `data/captions.json` and checks its timing; without a file it checks the saved captions |
 | `reels captions <folder> --shift -0.4 --from 12` | captions | moves the saved captions after a new cut; `--scale` stretches their times, `--merge` joins short ones, `--dry-run` only shows the result |
+| `reels beats <folder>` | rhythm | finds the tempo and the beats of the music and saves them to `data/beats.json`; `--snap` moves the scene changes of `film.json` to beats |
 | `reels frames <folder> --at 1 2 3` | review | saves a [review sheet](#review-sheet) of frames to `out/frames.png` without a render; `--zones` shades what the platform covers |
 | `reels render <folder>` | render | validates the spec, renders the MP4 to `out/`, checks its size and measures loudness |
 | `reels render <folder> --from 4 --to 8` | review | renders one range with its sound to `out/<name>.preview.mp4` and never replaces the full render |
@@ -483,6 +484,73 @@ A sound shorter than 3 seconds has only the first two lines and a note. A file w
 
 `reels render` prints only the loudness of the new film, and the warning when its true peak is too high.
 
+## `data/beats.json`
+
+`reels beats <folder>` listens to the music of the film, prints the tempo and saves the beats:
+
+```json
+{ "file": "work/assets/music/theme.mp3", "bpm": 120.0, "beats": [0.5, 1.0, 1.5, 2.0, 2.5], "bars": [0.5, 2.5], "start_s": 0 }
+```
+
+`beats` are seconds of the film, so `start_s` of the track is already counted in. `bars` are the first beats of the bars.
+`start_s` only says from which second of the track the beats were counted. A file that you write by hand may leave it out.
+The music is `audio` in `film.json`, or `music` in a film with a voice, or `score` in `motion.json`. For other music name a sound or film file, which counts from its own start: `reels beats <folder> song.mp3`.
+The command needs the motion packages (`python -m pip install -e ".[motion]"`), also for a text film. Run it again after you change the track or `start_s`.
+`--beats` and `--snap` print `[WARN]` when `film.json` names another file or another `start_s` than `data/beats.json`.
+
+- **Confidence** runs from 0 to 1 and says how well the sound repeats from beat to beat. Below 0.35 the command stops, saves nothing and says why,
+  for example for speech, noise, silence or less than 5 s of sound. Music under a voice is usually refused too, so name the file with the music alone.
+- **Tempo** must be steady. A track below about 80 BPM can come out at double its tempo, and one from about 150 BPM at half.
+  The beats still fit the music, but there are twice or half as many as you count.
+- **Bars are a guess.** The command counts four beats and starts at the beat with the strongest bass. This is often wrong for music with the same kick on every beat.
+  `--first-bar 1.5` names a second of the film in which a bar starts, and `--beats-per-bar 3` changes the count.
+- **A short track** does not repeat in the film. The command prints `[WARN]` with the length of the silence. A long track is used up to the end of the film.
+
+### Scene changes on the beat
+
+`reels check <folder> --beats` shows how far each scene change of `film.json` is from the nearest beat, in milliseconds and frames.
+`reels beats <folder> --snap` shows how to move them, and `--yes` writes the plan:
+
+```text
+second  new second  change                        plan
+1.900   1.700       scene 1 ends, scene 2 starts  moves -200 ms (-6 frames)
+4.100   4.200       scene 2 ends, scene 3 starts  moves +100 ms (+3 frames)
+```
+
+`--snap` belongs to `reels beats`, because `reels check` only reads and never changes a file.
+
+- A change moves to the nearest beat, at most 0.25 s away. `--limit 0.1` sets another limit. The new time is the frame closest to the beat, at the frame rate of the project.
+- A change stays where it is, with the reason, when a scene would get too short for its text (20 characters per second, 17 for Polish), when the order would change, or when no beat is close.
+- The start and the end of the film never move, so its length stays the same.
+- Only the numbers that move are replaced. The old file stays next to the new one as `film.json.bak1`, then `film.json.bak2`.
+- Each change moves on its own, so a short overlap or gap between two scenes can get longer or shorter. The plan shows both changes.
+- A voice in the track does not move with the scenes. Look at the plan and listen to the film before you publish it.
+- A scene starts to fade in on the beat. For a hard cut set its `fade_s` to 0.
+
+`--snap` uses the saved `data/beats.json`, so you can correct the file by hand first. `reels beats` without `--snap` replaces it.
+
+An animated film has its scenes in the page, not in a JSON file, so `--snap` and `--beats` do not work there. `film.js` can read the beats instead,
+and `score.py` can read them with `json`:
+
+```js
+import { pulse } from 'motion';
+
+const { beats } = await fetch('../data/beats.json').then((response) => response.json());
+const hit = (t) => Math.max(...beats.map((beat) => pulse(t, beat)));
+```
+
+`hit(t)` is 1 on a beat and falls to 0 after it, for example for the size of a logo.
+
+### Stronger beat models
+
+The built-in detector is a small NumPy program. A trained model can follow a changing tempo and hear where bars start. The kit does not install or download one.
+You can run it yourself and write its times, minus `start_s`, to `data/beats.json`. Check the license first (read on 2026-12-25):
+
+| Model | License of the code | License of the trained model | Films for clients and ads |
+|---|---|---|---|
+| [Beat This!](https://github.com/CPJKU/beat_this#license) | MIT | MIT | allowed; the authors note that some training files are copyrighted and leave it to you to assess what this means for your use |
+| [madmom](https://github.com/CPJKU/madmom/blob/main/LICENSE) | BSD | CC BY-NC-SA 4.0 | **not allowed** without an agreement with the authors, because the model is only for non-commercial use |
+
 ## `data/captions.json`
 
 `reels captions <folder> <file>` creates it from an SRT, WebVTT or ASS file in UTF-8, UTF-16 or Windows-1250. The suffix says how to read the file,
@@ -683,11 +751,7 @@ lands on the scene change, the change is right. A hit in the middle of a scene i
 much is allowed on top of the 2 frames.
 Only cuts are found in a finished film. A slow fade changes too little between two frames, so listen to it yourself.
 
-Beats come from `data/beats.json`, when the project has one. Its times are seconds of the film, and other fields are left alone:
-
-```json
-{ "beats": [0.5, 1.0, 1.5, 2.0], "bars": [0.5] }
-```
+Beats and bars come from [`data/beats.json`](#databeatsjson), which `reels beats` writes. Without this file the picture shows none.
 
 ## Events
 

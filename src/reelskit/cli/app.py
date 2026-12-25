@@ -7,6 +7,7 @@ from reelskit import __version__
 from reelskit.cli import (
     agents,
     assets,
+    beats,
     captions,
     console,
     cover,
@@ -26,6 +27,7 @@ COMMAND_GROUPS = (
     overview,
     delivery,
     captions,
+    beats,
     render,
     versions,
     wave,
