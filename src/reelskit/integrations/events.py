@@ -70,9 +70,10 @@ class EventLog:
         self.path = path
 
     def append(self, event: Event) -> None:
+        """Add one line. Half of an emoji from a name that was cut has no UTF-8 form, so it becomes a JSON escape."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
         start = "" if self._ends_with_newline() else "\n"
-        with self.path.open("a", encoding="utf-8") as handle:
+        with self.path.open("a", encoding="utf-8", errors="backslashreplace") as handle:
             handle.write(start + json.dumps(event.to_record(), ensure_ascii=False, sort_keys=True) + "\n")
 
     def read(self) -> list[dict[str, Any]]:

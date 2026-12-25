@@ -32,6 +32,14 @@ class EventTests(unittest.TestCase):
         record = log.read()[0]
         self.assertEqual((record["event"], record["properties"]), ("render_started", {"provider": "ffmpeg"}))
 
+    def test_name_with_half_of_an_emoji_is_kept(self) -> None:
+        log = EventLog(Path(self.enterContext(tempfile.TemporaryDirectory())) / "events.jsonl")
+        log.append(Event("webhook_received", "żółty film \ud83c"))
+        checked = log.read_checked()
+        self.assertEqual([record["project"] for record in checked.records], ["żółty film \ud83c"])
+        self.assertEqual(checked.damaged_lines, [])
+        self.assertIn("żółty", log.path.read_text(encoding="utf-8"))
+
     def test_damaged_lines_are_skipped_and_numbered(self) -> None:
         log = EventLog(Path(self.enterContext(tempfile.TemporaryDirectory())) / "events.jsonl")
         log.append(Event("render_started", "one"))

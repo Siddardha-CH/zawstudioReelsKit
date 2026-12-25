@@ -1,0 +1,1 @@
+The webhook receiver accepts an event whose project name ends with half of an emoji, which happens when a sender cuts a long name. Before, it closed the connection without an answer and lost the event.

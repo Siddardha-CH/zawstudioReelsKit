@@ -57,16 +57,20 @@ class WebhookProcessTests(LiveTestCase):
             connection.close()
 
     def test_signed_event_is_logged_once_and_a_wrong_signature_is_refused(self) -> None:
-        body = json.dumps({"type": "render.finished", "data": {"project": "live"}}).encode()
+        body, cut_emoji = (
+            json.dumps({"type": "render.finished", "data": {"project": name}}).encode()
+            for name in ("live", "film \ud83c")
+        )
         now = int(time.time())
         with self.receiver():
             self.assertEqual(self.post(body, sign(self.secret.encode(), body, now)), 202)
             self.assertEqual(self.post(body, sign(self.secret.encode(), body, now)), 409)
+            self.assertEqual(self.post(cut_emoji, sign(self.secret.encode(), cut_emoji, now)), 202)
             self.assertEqual(self.post(body, sign(b"other", body, now)), 401)
             self.assertEqual(self.post(body, sign(self.secret.encode(), body, now - 3600)), 401)
             self.assertEqual(self.post(body, f"t={now},v1=é"), 401)
         events = self.reels("events")
-        self.assertEqual(events.count("webhook_received"), 1)
+        self.assertEqual(events.count("webhook_received"), 2)
 
     def test_incomplete_request_is_closed_while_others_are_answered(self) -> None:
         body = json.dumps({"type": "render.started", "data": {"project": "live"}}).encode()
