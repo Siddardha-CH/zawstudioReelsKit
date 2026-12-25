@@ -58,6 +58,13 @@ class MotionSpecTests(unittest.TestCase):
                 text_film = validate_film(film_spec(duration_s=seconds, scenes=[scene()]), self.root)
                 self.assertEqual(any("from 3 to 180 seconds" in text for text in text_film), bool(expected))
 
+    def test_loudness_outside_the_range_is_reported(self) -> None:
+        touch(self.root / "a.html")
+        for lufs, expected in ((-70, 0), (-5, 0), (-70.5, 1), (-4.9, 1)):
+            with self.subTest(lufs):
+                found = problems(MotionSpec("a.html", 3, audio_lufs=lufs), self.root)
+                self.assertEqual(found, [f"motion.json: audio_lufs must be from -70 to -5, not {lufs:g}"] * expected)
+
     def test_template_film_is_complete(self) -> None:
         spec = load_spec(ROOT / "templates" / "project" / "data" / "motion.json")
         self.assertEqual(problems(spec, ROOT), [])

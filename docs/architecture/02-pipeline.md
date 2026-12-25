@@ -79,7 +79,7 @@ The loudness target of a film is `audio_lufs` in `motion.json` or `film.json`.
 | `width`, `height` | no | layout of the page, always 1080 and 1920 |
 | `samples` | no | shots per frame averaged into motion blur, default from the quality |
 | `shutter` | no | fraction of the frame with an open shutter, from 0 to 1 |
-| `audio_lufs` | no | default −14 |
+| `audio_lufs` | no | from −70 to −5, default −14 |
 
 When a project has both files, `reels render` uses `motion.json`. `reels cover` and `reels frames` do the same.
 A new project has it, so delete `data/motion.json` to make a film from `film.json`.
@@ -99,7 +99,7 @@ These three commands check the project before they draw: `reel.json`, the rules 
 | `scenes` | yes | list of at least one scene, see below |
 | `logo` | no | relative path to a picture, best a PNG; an animation shows its first frame |
 | `provider` | no | default `ffmpeg` |
-| `audio_lufs` | no | default −14 |
+| `audio_lufs` | no | from −70 to −5, default −14 |
 | `audio` | no | your own music or voice, see below; without it the film gets a plain tone |
 | `composition` | no | path to the `index.html` of a HyperFrames project, see [03-providers.md](03-providers.md#hyperframes-optional-tested) |
 
