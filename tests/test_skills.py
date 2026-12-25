@@ -1,3 +1,4 @@
+import codecs
 import shutil
 import tempfile
 import unittest
@@ -19,6 +20,36 @@ class SkillTests(unittest.TestCase):
     def test_folded_description_is_joined(self) -> None:
         fields = parse_frontmatter("---\nname: demo\ndescription: >-\n  first line\n  second line\n---\n# Title\n")
         self.assertEqual(fields, {"name": "demo", "description": "first line second line"})
+
+    def test_every_block_style_is_joined(self) -> None:
+        for style in (">", ">-", ">+", "|", "|-", "|+"):
+            with self.subTest(style):
+                fields = parse_frontmatter(f'---\nname: demo\ndescription: {style}\n  "One" text\n  and "two"\n---\n')
+                self.assertEqual(fields["description"], '"One" text and "two"')
+
+    def test_quotes_are_removed(self) -> None:
+        for value, text in (
+            ('"demo"', "demo"),
+            ("'demo'", "demo"),
+            ("'it''s a: demo'", "it's a: demo"),
+            (r'"a \"demo\" \\ skill"', r'a "demo" \ skill'),
+            ('"first line\n  second line"', "first line second line"),
+            ('"demo" skill', '"demo" skill'),
+            ("'", "'"),
+        ):
+            with self.subTest(value):
+                self.assertEqual(parse_frontmatter(f"---\nname: {value}\n---\n"), {"name": text})
+
+    def test_file_with_a_byte_order_mark_is_read(self) -> None:
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        touch(root / ".agents" / "skills" / "demo" / "SKILL.md", codecs.BOM_UTF8 + SKILL)
+        skills, problems = discover(root)
+        self.assertEqual(([skill.description for skill in skills], problems), (["Demo skill."], []))
+
+    def test_empty_block_counts_as_a_missing_description(self) -> None:
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        touch(root / ".agents" / "skills" / "demo" / "SKILL.md", b"---\nname: demo\ndescription: >\n---\n")
+        self.assertEqual(discover(root)[1], ["demo: missing description"])
 
     def test_missing_header_is_rejected(self) -> None:
         with self.assertRaises(ValueError):

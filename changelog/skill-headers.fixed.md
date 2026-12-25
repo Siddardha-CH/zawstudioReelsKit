@@ -1,0 +1,1 @@
+`reels skills` reads a `SKILL.md` saved with a byte order mark, quoted values and every `>` or `|` block. Before, it reported a missing header or a wrong name, or showed the `>` sign in the description.

@@ -19,6 +19,7 @@ description: >-
 
 - `name` must equal the folder name, otherwise `reels skills list` reports a problem.
 - `description` says when to use the skill, because the agent chooses by it.
+- A value can stand on the same line, in quotes, or in a `>` or `|` block below its name.
 - The body holds steps, rules and examples, without personal data of clients.
 
 ## Copies for Claude Code
