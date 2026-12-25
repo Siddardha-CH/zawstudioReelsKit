@@ -170,7 +170,7 @@ def _collect_inputs(spec: FilmSpec, root: Path, folder: Path) -> None:
 
 
 @contextmanager
-def _soundtrack(spec: FilmSpec, root: Path, parts: Sequence[Part]) -> Iterator[Track | None]:
+def soundtrack(spec: FilmSpec, root: Path, parts: Sequence[Part]) -> Iterator[Track | None]:
     """Yield the own sound of the film mixed with the sound of the clips. A film without both gets the plain tone."""
     with film_sound(spec, root) as own, tempfile.TemporaryDirectory(prefix="reels-sound-") as temporary:
         folder = Path(temporary)
@@ -184,7 +184,7 @@ def _soundtrack(spec: FilmSpec, root: Path, parts: Sequence[Part]) -> Iterator[T
 def render(spec: FilmSpec, root: Path, out: Path, size: Size, quality: Quality, span: Span | None = None) -> Path:
     spec = with_captions(spec, root)
     parts = clips.read_parts(spec, root)
-    with _soundtrack(spec, root, parts) as track, replacing(out) as target:
+    with soundtrack(spec, root, parts) as track, replacing(out) as target:
         _run(spec, root, build_command(spec, target, size, quality, span, track, parts), target)
     return out.resolve()
 

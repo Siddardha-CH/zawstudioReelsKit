@@ -29,6 +29,7 @@ flowchart LR
 | `reels versions <folder>` | review | lists the saved versions and which files changed since, adds notes with `--note`, and removes old versions after a question |
 | `reels cover <folder> --at 2.5 --grid` | publishing | saves a PNG or JPEG cover at the output size, and the part that a 3:4 profile grid shows |
 | `reels loudness <file>` | sound | measures loudness, true peak and loudness range, and names the loudest and quietest moments, see [Loudness report](#loudness-report) |
+| `reels wave <folder>` | sound | saves the sound with scene changes, captions, beats and places to check as `out/wave.png` |
 | `reels skills list` | agents | shows the skills and header problems |
 | `reels skills sync --agent claude-code` | agents | copies the skills to `.claude/skills/` |
 | `reels assets scan` / `verify` | assets | builds and checks the manifest |
@@ -641,6 +642,52 @@ reveal(letters, t, { at: 0.3, stagger: stagger(letters.length, { each: 0.03, fro
 
 An unknown option or a wrong value is an error. `reveal` with a list needs a delay for every letter: with a shorter list the command stops and
 names both numbers.
+
+## Picture of the sound
+
+`reels wave <folder>` saves `out/wave.png`, or another PNG file with `--out`. It shows the peaks and the average level of the sound with a time axis,
+scene changes, hits, the texts of the scenes, captions and beats. A row holds up to 15 seconds, so a 60-second film has 4 rows and one second is always
+at least 90 pixels wide. The command also prints the places to check in the order of the film, with the numbers that they have on the picture:
+
+```
+[WARN] 1. 0:04.000 to 0:04.200: hit 0.20 s (6 frames) after the scene change
+[WARN] 2. 0:19.000 to 0:20.000: silence for 1.00 s
+```
+
+| Marked place | Rule |
+|---|---|
+| hit next to a scene change | the strongest hit within 0.35 s of the change is more than 2 frames away from it |
+| silence | the sound stays below -50 dBFS for at least 0.5 s |
+| peak | the true peak is above -1.5 dB, the limit of `reels loudness` |
+
+The places are notes for a person, because a pause can be intended, so the exit code stays 0.
+The peak limit is the one that every render aims for. It is below the maximum of -1 dBTP in [EBU R 128](https://tech.ebu.ch/publications/r128), checked on 2026-12-25. The other limits are choices of the kit.
+
+The command reads the finished film `out/<name>.mp4` when it is up to date, and always prints which source it used:
+
+| Part | Finished film is up to date | Finished film is missing or older |
+|---|---|---|
+| sound of `motion.json` | read from the film | composed again from the score |
+| sound of `film.json` | read from the film | made again as in a render: `audio`, or `voice` with the lowered `music`, and the sound of the clips |
+| sound of a composition | read from the film | the command stops and asks for a render |
+| scene changes of `film.json` with scenes | `start` and `end` of the scenes | `start` and `end` of the scenes |
+| scene changes of any other film | cuts found in the film | unknown, `[WARN]`, and hits are not compared |
+
+A film is up to date when no file of the project is newer. For the sound these files are the settings file and the sounds and clips that `film.json` names,
+or the Python files in the folder of the score. For the picture they are the settings file and all files in the folder of the film page, except Python files.
+A changed score alone therefore keeps the scene changes. Files in other folders, for example images in `work/assets/`, are not compared, so render again after
+you change them.
+
+A hit is a sudden rise of the sound by at least 6 dB, for example a drum, a click or the first sound of a word. When one that is at least half as strong
+lands on the scene change, the change is right. A hit in the middle of a scene is shown and never marked. The time of a hit is known to 0.01 s, so this
+much is allowed on top of the 2 frames.
+Only cuts are found in a finished film. A slow fade changes too little between two frames, so listen to it yourself.
+
+Beats come from `data/beats.json`, when the project has one. Its times are seconds of the film, and other fields are left alone:
+
+```json
+{ "beats": [0.5, 1.0, 1.5, 2.0], "bars": [0.5] }
+```
 
 ## Events
 

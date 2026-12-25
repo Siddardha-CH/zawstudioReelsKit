@@ -178,7 +178,7 @@ class SoundtrackTests(unittest.TestCase):
                 mock.patch("reelskit.film.ffmpeg.film_sound", return_value=nullcontext(own if changes else None)),
                 mock.patch("reelskit.film.clips.sound_tracks", return_value=videos),
                 mock.patch("reelskit.film.ffmpeg.mix", return_value=mixed) as mix,
-                ffmpeg._soundtrack(film_spec(**changes), Path(), []) as track,
+                ffmpeg.soundtrack(film_spec(**changes), Path(), []) as track,
             ):
                 self.assertEqual(track, expected)
                 self.assertEqual([call.args[0] for call in mix.call_args_list], [tracks] if tracks else [])

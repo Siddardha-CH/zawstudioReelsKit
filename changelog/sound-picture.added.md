@@ -1,0 +1,1 @@
+`reels wave <project>` saves one picture of the sound with scene changes, captions and beats. It marks silence, peaks above -1.5 dB and hits more than 2 frames away from a scene change, and prints the same list as text.

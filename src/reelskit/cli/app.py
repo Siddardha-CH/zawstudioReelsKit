@@ -18,6 +18,7 @@ from reelskit.cli import (
     render,
     theme,
     versions,
+    wave,
 )
 
 COMMAND_GROUPS = (
@@ -27,6 +28,7 @@ COMMAND_GROUPS = (
     captions,
     render,
     versions,
+    wave,
     cover,
     agents,
     assets,

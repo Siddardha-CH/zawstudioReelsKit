@@ -312,7 +312,7 @@ def _clip_pictures(
         )
 
 
-def _compose_score(spec: MotionSpec, root: Path, target: Path) -> Path | None:
+def compose_score(spec: MotionSpec, root: Path, target: Path) -> Path | None:
     if spec.score is None:
         return None
     from reelskit.sound.mix import write_wav
@@ -341,7 +341,7 @@ def render(
     span = span or Span(0, spec.frames, spec.fps)
     with replacing(out) as target, _render_folder() as temporary:
         folder = Path(temporary)
-        audio = _compose_score(spec, root, folder / "score.wav")
+        audio = compose_score(spec, root, folder / "score.wav")
         segments = _capture(spec, span.frames, root, folder, workers, size.scale, out, on_length, inspect)
         command = [*FFMPEG, "-f", "concat", "-safe", "0", "-i", str(_segment_list(folder, segments))]
         if audio is not None:
