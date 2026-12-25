@@ -5,9 +5,17 @@ import shutil
 import subprocess
 import time
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 from live_support import LiveTestCase, picture_distance, probe, raw_picture, raw_pictures, run, sound_start
+from reelskit.delivery.profiles import QUALITIES, SIZES
+from reelskit.delivery.timing import Span
+from reelskit.film import ffmpeg
+from reelskit.film.spec import load_spec
+from reelskit.motion import render as motion
+from reelskit.motion.camera import MotionError
+from reelskit.motion.spec import MotionSpec
 from support import ROOT
 
 SCORE = """
@@ -139,6 +147,9 @@ class HyperframesTests(LiveTestCase):
         output = self.reels("render", self.project, "--quality", "draft", "--fps", "30", code=2)
         self.assertIn("the composition ends at 3 s, but duration_s in film.json is 5", output)
 
+    def test_old_film_survives_a_stop(self) -> None:
+        self.assert_survives_a_stop(self.old_film(self.project), "--size", "1080p", "--fps", "30")
+
 
 class TextFilmTests(LiveTestCase):
     def setUp(self) -> None:
@@ -229,6 +240,14 @@ class TextFilmTests(LiveTestCase):
         self.reels("render", self.project, *options, "--from", "1.4", "--to", "1.6")
         shown = list(map(visible, raw_pictures(self.project / "out/text.preview.mp4", (54, 96))))
         self.assertEqual(shown, [first] * 3 + [second] * 3)
+
+    def test_old_film_survives_an_empty_render_and_a_stop(self) -> None:
+        spec = load_spec(self.write("work/projects/text/data/film.json", self.film))
+        old, after_the_end = self.old_film(self.project), Span(300, 330, 30)
+        with self.assertRaisesRegex(RuntimeError, "nothing was encoded"):
+            ffmpeg.render(spec, self.root, old, SIZES["720p"], QUALITIES["draft"], after_the_end)
+        self.assert_old_film(old)
+        self.assert_survives_a_stop(old, "--size", "1080p", "--fps", "60")
 
     def test_cover_has_exact_colors_and_a_grid_crop(self) -> None:
         self.write("work/projects/text/data/film.json", self.film)
@@ -356,6 +375,14 @@ class MotionFilmTests(LiveTestCase):
             self.assertLess(shift, 1.5, f"other picture at {moment} s")
         self.assertAlmostEqual(sound_start(full), 1.2, delta=0.02)
         self.assertAlmostEqual(sound_start(preview), 0.8, delta=0.02)
+
+    def test_old_film_survives_an_encoder_error_and_a_stop(self) -> None:
+        self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 2})
+        old, broken = self.old_film(self.project), replace(QUALITIES["draft"], preset="unknown")
+        with self.assertRaisesRegex(MotionError, "unknown"):
+            motion.render(MotionSpec(self.page, 0.2, samples=1), self.root, old, quality=broken, workers=1)
+        self.assert_old_film(old)
+        self.assert_survives_a_stop(old, "--quality", "draft", "--size", "1080p", "--workers", "2")
 
     def test_4k_film_is_sharper_than_an_enlarged_one(self) -> None:
         self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 2})

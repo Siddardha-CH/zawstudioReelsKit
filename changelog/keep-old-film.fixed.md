@@ -1,0 +1,1 @@
+A render that fails or is stopped with Ctrl+C keeps the previous film and leaves no unfinished file in `out/`. `reels render` replaces the old film only when the new one is complete, and explains when it cannot replace a film that is write-protected or open in another program.

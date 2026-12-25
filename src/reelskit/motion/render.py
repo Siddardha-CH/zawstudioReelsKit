@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import BinaryIO, cast
 
 from reelskit.delivery.encoding import video_arguments
+from reelskit.delivery.output import replacing
 from reelskit.delivery.profiles import QUALITIES, SIZES, Quality, Size, Zones
 from reelskit.delivery.timing import Span
 from reelskit.motion.camera import Camera, MotionError
@@ -134,8 +135,7 @@ def render(
     """Render the animated film, or one span of it, with its soundtrack to a social-ready MP4."""
     _require_tools()
     span = span or Span(0, spec.frames, spec.fps)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="reels-") as temporary:
+    with replacing(out) as target, tempfile.TemporaryDirectory(prefix="reels-") as temporary:
         folder = Path(temporary)
         audio = _compose_score(spec, root, folder / "score.wav")
         segments = _capture(spec, span.frames, root, folder, workers, size.scale)
@@ -145,7 +145,7 @@ def render(
         picture = f"scale={size.width}:{size.height}:out_color_matrix=bt709:out_range=tv,format=yuv420p"
         command += ["-vf", picture, *video_arguments(spec.fps, size, quality)]
         command += ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]
-        command += ["-t", f"{span.duration:.6f}", "-movflags", "+faststart", str(out)]
+        command += ["-t", f"{span.duration:.6f}", "-movflags", "+faststart", str(target)]
         _run(command)
     return out
 

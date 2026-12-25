@@ -12,13 +12,36 @@ from array import array
 from pathlib import Path
 from typing import Any
 
-from support import ROOT
+from support import ROOT, touch
 
 SYSTEM_FONTS = (
     "C:/Windows/Fonts/arial.ttf",
     "/System/Library/Fonts/Supplemental/Arial.ttf",
     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
 )
+STOPPED_COMMAND = """
+import os, signal, sys, threading, time
+from pathlib import Path
+
+from reelskit.cli.app import main
+
+
+def files():
+    return {file.name: file.stat().st_size for file in Path(sys.argv[1]).iterdir()}
+
+
+def stop(before):
+    while files() == before:
+        time.sleep(0.002)
+    if os.name == "nt":
+        signal.raise_signal(signal.SIGINT)
+    else:
+        os.kill(os.getpid(), signal.SIGINT)
+
+
+threading.Thread(target=stop, args=(files(),), daemon=True).start()
+sys.exit(main(sys.argv[2:]))
+"""
 
 
 def run(*command: str | Path, cwd: Path = ROOT) -> subprocess.CompletedProcess[str]:
@@ -80,6 +103,19 @@ class LiveTestCase(unittest.TestCase):
         self.assertEqual(result.returncode, code, output)
         self.assertNotIn("Traceback", output)
         return output
+
+    def old_film(self, project: Path) -> Path:
+        return touch(project / "out" / f"{project.name}.mp4", b"old film")
+
+    def assert_old_film(self, film: Path) -> None:
+        self.assertEqual([(file.name, file.read_bytes()) for file in film.parent.iterdir()], [(film.name, b"old film")])
+
+    def assert_survives_a_stop(self, film: Path, *options: str) -> None:
+        """Render the project again and interrupt the command as soon as something changes next to the old film."""
+        arguments: list[str | Path] = [film.parent, "render", film.parents[1], *options]
+        result = run(sys.executable, "-c", STOPPED_COMMAND, *arguments, cwd=self.root)
+        self.assertEqual(result.returncode, 130, result.stdout + result.stderr)
+        self.assert_old_film(film)
 
     def write(self, name: str, content: str | dict[str, Any]) -> Path:
         path = self.root / name

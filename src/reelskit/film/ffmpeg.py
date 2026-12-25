@@ -7,6 +7,7 @@ from math import ceil
 from pathlib import Path
 
 from reelskit.delivery.encoding import video_arguments
+from reelskit.delivery.output import replacing
 from reelskit.delivery.profiles import QUALITIES, SIZES, Quality, Size
 from reelskit.delivery.timing import Span
 from reelskit.film.soundtrack import Track, prepare, tone
@@ -131,7 +132,9 @@ def _collect_inputs(spec: FilmSpec, root: Path, folder: Path) -> None:
 
 def render(spec: FilmSpec, root: Path, out: Path, size: Size, quality: Quality, span: Span | None = None) -> Path:
     track = prepare(spec.audio, root, spec.duration_s, spec.audio_lufs) if spec.audio else None
-    return _run(spec, root, build_command(spec, out.resolve(), size, quality, span, track), out.resolve())
+    with replacing(out) as target:
+        _run(spec, root, build_command(spec, target, size, quality, span, track), target)
+    return out.resolve()
 
 
 def still(spec: FilmSpec, root: Path, frame: Span, out: Path, size: Size) -> Path:

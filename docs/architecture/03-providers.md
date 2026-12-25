@@ -27,6 +27,9 @@ All engines take their encoder settings from `delivery/encoding.py`: H.264 High,
 a bitrate cap from the size, a keyframe every two seconds with closed GOPs, 48 kHz audio and `+faststart`.
 See [13-render-settings.md](13-render-settings.md).
 
+All engines write the film through `replacing(out)` from `delivery/output.py`. It gives them a temporary name in the same folder and moves that file over `out` only when the render ends well,
+so a failed or stopped render keeps the previous film.
+
 ## `ffmpeg` (ready, tested)
 
 - Background: the `color` filter.
@@ -84,6 +87,7 @@ The live tests render a short film with it on every system in CI. On your comput
 ## Adding a provider
 
 1. Write the rendering in `src/reelskit/film/<name>.py` and a class in `providers.py` with `name`, `setup`, `available`, `render` and `still`.
+   Take the encoder settings from `video_arguments` and write the film inside `with replacing(out) as target:`.
 2. Add it to `PROVIDERS`.
 3. Test at least `available` and the error for a missing program.
 4. Describe it here and in a file in `changelog/`.
