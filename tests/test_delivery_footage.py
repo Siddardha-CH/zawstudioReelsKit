@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
+from live_support import DASH_LIST
 from reelskit.delivery.footage import Footage, measure_motion, scan
 from support import touch
 
@@ -145,6 +146,16 @@ class ScanTests(unittest.TestCase):
         self.assertEqual((fake.fps, round(fake.real_fps), fake.repeats_frames), (60, 30, True))
         self.assertEqual((real.fps, round(real.real_fps), real.repeats_frames), (60, 60, False))
         self.assertEqual((real.width, real.height, real.reel_width), (320, 180, 101))
+
+    def test_playlist_with_the_name_of_a_video_stays_closed(self) -> None:
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        source = "testsrc2=size=320x180:rate=30:duration=2"
+        command = ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", source, "-movflags", "+faststart+dash"]
+        subprocess.run([*command, str(folder / "good.mp4")], check=True)
+        touch(folder / "list.mp4", DASH_LIST.format("good.mp4").encode())
+        footage = scan(folder)
+        self.assertEqual([clip.name for clip in footage.clips], ["good.mp4"])
+        self.assertRegex("".join(footage.skipped), "list.mp4 is left out .* not a video")
 
     def test_folder_without_recordings_is_empty(self) -> None:
         self.assertEqual(scan(Path(self.enterContext(tempfile.TemporaryDirectory()))), Footage())

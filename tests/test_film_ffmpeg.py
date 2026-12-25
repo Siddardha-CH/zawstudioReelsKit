@@ -9,9 +9,11 @@ from unittest import mock
 from reelskit.delivery.profiles import QUALITIES, SIZES
 from reelskit.delivery.timing import Span
 from reelskit.film import ffmpeg
+from reelskit.film.clips import Part, Source
 from reelskit.film.ffmpeg import build_command, build_filter_graph, build_still_command
 from reelskit.film.providers import get_provider
 from reelskit.film.soundtrack import Track
+from reelskit.film.spec import Clip
 from reelskit.standards import DEFAULT_LINE_HEIGHT, FRAME_RATES
 from support import film_spec, scene, touch
 
@@ -42,6 +44,23 @@ class FilterGraphTests(unittest.TestCase):
                 command = build_command(spec, Path("out.mp4"), track=track)
                 self.assertEqual(command.count("-i"), number + 1)
                 self.assertLess(command.index("song.mp3"), command.index("-filter_complex"))
+
+    def test_clips_are_painted_below_every_text(self) -> None:
+        source, clip = Source(Path("clip.mp4"), (1080, 1920), 9), {"file": "clip.mp4"}
+        scenes = [scene(clip=clip), scene(start=2, end=4, clip=clip)]
+        for logo, inputs in ((None, []), ("brand/logo.png", ["logo.png"])):
+            with self.subTest(logo=logo):
+                spec = film_spec(logo=logo, scenes=scenes)
+                parts = [Part(Clip("clip.mp4"), source, item.frames(30)) for item in spec.scenes]
+                command = build_command(spec, Path("out.mp4"), track=Track(Path("song.mp3"), "anull"), parts=parts)
+                files = [value for name, value in pairwise(command) if name == "-i"]
+                self.assertEqual(files, [*inputs, "clip.mp4", "clip.mp4", "song.mp3"])
+                graph = command[command.index("-filter_complex") + 1]
+                self.assertIn(f"[{len(inputs)}:V:0]", graph)
+                self.assertIn(f"[{len(inputs) + 2}:a:0]anull[aout]", graph)
+                self.assertRegex(graph, r"\[v0\]\[clip0\]overlay=.*;\[v1\]\[clip1\]overlay=.*;\[v2\]drawtext=")
+                still = build_still_command(spec, Span(0, 1, 30), Path("cover.png"), SIZES["4k"], parts)
+                self.assertIn("[v1][clip1]overlay=", still[still.index("-filter_complex") + 1])
 
     def test_every_text_line_becomes_its_own_filter(self) -> None:
         graph = build_filter_graph(film_spec(scenes=[scene(text="A\nB", size=80, y=800)]))
@@ -135,6 +154,27 @@ class FilterGraphTests(unittest.TestCase):
     def test_scene_logo_without_a_file_is_refused(self) -> None:
         with self.assertRaisesRegex(ValueError, "no logo file"):
             build_filter_graph(film_spec(scenes=[scene(logo=LOGO)]))
+
+
+class SoundtrackTests(unittest.TestCase):
+    def test_clips_are_mixed_with_the_own_audio_and_replace_the_tone(self) -> None:
+        own, beep, mixed = (Track(Path(name), "anull") for name in ("song.mp3", "clip0.wav", "mix.wav"))
+        audio = {"file": "song.mp3", "volume": 0.5}
+        for changes, videos, expected, tracks in (
+            ({}, [], None, None),
+            ({"audio": audio}, [], own, None),
+            ({}, [beep], mixed, [beep]),
+            ({"audio": audio}, [beep], mixed, [own, beep]),
+        ):
+            with (
+                self.subTest(changes=changes, videos=len(videos)),
+                mock.patch("reelskit.film.ffmpeg.prepare", return_value=own),
+                mock.patch("reelskit.film.clips.sound_tracks", return_value=videos),
+                mock.patch("reelskit.film.ffmpeg.mix", return_value=mixed) as mix,
+            ):
+                spec = film_spec(**changes)
+                self.assertEqual(ffmpeg._soundtrack(spec, Path(), [], Path("sound")), expected)
+                self.assertEqual([call.args[0] for call in mix.call_args_list], [tracks] if tracks else [])
 
 
 class CommandTests(unittest.TestCase):

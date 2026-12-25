@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from reelskit.delivery.output import replacing
+from reelskit.delivery.output import replacing, require_unused
 from reelskit.delivery.profiles import QUALITIES, SIZES
 from reelskit.film import ffmpeg, hyperframes
 from reelskit.film.spec import FilmSpec
@@ -118,6 +118,20 @@ class ReplacingTests(OutputTestCase):
         ):
             target.write_bytes(NEW)
         self.assert_only_film(OLD)
+
+
+class UsedFileTests(OutputTestCase):
+    def test_file_of_the_film_is_not_replaced(self) -> None:
+        other = touch(self.root / "work/clip.mp4")
+        for files in ([self.film], [other, Path("out/../out/film.mp4")]):
+            with self.subTest(files=files), self.assertRaisesRegex(ValueError, "the film uses .*Choose another --out"):
+                require_unused(Path("out/film.mp4"), files)
+
+    def test_other_and_missing_files_are_not_in_the_way(self) -> None:
+        other = touch(self.root / "work/clip.mp4")
+        for out in (self.film, self.root / "out/new.mp4"):
+            with self.subTest(out=out.name):
+                require_unused(out, [other, self.root / "none.mp4"])
 
 
 class EngineTests(OutputTestCase):

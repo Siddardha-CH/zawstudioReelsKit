@@ -2,12 +2,17 @@ from __future__ import annotations
 
 import re
 import subprocess
+from collections.abc import Sequence
 from dataclasses import dataclass
 from math import isinf
 from pathlib import Path
 
 from reelskit.film.spec import Audio
-from reelskit.sound.loudness import analyse, loudnorm, loudnorm_after
+from reelskit.sound.loudness import TRUE_PEAK_DB, analyse, loudnorm, loudnorm_after
+
+SAMPLE_RATE = 48000
+MIX_ATTEMPTS = 6
+MIX_ACCURACY_LU = 0.1
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,3 +83,36 @@ def prepare(audio: Audio, root: Path, duration: float, lufs: float) -> Track:
         raise ValueError(f"the chosen part of {file.name} is silent")
     filters += [loudnorm_after(measured, lufs), "aresample=48000", f"volume={audio.volume:g}"]
     return Track(file, ",".join([*filters, f"apad=whole_dur={duration:g}"]))
+
+
+def save_sound(arguments: list[str], out: Path) -> None:
+    """Save sound without compression, for another step of the render."""
+    command = ["ffmpeg", "-y", "-v", "error", *arguments, "-c:a", "pcm_f32le", str(out)]
+    result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
+    if result.returncode != 0:
+        raise RuntimeError(f"ffmpeg failed: {result.stderr[-400:]}")
+
+
+def _gain(gain: float) -> list[str]:
+    """Change the volume and catch the peaks. Four times the sample rate also shows the peaks between two samples."""
+    limiter = f"alimiter=limit={10 ** (TRUE_PEAK_DB / 20):.4f}:level=0:latency=1"
+    return [f"volume={gain:.2f}dB", f"aresample={4 * SAMPLE_RATE}", limiter, f"aresample={SAMPLE_RATE}"]
+
+
+def mix(tracks: Sequence[Track], duration: float, lufs: float, out: Path) -> Track:
+    """Play tracks together and bring the sum to the target with one gain, which keeps the balance between them.
+
+    The limiter takes away some loudness, so the gain grows until the result fits.
+    """
+    inputs = [argument for track in tracks for argument in ("-i", str(track.file))]
+    parts = [f"[{index}:a:0]{track.filters}[t{index}]" for index, track in enumerate(tracks)]
+    labels = "".join(f"[t{index}]" for index, _ in enumerate(tracks))
+    total = f"{labels}amix=inputs={len(tracks)}:normalize=0,apad=whole_dur={duration:g}"
+    save_sound([*inputs, "-filter_complex", ";".join([*parts, total]), "-t", f"{duration:g}"], out)
+    gain = 0.0
+    for _ in range(MIX_ATTEMPTS):
+        missing = lufs - analyse(out, *_gain(gain), target=lufs).integrated
+        if isinf(missing) or abs(missing) <= MIX_ACCURACY_LU:
+            break
+        gain += missing
+    return Track(out, ",".join(_gain(gain)))

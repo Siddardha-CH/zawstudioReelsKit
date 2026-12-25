@@ -53,6 +53,10 @@ class TextBlock:
     def __post_init__(self) -> None:
         if not self.text.strip():
             raise ValueError("text cannot be empty")
+        self.check_layout()
+
+    def check_layout(self) -> None:
+        """Refuse a wrong position of the text, also in a scene that shows only a clip."""
         if self.align not in ALIGNMENTS:
             raise ValueError(f"unknown align '{self.align}', use one of: {', '.join(ALIGNMENTS)}")
         if self.place is not None and self.place not in PLACES:

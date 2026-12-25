@@ -359,6 +359,22 @@ class ConfigTests(unittest.TestCase):
                 self.assertEqual(len(notes), expected)
                 self.assertTrue(all("song.mp3 has no license" in note for note in notes))
 
+    def test_clip_without_a_license_gives_one_warning(self) -> None:
+        self.enterContext(contextlib.chdir(self.project))
+        self.configure(duration_s=15)
+        film = {"duration_s": 15, "size": [1080, 1920], "background": "#000000", "font": "Main.ttf"}
+        assets = Path("work/assets")
+        clips = [{"file": touch(assets / "video" / name).as_posix()} for name in ("a.mp4", "b.mp4", "a.mp4")]
+        save_manifest(assets, [AssetRecord("b", "video", "video/b.mp4", "", "own work")])
+        self.enterContext(mock.patch("shutil.which", return_value=None))
+        self.film_problems(
+            film | {"scenes": [scene(start=index, end=index + 1, clip=clip) for index, clip in enumerate(clips)]}
+        )
+        unchecked, *notes = warnings(self.project)
+        self.assertIn("ffmpeg and ffprobe not found in PATH, so the length, sound and colors", unchecked)
+        self.assertEqual(len(notes), 1)
+        self.assertIn("film.json: work/assets/video/a.mp4 has no license in an asset manifest", notes[0])
+
     def test_overlapping_texts_give_a_warning(self) -> None:
         self.enterContext(contextlib.chdir(self.project))
         self.configure(duration_s=15)

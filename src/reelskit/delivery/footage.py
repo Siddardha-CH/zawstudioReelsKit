@@ -11,6 +11,8 @@ from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
+from reelskit.delivery.video_input import video_input
+
 VIDEO_SUFFIXES = frozenset({".avi", ".m4v", ".mkv", ".mov", ".mp4", ".webm"})
 ANALYSIS_S = 6
 PAUSE_S = 0.125
@@ -90,7 +92,7 @@ def _run(command: list[str], failure: str) -> subprocess.CompletedProcess[str]:
 
 def _motion_fps(path: Path, duration: float) -> float | None:
     start = max(0.0, (duration - ANALYSIS_S) / 2)
-    command = ["ffmpeg", "-v", "error", "-ss", f"{start:.3f}", "-t", str(ANALYSIS_S), "-i", str(path), "-an"]
+    command = ["ffmpeg", "-v", "error", "-ss", f"{start:.3f}", "-t", str(ANALYSIS_S), *video_input(path), "-an"]
     filters = f"scale='min({ANALYSIS_WIDTH},iw)':-2,signalstats,metadata=print:key=lavfi.signalstats.YDIF:file=-"
     command += ["-vf", filters, "-fps_mode", "passthrough", "-f", "null", "-"]
     result = _run(command, "ffmpeg cannot decode it, so it is damaged or in a format that this ffmpeg does not know")
@@ -130,8 +132,8 @@ def probe(path: Path) -> Clip:
     """Read the size and frame rate of a clip and measure its real motion."""
     _require_content(path)
     entries = "stream=width,height,avg_frame_rate:stream_side_data=rotation:format=duration"
-    command = ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", entries, "-of", "json", str(path)]
-    result = _run(command, "it is damaged, not fully copied or not a video")
+    command = ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", entries, "-of", "json"]
+    result = _run([*command, *video_input(path)], "it is damaged, not fully copied or not a video")
     try:
         width, height, fps, duration = _picture_facts(json.loads(result.stdout))
     except (AttributeError, LookupError, TypeError, ValueError) as error:

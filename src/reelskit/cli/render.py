@@ -12,6 +12,7 @@ from pathlib import Path
 from reelskit.cli import checks, console
 from reelskit.cli.arguments import Commands, positive
 from reelskit.delivery.file_type import require_type
+from reelskit.delivery.output import require_unused
 from reelskit.delivery.profiles import QUALITIES, SIZES, Platform
 from reelskit.delivery.settings import Choice, Settings, read_json, resolve
 from reelskit.delivery.timing import Span, choose_span, require_moment
@@ -132,6 +133,7 @@ def _render_film(args: argparse.Namespace, path: Path, out: Path, settings: Sett
     spec = film.load_spec(path)
     spec = replace(spec, fps=settings.fps, provider=args.provider or spec.provider)
     checks.require_renderable(spec)
+    require_unused(out, [root / file for file in spec.recordings])
     provider = require_provider(spec.provider)
     span = choose_span(args.start, args.end, spec.duration_s, spec.fps) if _is_preview(args) else None
     _warn_about_length(args.project_dir, spec.fps)

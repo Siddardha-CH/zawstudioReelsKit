@@ -2,9 +2,10 @@ import struct
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from reelskit.film.spec import CHAR_WIDTH_RATIO, FilmSpec
-from reelskit.film.validation import font_notes, validate_film
+from reelskit.film.validation import font_notes, overlapping_texts, validate_film
 from reelskit.standards import (
     DEFAULT_FADE_S,
     DEFAULT_LINE_HEIGHT,
@@ -61,6 +62,15 @@ class FilmValidationTests(unittest.TestCase):
                 "scene 2, text 3: right edge at 4162 px, maximum is 950 px",
             ],
         )
+
+    def test_clip_goes_with_no_text_and_with_several_texts(self) -> None:
+        self.enterContext(mock.patch("shutil.which", return_value=None))
+        clip, wide = {"file": touch(self.root / "clip.mp4").name}, {"text": "X" * 60, "size": 120}
+        texts = [{"text": "Fits", "place": "top"}, wide]
+        spec = film_spec(scenes=[{"start": 0, "end": 2, "clip": clip}, {"start": 0, "end": 2, "clip": clip}])
+        self.assertEqual((validate_film(spec, self.root), overlapping_texts(spec, self.root)), ([], []))
+        spec = film_spec(scenes=[{"start": 0, "end": 2, "clip": clip, "texts": texts}])
+        self.assertEqual([problem[:15] for problem in validate_film(spec, self.root)], ["scene 1, text 2"] * 2)
 
     def test_width_is_measured_with_the_font_of_the_text(self) -> None:
         touch(self.root / FONT, tiny_font("iW", (500, 1000, 250)))

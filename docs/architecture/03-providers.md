@@ -41,9 +41,18 @@ A cover from `film.json` keeps the exact hex value, because it never becomes YUV
   `enable=gte(n\,A)*lt(n\,B)` limits its time, where A is the first frame at or after the start of the scene and B the first one at or after its end.
   Scenes that touch therefore never share a frame and leave none empty.
 - Boxes and logo: `drawbox` and `overlay` with the time limits of their scene.
-- Sound: your own track from `audio`, measured first and then brought to `audio_lufs`. Without it, two sine waves at 110 and 165 Hz.
+- Clips: `film/clips.py` turns every video into RGB pictures at the size, the frame rate and the time of its scene, and `overlay` paints them above the background and below everything else.
+  Each video is opened a moment before its part and cut by frame number, so the first picture is exact in the film, in a preview and in a cover.
+  AVI files with B-frames start one or two pictures late, because AVI does not store when a picture is shown.
+- Colors of clips: BT.601 and full range become BT.709. HDR (HLG and PQ) and wide colors such as Display P3 go through `zscale`, and `tonemap=mobius` darkens the highlights of HDR.
+  White is 203 cd/m² and the brightest highlight 1000 cd/m², the reference levels of [Report ITU-R BT.2408](https://www.itu.int/pub/R-REP-BT.2408).
+  A video without color tags counts as BT.601 up to 576 lines and below 1280 px of width, and as BT.709 above that, the [rule of libplacebo](https://raw.githubusercontent.com/haasn/libplacebo/master/src/colorspace.c).
+  Both sources were checked on 2026-12-25. The kit does not recognize log recordings without tags and Dolby Vision profile 5, so save them with BT.709 colors first.
+- Sound: your own track from `audio` and the clips with a `volume` above 0, each measured first and then brought to `audio_lufs`. A mix gets one gain and a limiter at the end.
+  Without any of them, two sine waves at 110 and 165 Hz.
 - Positions and font sizes are multiplied by the output size, so text stays sharp in 4K.
 - Fonts and texts are copied to a temporary folder, so a Windows drive colon cannot break the filter graph.
+  Sound and clips are inputs, so they are read from their own place and never copied.
 
 Without `ffmpeg` in PATH the command prints a clear error instead of a traceback.
 

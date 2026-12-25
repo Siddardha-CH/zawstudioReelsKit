@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import asdict, dataclass, fields, replace
-from math import log10
+from math import ceil, log10
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +12,7 @@ from reelskit.film.layout import TextBlock, grown, place_problem, placed
 from reelskit.schema import SpecError, build, read_object
 from reelskit.standards import LAYOUT_SIZE, TARGET_LUFS
 
+CLIP_FITS = ("cover", "contain")
 COMPOSITION_DEFAULTS = {
     "provider": "hyperframes",
     "size": list(LAYOUT_SIZE),
@@ -49,9 +50,27 @@ class Logo:
     w: int
 
 
+@dataclass(frozen=True, slots=True)
+class Clip:
+    """Own video behind the texts. ``volume`` is applied after the loudness target, and 0 leaves its sound out."""
+
+    file: str
+    from_s: float = 0
+    fit: str = "cover"
+    volume: float = 0
+
+    def __post_init__(self) -> None:
+        if self.from_s < 0:
+            raise ValueError("from_s cannot be negative")
+        if self.fit not in CLIP_FITS:
+            raise ValueError(f"fit must be {' or '.join(CLIP_FITS)}, not {self.fit!r}")
+        if not 0 <= self.volume <= 1:
+            raise ValueError("volume must be from 0 (no sound) to 1 (full)")
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Scene(TextBlock):
-    """Part of a film with one text of its own, or with several ``texts``."""
+    """Part of a film with one text of its own, or with several ``texts``. Only a scene with a clip needs no text."""
 
     start: float
     end: float
@@ -59,14 +78,18 @@ class Scene(TextBlock):
     texts: tuple[TextBlock, ...] = ()
     boxes: tuple[Box, ...] = ()
     logo: Logo | None = None
+    clip: Clip | None = None
 
     def __post_init__(self) -> None:
+        if not self.text.strip() and not self.texts and self.clip is None:
+            raise ValueError("text cannot be empty, only a scene with a clip can go without it")
         if not 0 <= self.start < self.end:
-            raise ValueError(f"scene '{self.text[:20]}': start must be lower than end")
+            name = self.text[:20] or (self.clip.file if self.clip else "")
+            raise ValueError(f"scene '{name}': start must be lower than end")
         if self.texts:
             self._check_texts()
         else:
-            super().__post_init__()
+            self.check_layout()
         if not is_hex_color(self.color):
             raise ValueError(f"invalid color: {self.color}")
 
@@ -85,10 +108,10 @@ class Scene(TextBlock):
 
     @property
     def blocks(self) -> tuple[Scene, ...]:
-        """Return each of the ``texts`` as a scene of its own. A scene with one text is its only block."""
+        """Return each text as a scene of its own. A scene with one text is its only block, a clip alone has none."""
         times: dict[str, Any] = {"start": self.start, "end": self.end}
         own = ({name: value for name, value in asdict(block).items() if value is not None} for block in self.texts)
-        return tuple(Scene(**times | values) for values in own) or (self,)
+        return tuple(Scene(**times | values) for values in own) or ((self,) if self.text.strip() else ())
 
     def placed(self, platform: Platform) -> Scene:
         if self.texts:
@@ -99,6 +122,11 @@ class Scene(TextBlock):
         if self.texts:
             return replace(self, texts=tuple(grown(block, factor) for block in self.texts))
         return grown(self, factor)
+
+    def frames(self, fps: int) -> range:
+        """Return the film frames from ``start`` up to, not including, ``end``, unmoved by rounded seconds."""
+        first, after = (ceil(round(second * fps, 6)) for second in (self.start, self.end))
+        return range(first, after)
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,9 +163,17 @@ class FilmSpec:
     composition: str | None = None
 
     @property
+    def recordings(self) -> list[str]:
+        """Own video and sound files that the film shows or plays."""
+        files = [scene.clip.file for scene in self.scenes if scene.clip]
+        return [*files, self.audio.file] if self.audio else files
+
+    @property
     def expected_lufs(self) -> float:
-        """Loudness of the finished film, with the volume of its own audio."""
-        return self.audio_lufs + (20 * log10(self.audio.volume) if self.audio else 0)
+        """Loudness of the finished film, lowered by the volume of the loudest of its own sounds."""
+        volumes = [scene.clip.volume for scene in self.scenes if scene.clip and scene.clip.volume]
+        volumes += [self.audio.volume] if self.audio else []
+        return self.audio_lufs + 20 * log10(max(volumes, default=1))
 
     @property
     def blocks(self) -> dict[str, Scene]:

@@ -4,7 +4,7 @@ from pathlib import Path
 from subprocess import CompletedProcess
 from unittest import mock
 
-from reelskit.film.soundtrack import _length, cut, prepare
+from reelskit.film.soundtrack import MIX_ATTEMPTS, Track, _length, cut, mix, prepare, save_sound
 from reelskit.film.spec import Audio
 from reelskit.sound.loudness import Loudness
 
@@ -70,6 +70,40 @@ class PrepareTests(unittest.TestCase):
     def test_silence_is_refused(self) -> None:
         with self.assertRaisesRegex(ValueError, r"the chosen part of song\.wav is silent"):
             self.prepare(-math.inf)
+
+
+class MixTests(unittest.TestCase):
+    def mix(self, *measured: float) -> tuple[str, list[str]]:
+        answers = [Loudness(value, -3, 1, -30, 0) for value in measured]
+        tracks = [Track(Path("song.wav"), "volume=0.2"), Track(Path("clip.wav"), "adelay=48000S:all=1")]
+        with (
+            mock.patch("reelskit.film.soundtrack.save_sound") as saved,
+            mock.patch("reelskit.film.soundtrack.analyse", side_effect=answers) as self.analyse,
+        ):
+            track = mix(tracks, 10, -14, Path("mix.wav"))
+        self.assertEqual(track.file, Path("mix.wav"))
+        return track.filters, saved.call_args.args[0]
+
+    def test_tracks_are_added_without_changing_their_balance(self) -> None:
+        arguments = self.mix(-14)[1]
+        self.assertEqual(arguments[:4], ["-i", "song.wav", "-i", "clip.wav"])
+        graph = (
+            "[0:a:0]volume=0.2[t0];[1:a:0]adelay=48000S:all=1[t1];[t0][t1]amix=inputs=2:normalize=0,apad=whole_dur=10"
+        )
+        self.assertEqual(arguments[arguments.index("-filter_complex") + 1], graph)
+
+    def test_gain_is_corrected_until_the_limited_sound_reaches_the_target(self) -> None:
+        self.assertTrue(self.mix(-20, -15, -14.05)[0].startswith("volume=7.00dB,"))
+        self.assertEqual(self.analyse.call_count, 3)
+        self.assertIn("alimiter=limit=0.8414:level=0", self.mix(*[-20] * MIX_ATTEMPTS)[0])
+
+    def test_inaudible_mix_is_left_as_it_is(self) -> None:
+        self.assertTrue(self.mix(-math.inf)[0].startswith("volume=0.00dB,"))
+
+    def test_failure_of_ffmpeg_is_shown(self) -> None:
+        failed = mock.patch("subprocess.run", return_value=CompletedProcess([], 1, "", "no space left"))
+        with failed, self.assertRaisesRegex(RuntimeError, "ffmpeg failed: no space left"):
+            save_sound(["-i", "clip.mp4"], Path("clip.wav"))
 
 
 if __name__ == "__main__":

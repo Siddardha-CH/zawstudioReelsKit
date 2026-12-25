@@ -1,6 +1,7 @@
 import json
 import tempfile
 import unittest
+from math import log10
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +24,48 @@ class FilmSpecTests(unittest.TestCase):
             Scene(start=5, end=2, text="x")
         with self.assertRaises(ValueError):
             Scene(start=0, end=2, text="x", color="red")
+
+    def test_only_a_scene_with_a_clip_can_go_without_text(self) -> None:
+        clip = {"file": "clip.mp4"}
+        shown = film_spec(scenes=[{"start": 0, "end": 2, "clip": clip}]).scenes[0]
+        self.assertEqual((shown.text, shown.lines, shown.blocks), ("", [], ()))
+        empty: tuple[dict[str, Any], ...] = ({}, {"text": " \n"}, {"texts": []})
+        for wrong in empty:
+            with (
+                self.subTest(wrong),
+                self.assertRaisesRegex(ValueError, "text cannot be empty, only a scene with a clip can go without it"),
+            ):
+                film_spec(scenes=[{"start": 0, "end": 2} | wrong])
+        with self.assertRaisesRegex(ValueError, "scene 'clip.mp4': start must be lower than end"):
+            film_spec(scenes=[{"start": 2, "end": 1, "clip": clip}])
+        with self.assertRaisesRegex(ValueError, "unknown align 'up'"):
+            film_spec(scenes=[{"start": 0, "end": 2, "clip": clip, "align": "up"}])
+
+    def test_wrong_clip_values_are_named(self) -> None:
+        for field, value, message in (
+            ("from_s", -1, "from_s cannot be negative"),
+            ("fit", "fill", "fit must be cover or contain, not 'fill'"),
+            ("volume", 1.1, "volume must be from 0"),
+            ("volume", -0.1, "volume must be from 0"),
+            ("speed", 2, "unknown fields: speed"),
+        ):
+            with self.subTest(field=field, value=value), self.assertRaisesRegex(ValueError, message):
+                film_spec(scenes=[scene(clip={"file": "clip.mp4", field: value})])
+
+    def test_loudest_sound_of_the_film_sets_its_loudness(self) -> None:
+        for audio, volumes, loudest in (
+            (None, (), 1),
+            (None, (0, 0), 1),
+            (None, (0, 0.2), 0.2),
+            (0.5, (0,), 0.5),
+            (0.1, (0.3, 0.2), 0.3),
+            (0.5, (1,), 1),
+        ):
+            with self.subTest(audio=audio, volumes=volumes):
+                scenes = [scene(clip={"file": "clip.mp4", "volume": volume}) for volume in volumes]
+                own = {"audio": {"file": "song.mp3", "volume": audio}} if audio else {}
+                spec = film_spec(scenes=[scene(), *scenes], **own)
+                self.assertAlmostEqual(spec.expected_lufs, -14 + 20 * log10(loudest))
 
     def test_box_color_must_be_hex(self) -> None:
         with self.assertRaisesRegex(ValueError, "invalid box color"):
