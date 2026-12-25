@@ -9,6 +9,8 @@ description: >-
 
 Goal: a film that convinces and looks like the brand. This skill joins the others into one process.
 
+A film that shows how to do one task in an app or on a website follows `reel-product-demo`.
+
 ## Steps
 
 1. **Brand.** Open the website and note colors, fonts, tone, services, numbers and the call to action. Mark gaps as `[to be completed]`.

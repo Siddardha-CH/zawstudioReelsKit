@@ -1,4 +1,5 @@
 import codecs
+import re
 import shutil
 import tempfile
 import textwrap
@@ -22,6 +23,12 @@ class SkillTests(unittest.TestCase):
     def test_folded_description_is_joined(self) -> None:
         fields = parse_frontmatter("---\nname: demo\ndescription: >-\n  first line\n  second line\n---\n# Title\n")
         self.assertEqual(fields, {"name": "demo", "description": "first line second line"})
+
+    def test_docs_list_every_skill_once(self) -> None:
+        names = sorted(skill.name for skill in discover(ROOT)[0])
+        table = (ROOT / "docs" / "skills.md").read_text(encoding="utf-8")
+        self.assertEqual(sorted(re.findall(r"^\|[^|]+\| \[`([a-z-]+)`\]", table, re.MULTILINE)), names)
+        self.assertIn(f"{len(names)} [agent skills](docs/skills.md)", (ROOT / "README.md").read_text(encoding="utf-8"))
 
     def test_every_block_style_is_joined(self) -> None:
         for style in (">", ">-", ">+", "|", "|-", "|+"):

@@ -13,6 +13,7 @@ The skills come with the repository, not with the installed package. `reels skil
 | Captions | [`reel-captions`](../.agents/skills/reel-captions/SKILL.md) | word times and caption blocks |
 | Loudness | [`reel-loudness`](../.agents/skills/reel-loudness/SKILL.md) | measured LUFS and true peak |
 | Promo film | [`reel-promo-film`](../.agents/skills/reel-promo-film/SKILL.md) | the whole process, from brand to MP4 |
+| App or website demo | [`reel-product-demo`](../.agents/skills/reel-product-demo/SKILL.md) | film of one task, checked for private data |
 | Hook and pace | [`reel-hook-pacing`](../.agents/skills/reel-hook-pacing/SKILL.md) | time grid matched to the beat |
 | 2D and 3D animation | [`reel-motion-design`](../.agents/skills/reel-motion-design/SKILL.md) | `film/`, `data/motion.json` |
 | Transitions and type | [`reel-transitions-typography`](../.agents/skills/reel-transitions-typography/SKILL.md) | smooth cuts, kinetic text |
