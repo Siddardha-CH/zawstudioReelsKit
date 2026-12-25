@@ -19,6 +19,7 @@ flowchart LR
 | `reels profiles` | settings | lists the content, size, quality and platform choices |
 | `reels recommend <folder>` | settings | recommends fps and size with reasons |
 | `reels captions <folder> <file>` | captions | imports an SRT, WebVTT or ASS file to `data/captions.json` and checks its timing; without a file it checks the saved captions |
+| `reels captions <folder> --shift -0.4 --from 12` | captions | moves the saved captions after a new cut; `--scale` stretches their times, `--merge` joins short ones, `--dry-run` only shows the result |
 | `reels frames <folder> --at 1 2 3` | review | saves a [review sheet](#review-sheet) of frames to `out/frames.png` without a render; `--zones` shades what the platform covers |
 | `reels render <folder>` | render | validates the spec, renders the MP4 to `out/`, checks its size and measures loudness |
 | `reels render <folder> --from 4 --to 8` | review | renders one range with its sound to `out/<name>.preview.mp4` and never replaces the full render |
@@ -438,6 +439,47 @@ createFilm({ duration, scenes, always: show, ready: document.fonts.ready });
 Each caption is a `p.caption` with a `span.word` for every word. A word gets the class `spoken` when its turn comes.
 With `words` each turn comes at the time from the file. Other captions have one time for the whole text, so the turns follow the length of the words.
 Use a WebVTT file with word times or one word per caption for exact highlights.
+
+### Shift, stretch and merge
+
+After a new cut of the voice-over the saved captions do not have to be imported again:
+
+```sh
+reels captions work/projects/launch --shift -0.4 --from 12 --dry-run
+reels captions work/projects/launch --shift -0.4 --from 12
+reels captions work/projects/launch --scale 0.96
+reels captions work/projects/launch --merge 0.8
+```
+
+| Option | Result |
+|---|---|
+| `--shift 0.4` | captions come 0.4 s later, with `-0.4` earlier |
+| `--scale 0.96` | all times are multiplied by 0.96, for a voice-over that is now 4% shorter; with `--from 12` the second 12 keeps its place and the rest moves towards it |
+| `--from 12` | only times from the second 12 on change, counted in the old captions; when a part was cut out, give the end of that part |
+| `--merge 0.8` | a caption shorter than 0.8 s joins the following ones until it is long enough, or else the one before |
+| `--dry-run` | shows every caption that changes and every warning, saves nothing |
+
+Options in one command work in this order: scale, shift, merge. Times that change are rounded to milliseconds, so captions that touch still touch.
+A caption that is on screen at the `--from` moment keeps its start and gets a new end. Times of `words` move with their caption.
+
+The checks above run on the result before it is saved. When a caption would start before 0, end after the film or overlap another one, the command shows
+its number and saves nothing. It never cuts or removes a caption. If the film gets longer, change its length first.
+
+The command shows the first ten changed captions with their old numbers, saves the new file and keeps the old one as `data/captions.backup-1.json`, then
+`captions.backup-2.json` and so on. To go back, copy the backup over `data/captions.json`. The kit never deletes a backup.
+Fields that the kit does not know, such as `speaker`, stay in the file, although `reels check` still refuses them.
+
+`--merge` leaves two captions apart and says why when:
+
+- a pause above 0.2 s is between them,
+- a field such as `speaker` or a color is not the same in both, another field holds a list or an object, or only one of them has `words`,
+- the second one starts like a new speaker: with a hyphen, a dash, `>>` or a name in capital letters such as `ANNA:`,
+- the text needs more than 2 lines of 42 characters, a limit from both Netflix guides, checked on 2026-12-25,
+- the joined caption has more characters per second than the table allows.
+
+The kit does not hear who speaks. `Anna:` does not stop it either, because a sentence can start in the same way: "Remember: check the chain".
+When speakers are not marked in one of these ways, look at the joined captions with `--dry-run` first. The table shows their whole text.
+In a text film a joined line can be too wide for the frame at its `size`. `reels check` names it, so run it after `--merge`.
 
 ## Events
 

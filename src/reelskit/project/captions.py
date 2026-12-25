@@ -164,10 +164,15 @@ def _phrases(captions: list[Caption]) -> Iterator[tuple[int, int, Caption]]:
         yield first, len(captions), phrase
 
 
+def reading_speed(captions: list[Caption]) -> int:
+    """Return how many characters per second people can read. Polish letters anywhere mean Polish captions."""
+    polish = any(_POLISH.search(caption.text) for caption in captions)
+    return POLISH_READING_SPEED_CPS if polish else READING_SPEED_CPS
+
+
 def reading_problems(captions: list[Caption]) -> list[str]:
     """List captions that disappear before most people can read them."""
-    polish = any(_POLISH.search(caption.text) for caption in captions)
-    limit = POLISH_READING_SPEED_CPS if polish else READING_SPEED_CPS
+    limit = reading_speed(captions)
     problems: list[str] = []
     for first, last, phrase in _phrases(captions):
         length, shown = len(phrase.text), phrase.end - phrase.start
