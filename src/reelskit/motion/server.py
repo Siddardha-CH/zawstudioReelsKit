@@ -7,7 +7,7 @@ import os
 import threading
 from collections.abc import Iterator
 from pathlib import Path
-from typing import override
+from typing import Any, override
 
 from reelskit.loopback import LoopbackServer
 
@@ -35,6 +35,12 @@ class _Handler(http.server.SimpleHTTPRequestHandler):
 class _Server(LoopbackServer):
     daemon_threads = True
     request_queue_size = 256
+
+    @override
+    def finish_request(self, request: Any, client_address: Any) -> None:
+        """Stay quiet when the browser leaves before the end of an answer, as it does when an error stops the film."""
+        with contextlib.suppress(ConnectionError):
+            super().finish_request(request, client_address)
 
 
 @contextlib.contextmanager

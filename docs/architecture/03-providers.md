@@ -65,6 +65,8 @@ flowchart LR
 - The animation library `motion/runtime/motion.js` is available to the page as `/@reelskit/motion.js`.
 - `reelskit.sound` provides synthesis, buses, sidechain, a limiter and loudness measurement.
 - The browser draws the page at the output size, and still frames skip the inner blur samples.
+- A file that the page cannot load stops the render, for example `cannot load missing.png (status 404)`.
+  Files needed at the start stop it before the first frame, and files that a later scene asks for stop it at that moment. Only a missing `favicon.ico` is ignored.
 - The file server binds to `127.0.0.1` and runs only during a render.
 - It needs `ffmpeg`, `numpy`, `scipy`, `playwright` and Chromium.
 

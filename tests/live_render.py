@@ -51,6 +51,18 @@ def compose():
 """
 
 
+MISSING_FILES = """<!doctype html>
+<html><head><meta charset="utf-8"><link rel="icon" href="favicon.ico"><link rel="stylesheet" href="none.css">
+<style>@font-face { font-family: None; src: url(none.woff2); }</style><script src="none.js"></script></head>
+<body><img src="missing.png"><script type="module">
+document.fonts.load('1em None').catch(() => {});
+fetch('favicon.ico');
+window.film = { ready: fetch('../data/none.json'), seek() {} };
+</script></body></html>
+"""
+LATE_FILE = """
+window.film = { seek(t) { document.body.style.background = t >= 1 ? 'url(late.png)' : ''; } };
+"""
 COMPOSITION = """<!doctype html>
 <html><head><meta charset="utf-8"><style>
 body { margin: 0; background: #000; }
@@ -569,6 +581,24 @@ class MotionFilmTests(LiveTestCase):
         self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 2})
         self.write("work/projects/motion/film/film.js", SPLIT_FILM)
         self.reels("frames", self.project, "--at", "0.5")
+
+    def test_missing_files_stop_every_command_before_the_first_frame(self) -> None:
+        self.write(self.page, MISSING_FILES)
+        self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 3})
+        for command in (("render", "--quality", "draft", "--workers", "2"), ("frames",), ("cover", "--at", "1")):
+            with self.subTest(command=command[0]):
+                output = self.reels(command[0], self.project, *command[1:], code=2)
+                self.assertIn("[FAIL] the film page did not start: cannot load ", output)
+                for name in ("none.css", "none.woff2", "none.js", "missing.png", "../data/none.json"):
+                    self.assertEqual(output.count(f"cannot load {name} (status 404)"), 1, output)
+                self.assertNotIn("favicon", output)
+        self.assertEqual(list((self.project / "out").glob("*.*")), [])
+
+    def test_missing_file_of_a_later_scene_stops_the_film(self) -> None:
+        self.write("work/projects/motion/film/film.js", LATE_FILE)
+        self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 3})
+        output = self.reels("cover", self.project, "--at", "1.5", code=2)
+        self.assertIn("the film page failed at 1.5 s: cannot load late.png (status 404)", output)
 
     def test_page_that_breaks_during_the_film_is_explained(self) -> None:
         self.write("work/projects/motion/film/film.js", LATE_FAILURE)

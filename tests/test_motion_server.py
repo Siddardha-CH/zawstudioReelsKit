@@ -24,6 +24,15 @@ class ServerTests(unittest.TestCase):
         with patch.object(socket, "getfqdn", side_effect=AssertionError("the server asked DNS")), serve(root) as base:
             self.assertTrue(base.startswith("http://127.0.0.1:"))
 
+    def test_browser_that_leaves_early_is_not_reported_as_an_error(self) -> None:
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        base = self.enterContext(serve(root))
+        for error, reported in ((ConnectionAbortedError, False), (ValueError, True)):
+            failing = patch("http.server.SimpleHTTPRequestHandler.do_GET", side_effect=error)
+            with self.subTest(error=error.__name__), failing, patch("sys.stderr") as output:
+                self.assertRaises(ConnectionError, urlopen, base, timeout=10)
+                self.assertEqual(output.write.called, reported)
+
 
 if __name__ == "__main__":
     unittest.main()
