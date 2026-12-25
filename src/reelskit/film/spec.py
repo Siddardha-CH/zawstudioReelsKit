@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from reelskit.schema import build, read_object
-from reelskit.standards import LAYOUT_SIZE, TARGET_LUFS
+from reelskit.standards import DEFAULT_FADE_S, LAYOUT_SIZE, TARGET_LUFS
 
 COMPOSITION_DEFAULTS = {
     "provider": "hyperframes",
@@ -54,7 +54,7 @@ class Scene:
     size: int = 96
     color: str = "#FFFFFF"
     y: int = 860
-    fade_s: float = 0.4
+    fade_s: float = DEFAULT_FADE_S
     font: str | None = None
     boxes: tuple[Box, ...] = ()
     logo: Logo | None = None

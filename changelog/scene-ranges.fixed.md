@@ -1,0 +1,1 @@
+`reels check` and `reels render` refuse a text film with an empty `scenes` list, a text that is too small or too large, a text outside the frame, and a fade that is negative or longer than its scene. Each message names the scene, the field and the accepted range.

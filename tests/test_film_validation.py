@@ -2,8 +2,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from reelskit.film.spec import FilmSpec
+from reelskit.film.ffmpeg import LINE_SPACING
+from reelskit.film.spec import CHAR_WIDTH_RATIO, FilmSpec
 from reelskit.film.validation import font_notes, validate_film
+from reelskit.standards import DEFAULT_FADE_S, LAYOUT_SIZE, MAX_TEXT_SIZE, MIN_TEXT_SIZE, SAFE_MARGIN
 from support import FONT, film_spec, scene, tiny_font, touch
 
 
@@ -27,6 +29,67 @@ class FilmValidationTests(unittest.TestCase):
 
     def test_text_outside_the_safe_margin_is_reported(self) -> None:
         self.assert_reported(film_spec(scenes=[scene(text="X" * 60, size=120)]), "scene 1: left edge")
+
+    def test_text_size_out_of_range_is_named(self) -> None:
+        for size in (-20, 0, MIN_TEXT_SIZE - 1, MAX_TEXT_SIZE + 1, 5000):
+            with self.subTest(size=size):
+                self.assertEqual(
+                    validate_film(film_spec(scenes=[scene(), scene(size=size)]), self.root),
+                    [f"scene 2: size is {size}, it must be from 16 to 1464 px"],
+                )
+        for size in (MIN_TEXT_SIZE, MAX_TEXT_SIZE):
+            with self.subTest(size=size):
+                self.assertEqual(validate_film(film_spec(scenes=[scene(size=size, y=0)]), self.root), [])
+
+    def test_largest_text_size_is_one_letter_between_the_margins(self) -> None:
+        self.assertEqual(MAX_TEXT_SIZE, int((LAYOUT_SIZE[0] - 2 * SAFE_MARGIN) / CHAR_WIDTH_RATIO))
+
+    def test_text_above_or_below_the_frame_is_reported(self) -> None:
+        for text, lowest in (("A", 1800), ("A\nB\nC", 1560)):
+            self.assertEqual(lowest, LAYOUT_SIZE[1] - round((text.count("\n") + 1) * 100 * LINE_SPACING))
+            for y in (0, lowest):
+                with self.subTest(text=text, y=y):
+                    self.assertEqual(validate_film(film_spec(scenes=[scene(text=text, size=100, y=y)]), self.root), [])
+            for y in (-400, -1, lowest + 1, 5000):
+                with self.subTest(text=text, y=y):
+                    self.assertEqual(
+                        validate_film(film_spec(scenes=[scene(text=text, size=100, y=y)]), self.root),
+                        [f"scene 1: y is {y}, it must be from 0 to {lowest} px to keep the whole text in the frame"],
+                    )
+
+    def test_text_higher_than_the_frame_is_reported(self) -> None:
+        tall = scene(text="\n".join("A" * 20), size=100)
+        self.assert_reported(film_spec(scenes=[tall]), "scene 1: the text is 2400 px high, more than the frame")
+
+    def test_fade_must_fit_in_its_scene(self) -> None:
+        short = scene(start=0.1, end=0.3)
+        for fade in (0, 0.05, 0.2, DEFAULT_FADE_S):
+            with self.subTest(fade=fade):
+                self.assertEqual(validate_film(film_spec(scenes=[short | {"fade_s": fade}]), self.root), [])
+        for fade in (-3, 0.21, 30):
+            with self.subTest(fade=fade):
+                self.assertEqual(
+                    validate_film(film_spec(scenes=[short | {"fade_s": fade}]), self.root),
+                    [f"scene 1: fade_s is {fade}, it must be from 0 to 0.2 s, the length of the scene"],
+                )
+
+    def test_scene_with_only_the_required_fields_passes(self) -> None:
+        for end in (0.1, 2, 15):
+            with self.subTest(end=end):
+                self.assertEqual(validate_film(film_spec(scenes=[scene(end=end)]), self.root), [])
+
+    def test_every_wrong_value_is_reported_at_once(self) -> None:
+        problems = validate_film(film_spec(scenes=[scene(size=0, y=-400, fade_s=-3), scene(y=5000)]), self.root)
+        self.assertEqual(
+            [problem.split(" is ")[0] for problem in problems],
+            ["scene 1: size", "scene 1: y", "scene 1: fade_s", "scene 2: y"],
+        )
+
+    def test_film_without_scenes_needs_a_composition(self) -> None:
+        self.assertEqual(validate_film(film_spec(scenes=[]), self.root), ["scenes is empty, add at least one scene"])
+        touch(self.root / "film/index.html")
+        composed = FilmSpec.from_dict({"duration_s": 5, "composition": "film/index.html"})
+        self.assertEqual(validate_film(composed, self.root), [])
 
     def test_box_outside_the_frame_is_reported(self) -> None:
         box = {"x": 1000, "y": 0, "w": 200, "h": 10, "color": "#FFFFFF"}
