@@ -12,6 +12,7 @@ from unittest import mock
 from reelskit import doctor
 from reelskit.cli import console
 from reelskit.cli.app import main
+from reelskit.delivery.picture_check import Part, allowed_parts
 from reelskit.delivery.profiles import PLATFORMS
 from reelskit.delivery.timing import Span
 from reelskit.film.providers import FfmpegProvider
@@ -348,7 +349,8 @@ class CommandTests(unittest.TestCase):
         failed = subprocess.CompletedProcess([], 1, "", "moov atom not found")
         self.enterContext(mock.patch("shutil.which", return_value="tool"))
         self.enterContext(mock.patch("subprocess.run", return_value=failed))
-        for command in (("recommend", project), ("render", project), ("cover", project, "--at", "1")):
+        render = ("render", project, "--skip-picture-check")
+        for command in (("recommend", project), render, ("cover", project, "--at", "1")):
             with self.subTest(command=command[0]):
                 self.errors.seek(0)
                 self.errors.truncate()
@@ -359,11 +361,12 @@ class CommandTests(unittest.TestCase):
 
     def test_settings_given_by_hand_need_no_footage_scan(self) -> None:
         project = self.motion_project()
+        render = ["render", project, "--skip-picture-check", "--fps", "30"]
         with mock.patch("reelskit.delivery.settings.scan", side_effect=RuntimeError("footage was read")) as scan:
-            self.assertEqual(main(["render", project, "--fps", "30", "--size", "1080p"]), 0, self.errors.getvalue())
+            self.assertEqual(main([*render, "--size", "1080p"]), 0, self.errors.getvalue())
             self.assertEqual(main(["cover", project, "--at", "1", "--size", "1080p"]), 0, self.errors.getvalue())
             scan.assert_not_called()
-            self.assertEqual(main(["render", project, "--fps", "30"]), 2)
+            self.assertEqual(main(render), 2)
         self.assertEqual(self.errors.getvalue(), "[FAIL] footage was read\n")
 
     def test_profiles_list_every_choice(self) -> None:
@@ -495,12 +498,29 @@ class RenderEventTests(unittest.TestCase):
         path.write_text(json.dumps(config), encoding="utf-8")
 
     def render(self, outcome: Any, *options: str, folder: str = "") -> list[dict[str, Any]]:
+        """Render without drawing. The finished file is no film, so nothing is checked in it."""
         with (
             mock.patch.object(FfmpegProvider, "available", return_value=True),
             mock.patch.object(FfmpegProvider, "render", side_effect=outcome) as self.job,
         ):
-            self.code = main(["render", folder or str(workspace.PROJECTS / "reel"), "--skip-loudness", *options])
+            project = folder or str(workspace.PROJECTS / "reel")
+            self.code = main(["render", project, "--skip-loudness", "--skip-picture-check", *options])
         return EventLog(workspace.EVENTS).read()
+
+    def picture_check(self, *options: str, **outcome: Any) -> str:
+        """Render without drawing, with a prepared result of the picture check, and return everything printed."""
+        out = touch(workspace.PROJECTS / "reel" / "out" / "reel.mp4")
+        shown = io.StringIO()
+        with (
+            mock.patch.object(FfmpegProvider, "available", return_value=True),
+            mock.patch.object(FfmpegProvider, "render", return_value=out) as self.job,
+            mock.patch("reelskit.motion.render.render", return_value=out),
+            mock.patch("reelskit.cli.render.unexpected_parts", **outcome) as self.check,
+            contextlib.redirect_stdout(shown),
+            contextlib.redirect_stderr(shown),
+        ):
+            self.code = main(["render", str(workspace.PROJECTS / "reel"), "--skip-loudness", *options])
+        return shown.getvalue()
 
     def test_preview_goes_to_its_own_file(self) -> None:
         full = touch(workspace.PROJECTS / "reel" / "out" / "reel.mp4")
@@ -623,7 +643,7 @@ class RenderEventTests(unittest.TestCase):
             mock.patch("reelskit.motion.render.render", side_effect=draw),
             contextlib.redirect_stderr(io.StringIO()) as errors,
         ):
-            self.assertEqual(main(["render", str(workspace.PROJECTS / "reel")]), 0)
+            self.assertEqual(main(["render", str(workspace.PROJECTS / "reel"), "--skip-picture-check"]), 0)
         self.assertEqual(
             errors.getvalue(),
             "[WARN] different film lengths: 5 s in reel.json (duration_s), 5 s in motion.json (duration), "
@@ -638,6 +658,54 @@ class RenderEventTests(unittest.TestCase):
             with self.subTest(command), contextlib.redirect_stderr(io.StringIO()) as errors:
                 self.assertEqual(main([command, str(workspace.PROJECTS / "reel")]), code)
                 self.assertIn("[FAIL] motion.json: duration must be from 3 to 180 seconds", errors.getvalue())
+
+    def test_black_frozen_and_silent_parts_are_warnings_that_show_how_to_allow_them(self) -> None:
+        found = [Part("black", 12, 13.1), Part("silent", 2, 5)]
+        shown = self.picture_check(return_value=found)
+        self.assertEqual(self.code, 0)
+        self.assertIn("[WARN] black picture from 12.0 s to 13.1 s\n[WARN] silence from 2.0 s to 5.0 s\n", shown)
+        example = json.loads(shown[shown.index("{") :])
+        self.assertEqual(allowed_parts(example), (found[0],))
+        self.assertIn("[OK] no unexpected black, frozen or silent parts\n", self.picture_check(return_value=[]))
+
+    def test_allowed_parts_and_the_scenes_of_a_text_film_are_expected(self) -> None:
+        config = json.loads((self.data / "reel.json").read_text(encoding="utf-8"))
+        config["allowed_parts"] = [{"kind": "silent", "start": 0, "end": 4}]
+        (self.data / "reel.json").write_text(json.dumps(config), encoding="utf-8")
+        out = workspace.PROJECTS / "reel" / "out" / "reel.mp4"
+        self.picture_check(return_value=[])
+        self.check.assert_called_once_with(out, (Part("silent", 0, 4), Part("frozen", 0, 2)))
+        film = json.loads((self.data / "film.json").read_text(encoding="utf-8"))
+        moving = scene(start=2, end=5, clip={"file": touch(Path("street.mp4")).as_posix()})
+        (self.data / "film.json").write_text(json.dumps(film | {"scenes": [scene(), moving]}), encoding="utf-8")
+        with mock.patch("reelskit.film.validation.clip_problems", return_value=[]):
+            self.picture_check(return_value=[])
+        self.check.assert_called_once_with(out, (Part("silent", 0, 4), Part("frozen", 0, 2)))
+        motion = {"page": touch(self.data / "page.html").as_posix(), "duration": 5}
+        (self.data / "motion.json").write_text(json.dumps(motion), encoding="utf-8")
+        self.picture_check(return_value=[])
+        self.check.assert_called_once_with(out, (Part("silent", 0, 4),))
+
+    def test_picture_is_not_checked_in_a_preview_or_when_it_is_skipped(self) -> None:
+        for options in (("--skip-picture-check",), ("--from", "1", "--to", "3")):
+            with self.subTest(options=options):
+                self.assertNotIn("black", self.picture_check(*options, return_value=[Part("black", 1, 2)]))
+                self.assertEqual(self.code, 0)
+                self.check.assert_not_called()
+
+    def test_failed_picture_check_is_only_a_warning(self) -> None:
+        for error in (RuntimeError("ffmpeg failed: broken"), FileNotFoundError("ffmpeg")):
+            with self.subTest(error=error):
+                message = f"[WARN] the film was not checked for black, frozen and silent parts: {error}\n"
+                self.assertIn(message, self.picture_check(side_effect=error))
+                self.assertEqual(self.code, 0)
+
+    def test_wrong_allowed_part_stops_before_the_render(self) -> None:
+        (self.data / "reel.json").write_text('{"allowed_parts": [{"kind": "still"}]}', encoding="utf-8")
+        shown = self.picture_check()
+        self.assertEqual(self.code, 2)
+        self.assertIn("[FAIL] reel.json: allowed_parts item 1: missing fields: end, start\n", shown)
+        self.job.assert_not_called()
 
     def test_failed_render_is_recorded_without_the_message(self) -> None:
         events = self.render([RuntimeError("ffmpeg failed: C:/Users/someone/film.mp4")])

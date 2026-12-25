@@ -15,7 +15,7 @@ Goal: find the flaws before the viewer does. A render without errors is not yet 
 2. **Safe area:** `reels check work/projects/<slug> --deep` finds text of an animated film that stays outside the safe area.
 3. **Cuts:** `reels frames work/projects/<slug> --at 3.9 4.0 4.1` for every transition.
 4. **Finished file:** extract frames from the MP4 as well. Only there can you see motion blur and compression.
-5. **File data:** `ffprobe` should show the agreed size and fps, `yuv420p`, AAC and the expected length.
+5. **File data:** `ffprobe` should show the agreed size and fps, `yuv420p`, AAC and the expected length. For every black, frozen or silent part that `reels render` reports, look at that moment and correct it, or add it to `allowed_parts` in `data/reel.json` when it belongs in the film.
 6. **Sound:** `reels loudness <file>`, without `[FAIL]` and `[WARN]`. Listen to the loudest and quietest moments that it names.
    Then run `reels wave work/projects/<slug>`, open `out/wave.png` and check every place from the printed list: silence, peaks above the limit,
    and hits more than 2 frames away from a scene change.

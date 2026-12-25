@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import time
 from collections.abc import Callable
-from dataclasses import replace
+from dataclasses import asdict, replace
 from functools import partial
 from pathlib import Path
 
@@ -13,6 +14,7 @@ from reelskit.cli.arguments import Commands, positive
 from reelskit.cli.loudness import measure_or_explain, print_loudness, print_report, warn_about_peak
 from reelskit.delivery.file_type import require_type
 from reelskit.delivery.output import require_unused
+from reelskit.delivery.picture_check import FROZEN, Part, unexpected_parts
 from reelskit.delivery.profiles import QUALITIES, SIZES, Platform
 from reelskit.delivery.settings import Choice, Settings, read_json, resolve
 from reelskit.delivery.timing import Span, choose_span, frame_at, require_moment
@@ -56,6 +58,31 @@ def _report_file_size(file: Path, platform: Platform) -> int:
     limit = "no stated limit" if platform.max_megabytes is None else f"limit {platform.max_megabytes} MB"
     print(console.status(ok, f"file size {megabytes:.1f} MB ({platform.name}: {limit})"))
     return 0 if ok else 1
+
+
+def _planned_stills(path: Path) -> list[Part]:
+    """Return the scenes of ``film.json`` without a clip. Their text stands still by design."""
+    if path.name == "motion.json":
+        return []
+    return [Part(FROZEN, scene.start, scene.end) for scene in film.load_spec(path).scenes if scene.clip is None]
+
+
+def _warn_about_parts(args: argparse.Namespace, path: Path, out: Path, settings: Settings) -> None:
+    """Name black, frozen and silent parts. They never change the exit code, because they can be there on purpose."""
+    if args.skip_picture_check:
+        return
+    try:
+        found = unexpected_parts(out, (*settings.allowed_parts, *_planned_stills(path)))
+    except (OSError, RuntimeError, ValueError) as error:
+        console.warning(f"the film was not checked for black, frozen and silent parts: {error}")
+        return
+    if not found:
+        console.success("no unexpected black, frozen or silent parts")
+        return
+    for part in found:
+        console.warning(str(part))
+    example = json.dumps({"allowed_parts": [asdict(found[0])]})
+    print(f"Note: look at each of these parts in the film. To keep one, allow it in data/reel.json: {example}")
 
 
 def _failure_reason(error: BaseException) -> str:
@@ -198,9 +225,10 @@ def _render(args: argparse.Namespace) -> int:
     engine = _render_motion if path.name == "motion.json" else _render_film
     loudness = versions.run_engine(engine, _project_name(args), args, path, out, settings)
     if _is_preview(args):
-        print("Note: file size and loudness are checked only for the whole film.")
+        print("Note: file size, picture and loudness are checked only for the whole film.")
         return 0
     code = _report_file_size(out, settings.platform)
+    _warn_about_parts(args, path, out, settings)
     return code if loudness is None else max(code, _report_loudness(out, loudness))
 
 
@@ -252,6 +280,9 @@ def register(commands: Commands) -> None:
     render.add_argument("--provider", help="engine for film.json only (default: the one set in the file)")
     render.add_argument("--out", type=Path, help="output MP4 file")
     render.add_argument("--skip-loudness", action="store_true", help="do not measure loudness after the render")
+    render.add_argument(
+        "--skip-picture-check", action="store_true", help="do not look for black, frozen and silent parts"
+    )
     render.add_argument("--fps", type=int, choices=FRAME_RATES, help="frame rate (default: project or recommendation)")
     render.add_argument("--size", choices=tuple(SIZES), help="output size (default: project or recommendation)")
     render.add_argument("--quality", choices=tuple(QUALITIES), help="encoder effort and motion blur density")

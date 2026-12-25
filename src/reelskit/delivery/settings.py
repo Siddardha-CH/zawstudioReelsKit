@@ -7,6 +7,7 @@ from typing import Any
 
 from reelskit.delivery.advice import Advice, advise
 from reelskit.delivery.footage import scan
+from reelskit.delivery.picture_check import Part, allowed_parts
 from reelskit.delivery.profiles import (
     AUTO,
     CONTENT,
@@ -49,6 +50,7 @@ class Settings:
     fps_source: str
     size_source: str
     footage_warnings: tuple[str, ...] = ()
+    allowed_parts: tuple[Part, ...] = ()
 
     def __str__(self) -> str:
         return f"{self.fps} fps ({self.fps_source}), {self.size} ({self.size_source}), {self.quality.name} quality"
@@ -110,6 +112,7 @@ def resolve(project: Path, choice: Choice, advice: Advice | None = None) -> Sett
     config = read_json(project / "data" / "reel.json")
     if found := problems(config):
         raise ValueError(f"reel.json: {'; '.join(found)}")
+    allowed = allowed_parts(config)
     path = engine_file(project)
     engine = read_json(path) if path else {}
     if path and not isinstance(engine.get("fps", 0), (int, float)):
@@ -131,4 +134,4 @@ def resolve(project: Path, choice: Choice, advice: Advice | None = None) -> Sett
         fps, fps_source = _first((fps, fps_source), (advice.fps, "recommended"))
         size, size_source = _first((size, size_source), (advice.size, "recommended"))
     warnings = advice.footage_warnings if advice else ()
-    return Settings(int(fps), size, quality, target_platform(config), fps_source, size_source, warnings)
+    return Settings(int(fps), size, quality, target_platform(config), fps_source, size_source, warnings, allowed)

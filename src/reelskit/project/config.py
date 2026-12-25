@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from reelskit.delivery import settings
+from reelskit.delivery.picture_check import Part
 from reelskit.delivery.profiles import AUTO
 from reelskit.film import spec as film
 from reelskit.film.captions import covered_captions
@@ -41,6 +42,7 @@ class ReelConfig:
     quality: object = "standard"
     keep_versions: bool = False
     lines: tuple[str, ...] = ()
+    allowed_parts: tuple[Part, ...] = ()
     loudness_lufs: float = field(default=TARGET_LUFS, metadata={OBSOLETE: True})
 
 

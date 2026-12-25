@@ -165,6 +165,8 @@ class ConfigTests(unittest.TestCase):
             ("format", 9, "format must be 9:16"),
             ("elements", {}, "elements must be a list"),
             ("lines", ["Hook", 5], "lines item 2 must be text"),
+            ("allowed_parts", None, "allowed_parts must be a list"),
+            ("allowed_parts", ["black"], "allowed_parts item 1 must be an object"),
             ("loudness_lufs", nan, "loudness_lufs must be a number"),
             ("loudness_lufs", None, "loudness_lufs must be a number"),
         ):
@@ -202,6 +204,21 @@ class ConfigTests(unittest.TestCase):
             with self.subTest(element=element):
                 self.configure(elements=[card, element])
                 self.assertEqual(check_project(self.project), [f"reel.json: elements item 2: {problem}"])
+
+    def test_wrong_allowed_part_is_reported(self) -> None:
+        part = {"kind": "frozen", "start": 8, "end": 12.5}
+        for changes, problem in (
+            ({"kind": "still"}, "kind must be one of: black, frozen, silent"),
+            ({"kind": 1}, "kind must be text"),
+            ({"end": "12"}, "end must be a number"),
+            ({"end": 8}, "start must be 0 or more and lower than end"),
+            ({"star": 1}, "unknown field star, did you mean start?"),
+        ):
+            with self.subTest(changes=changes):
+                self.configure(allowed_parts=[part, part | changes])
+                self.assertEqual(check_project(self.project), [f"reel.json: allowed_parts item 2: {problem}"])
+        self.configure(allowed_parts=[part])
+        self.assertEqual(check_project(self.project), [])
 
     def test_broken_json_is_reported(self) -> None:
         (self.project / "data" / "reel.json").write_text("{", encoding="utf-8")

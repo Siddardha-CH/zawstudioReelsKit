@@ -24,7 +24,7 @@ flowchart LR
 | `reels captions <folder> --shift -0.4 --from 12` | captions | moves the saved captions after a new cut; `--scale` stretches their times, `--merge` joins short ones, `--dry-run` only shows the result |
 | `reels beats <folder>` | rhythm | finds the tempo and the beats of the music and saves them to `data/beats.json`; `--snap` moves the scene changes of `film.json` to beats |
 | `reels frames <folder> --at 1 2 3` | review | saves a [review sheet](#review-sheet) of frames to `out/frames.png` without a render; `--zones` shades what the platform covers |
-| `reels render <folder>` | render | validates the spec, renders the MP4 to `out/`, checks its size and measures loudness |
+| `reels render <folder>` | render | validates the spec, renders the MP4 to `out/`, [checks](#checks-after-a-render) its size, looks for black, frozen and silent parts and measures loudness |
 | `reels render <folder> --from 4 --to 8` | review | renders one range with its sound to `out/<name>.preview.mp4` and never replaces the full render |
 | `reels render <folder> --keep` | render | also saves the film as `out/<name>-v01.mp4`, `-v02` and so on, see [Earlier versions of a film](#earlier-versions-of-a-film) |
 | `reels versions <folder>` | review | lists the saved versions and which files changed since, adds notes with `--note`, and removes old versions after a question |
@@ -163,6 +163,7 @@ The usual file and the newest version are one file on the disk with two names wh
 | `duration_s` | yes | from 3 to 180 s |
 | `elements` | yes | items with `name`, `x` and `width`, checked against the 130 px margins; with `y` and `height` also against the [covered zones](13-render-settings.md#covered-zones) |
 | `lines` | no | list of texts, a note for you and your agent; no command reads it |
+| `allowed_parts` | no | black, frozen or silent parts that belong in the film, see [below](#checks-after-a-render) |
 | `loudness_lufs` | no | a number that older versions wrote; no command reads it |
 
 `reels check` refuses unknown fields and wrong types. For a typing error it names the closest field, also in the other files below:
@@ -174,6 +175,40 @@ The usual file and the newest version are one file on the disk with two names wh
 The loudness target of a film is `audio_lufs` in `motion.json` or `film.json`.
 
 [13-render-settings.md](13-render-settings.md) explains how `auto` is resolved.
+
+## Checks after a render
+
+`reels render` checks the finished file in this order: its size, its black, frozen and silent parts, and its loudness.
+A preview is not checked. `--skip-picture-check` leaves out the second check, and `--skip-loudness` the third.
+
+The second check finds what is easy to miss in a long film, such as a gap between two scenes:
+
+| Kind | Reported from | Rule |
+|---|---|---|
+| `black` | 0.5 s | the whole picture is black: red, green and blue of every point add up to at most about 18, as in `#060606`; a dark color such as `#0B0B0F` or navy `#000048` is not black |
+| `frozen` | 3 s | nothing moves; a small counter or a blinking cursor is enough movement |
+| `silent` | 2 s | every sound is below −60 dB, or the sound track has not started yet or has already ended |
+
+```text
+[WARN] black picture from 12.0 s to 13.1 s
+```
+
+It is a warning and never changes the exit code, because such a part can be there on purpose. Add it to `data/reel.json`, and the next render stays quiet.
+The warning shows an example that you can copy. Its times may differ by 0.2 s from the real part:
+
+```json
+{
+  "allowed_parts": [
+    { "kind": "frozen", "start": 8, "end": 12 }
+  ]
+}
+```
+
+- The text of a scene in `film.json` stands still by design, so in such a film only the time without any scene is reported as frozen.
+- A black part is also frozen, but it is reported only as black.
+- A film without a sound track has no silent parts, and less than 2 s of silence at the start or the end is normal.
+- Sound that ends before the film usually means that the film got longer and `score.py` did not.
+- A slow zoom into a soft gradient changes so little that it can count as frozen.
 
 ## `data/motion.json`
 

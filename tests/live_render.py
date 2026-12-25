@@ -37,6 +37,7 @@ from live_support import (
     stripe_number,
 )
 from reelskit.delivery.encoding import video_filter
+from reelskit.delivery.picture_check import unexpected_parts
 from reelskit.delivery.profiles import PLATFORMS, QUALITIES, SIZES
 from reelskit.delivery.timing import Span
 from reelskit.film import ffmpeg
@@ -67,6 +68,15 @@ def compose():
         track.add(synth.kick(), beat * 0.5)
         track.add(synth.pluck(60 + beat), beat * 0.5 + 0.25)
     return mix.master(track.data)
+"""
+
+
+SHORT_SCORE = """
+import numpy as np
+
+
+def compose():
+    return 0.22 * np.sin(2 * np.pi * 440 * np.arange(48000) / 48000)
 """
 
 
@@ -620,7 +630,7 @@ class TextFilmTests(PaletteTestCase):
         self.reels("init", "text")
         self.project = self.root / "work/projects/text"
         (self.project / "data/motion.json").unlink()
-        self.film = {
+        self.film: dict[str, Any] = {
             "duration_s": 4,
             "fps": 30,
             "size": [1080, 1920],
@@ -638,6 +648,7 @@ class TextFilmTests(PaletteTestCase):
         output = self.reels("render", self.project, "--quality", "draft", "--size", "720p")
         out = self.project / "out/text.mp4"
         self.assertIn("[OK] loudness", output)
+        self.assertIn("[OK] no unexpected black, frozen or silent parts", output)
         streams = probe(out)
         video, audio = streams["video"], streams["audio"]
         self.assertEqual((video["width"], video["height"], video["nb_frames"]), (720, 1280, "120"))
@@ -673,6 +684,30 @@ class TextFilmTests(PaletteTestCase):
         os.utime(film, (later, later))
         project = listed()
         self.assertEqual((project["status"], project["render"]["outdated"]), ("outdated", True))
+
+    def warnings(self, **changes: Any) -> list[str]:
+        """Render the film with other values and return its warnings."""
+        self.write("work/projects/text/data/film.json", self.film | changes)
+        output = self.reels("render", self.project, "--quality", "draft", "--size", "720p")
+        return [line for line in output.splitlines() if line.startswith("[WARN]")]
+
+    def test_black_stopped_and_silent_parts_are_found(self) -> None:
+        first, second = self.film["scenes"]
+        gap = [first | {"end": 1.5}, second | {"start": 2.5}]
+        self.track("pause.wav", "volume=0:enable=between(t\\,1\\,3.5)")
+        for name, changes, warning in (
+            ("black", {"background": "#000000", "scenes": gap}, "black picture from 1.5 s to 2.5 s"),
+            ("stopped", {"scenes": [first | {"end": 0.5}]}, "frozen picture from 0.5 s to 4.0 s"),
+            ("silent", {"audio": {"file": "pause.wav"}}, "silence from 1.0 s to 3.5 s"),
+        ):
+            with self.subTest(name):
+                self.assertEqual(self.warnings(**changes), [f"[WARN] {warning}"])
+
+    def test_allowed_part_gives_no_warning(self) -> None:
+        reel = json.loads((self.project / "data/reel.json").read_text(encoding="utf-8"))
+        still = {"kind": "frozen", "start": 0.5, "end": 4}
+        self.write("work/projects/text/data/reel.json", reel | {"allowed_parts": [still]})
+        self.assertEqual(self.warnings(scenes=[self.film["scenes"][0] | {"end": 0.5}]), [])
 
     def test_preview_matches_the_same_part_of_the_film(self) -> None:
         self.write("work/projects/text/data/film.json", self.film)
@@ -1385,6 +1420,52 @@ class ClipTests(LiveTestCase):
                     self.assertEqual(file.read_bytes(), content)
 
 
+class PictureCheckTests(LiveTestCase):
+    """Small films with one known part each, encoded with the colors of the engines."""
+
+    MOVING = "testsrc2=s=180x320:r=30"
+    TONE = "0.3*sin(2765*t)"
+
+    def parts(self, picture: str, *sound: str) -> list[str]:
+        film = self.root / "film.mp4"
+        inputs = [value for source in (picture, *sound) for value in ("-f", "lavfi", "-i", source)]
+        options = ("-vf", video_filter(180, 320), "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac")
+        run("ffmpeg", "-v", "error", "-y", *inputs, *options, film)
+        return [str(part) for part in unexpected_parts(film, ())]
+
+    def test_only_real_black_is_reported_and_dark_colors_are_not(self) -> None:
+        def flat(color: str) -> list[str]:
+            return self.parts(f"color=0x{color}:s=180x320:r=30:d=1,format=rgb24")
+
+        for color in ("000000", "030303", "060606", "00000C", "0A0000"):
+            with self.subTest(color=color):
+                self.assertEqual(flat(color), ["black picture from 0.0 s to 1.0 s"])
+        for color in ("080808", "0B0B0F", "000020", "000033", "000048", "000080", "200000", "001800", "100010"):
+            with self.subTest(color=color):
+                self.assertEqual(flat(color), [])
+
+    def test_fade_to_black_is_reported_from_the_moment_it_is_dark(self) -> None:
+        self.assertEqual(self.parts(f"{self.MOVING}:d=4,fade=out:st=1:d=1"), ["black picture from 2.0 s to 4.0 s"])
+
+    def test_silence_counts_also_where_the_film_has_no_sound(self) -> None:
+        late = f"aevalsrc='if(gte(t,3),{self.TONE},0)':s=48000:d=4"
+        for name, sound, expected in (
+            ("ends too early", (f"aevalsrc={self.TONE}:s=48000:d=1",), ["silence from 1.0 s to 4.0 s"]),
+            ("ends a little earlier", (f"aevalsrc={self.TONE}:s=48000:d=2.2",), []),
+            ("starts late", (late,), ["silence from 0.0 s to 3.0 s"]),
+            ("as long as the film", (f"aevalsrc={self.TONE}:s=48000:d=4",), []),
+            ("longer than the film", (f"aevalsrc={self.TONE}:s=48000:d=7",), []),
+            ("no sound track", (), []),
+        ):
+            with self.subTest(name):
+                self.assertEqual(self.parts(f"{self.MOVING}:d=4", *sound), expected)
+
+    def test_picture_that_stands_still_is_reported_from_three_seconds(self) -> None:
+        for seconds, expected in ((2.9, []), (3, ["frozen picture from 0.0 s to 3.0 s"])):
+            with self.subTest(seconds=seconds):
+                self.assertEqual(self.parts(f"color=gray:s=180x320:r=30:d={seconds}"), expected)
+
+
 class MotionFilmTests(LiveTestCase):
     def setUp(self) -> None:
         super().setUp()
@@ -1399,6 +1480,22 @@ class MotionFilmTests(LiveTestCase):
         out = self.project / "out/motion.mp4"
         self.assertEqual((probe(out)["video"]["width"], probe(out)["video"]["nb_frames"]), (720, "120"))
         self.assertGreater(picture_distance((out, 0), (out, 2)), 2)
+
+    def test_animated_film_that_stops_gives_a_warning(self) -> None:
+        page = self.project / "film/film.js"
+        moving = "update(t) {"
+        script = page.read_text(encoding="utf-8")
+        self.assertIn(moving, script)
+        page.write_text(script.replace(moving, f"{moving} t = Math.min(t, 0.5);"), encoding="utf-8")
+        output = self.reels("render", self.project, "--quality", "draft", "--size", "720p", "--workers", "2")
+        self.assertRegex(output, r"\[WARN\] frozen picture from 0\.[45] s to 4\.0 s")
+
+    def test_score_that_ends_before_the_film_gives_a_warning(self) -> None:
+        score = "work/projects/motion/film/score.py"
+        self.write(score, SHORT_SCORE)
+        self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 4, "score": score})
+        output = self.reels("render", self.project, "--quality", "draft", "--size", "720p", "--workers", "2")
+        self.assertRegex(output, r"\[WARN\] silence from 1\.[01] s to 4\.0 s")
 
     def test_animated_film_moves_and_plays_its_score(self) -> None:
         score = "work/projects/motion/film/score.py"
