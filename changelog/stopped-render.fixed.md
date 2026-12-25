@@ -1,0 +1,1 @@
+Ctrl+C during an animated render ends it within five seconds, removes the temporary files and records the reason `stopped by the user`. When one of the browsers fails, the others stop at once instead of finishing their part of the film. When ffmpeg fails in the middle of a render on Windows, its message is shown instead of `Invalid argument`.

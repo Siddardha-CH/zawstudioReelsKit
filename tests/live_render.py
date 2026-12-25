@@ -9,6 +9,7 @@ import time
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from unittest import mock
 
 from live_support import (
     LiveTestCase,
@@ -113,6 +114,26 @@ raise SystemExit(main())
 """
 LATE_FAILURE = """
 window.film = { ready: true, seek(t) { if (t >= 1) throw new Error('late scene'); } };
+"""
+STOPPED_RENDER = """
+import _thread, sys, tempfile, threading, time
+from pathlib import Path
+
+from reelskit.cli.app import main
+
+
+def stop():
+    while not any(Path(tempfile.gettempdir()).glob("reels-*/*.mp4")):
+        time.sleep(0.05)
+    stopped.append(time.monotonic())
+    _thread.interrupt_main()
+
+
+stopped = []
+threading.Thread(target=stop, daemon=True).start()
+code = main(sys.argv[1:])
+print(f"ended after {time.monotonic() - stopped[0]:.1f} s")
+sys.exit(code)
 """
 CAPTION_SRT = "1\n00:00:00,200 --> 00:00:01,200\nZażółć\nGĘŚLĄ\n"
 CAPTION_STYLE = """
@@ -615,6 +636,20 @@ class MotionFilmTests(LiveTestCase):
         self.assertIn("late scene", self.reels("frames", self.project, "--at", "1.5", code=2))
         output = self.reels("render", self.project, "--quality", "draft", "--workers", "2", code=2)
         self.assertRegex(output, r"the film page failed at 1[.\d]* s: .*late scene")
+
+    def test_interrupted_render_ends_soon_and_leaves_no_files(self) -> None:
+        self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 60})
+        temporary = self.root / "temporary"
+        temporary.mkdir()
+        options = ("--quality", "draft", "--size", "720p", "--workers", "2")
+        with mock.patch.dict(os.environ, dict.fromkeys(("TMP", "TEMP", "TMPDIR"), str(temporary))):
+            result = run(sys.executable, "-c", STOPPED_RENDER, "render", self.project, *options, cwd=self.root)
+        self.assertEqual(result.returncode, 130, result.stdout + result.stderr)
+        self.assertIn("[WARN] stopped by the user", result.stderr)
+        self.assertLess(float(result.stdout.split()[-2]), 5, result.stdout)
+        self.assertEqual(list(temporary.glob("reels-*")), [])
+        event = json.loads(self.reels("events", "--last", "1"))
+        self.assertEqual((event["event"], event["properties"]["reason"]), ("render_failed", "stopped by the user"))
 
     def test_broken_page_reports_its_own_error(self) -> None:
         self.write("work/projects/motion/film/film.js", "throw new Error('broken scene');")

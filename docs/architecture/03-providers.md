@@ -70,6 +70,7 @@ flowchart LR
 - A file that the page cannot load stops the render, for example `cannot load missing.png (status 404)`.
   Files needed at the start stop it before the first frame, and files that a later scene asks for stop it at that moment. Only a missing `favicon.ico` is ignored.
 - The file server binds to `127.0.0.1` and runs only during a render.
+- Ctrl+C ends a render within five seconds: the workers stop, the browsers and `ffmpeg` of the render are closed, and the temporary files are removed. When one worker fails, the others stop too.
 - It needs `ffmpeg`, `numpy`, `scipy`, `playwright` and Chromium.
 
 ## `hyperframes` (optional, tested)

@@ -1,14 +1,18 @@
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import importlib.util
 import math
 import queue
 import runpy
 import shutil
+import signal
 import subprocess
 import tempfile
 import threading
+import time
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import BinaryIO, cast
 
@@ -24,14 +28,70 @@ from reelskit.standards import SAFE_MARGIN
 PACKAGES = ("numpy", "scipy", "playwright")
 PACKAGES_FIX = 'python -m pip install -e ".[motion]"'
 CHUNK_FRAMES = 24
+POLL_S = 0.1
+INTERRUPT_GRACE_S = 0.5
+STOP_LIMIT_S = 3.0
+REMOVE_ATTEMPTS = 10
 FFMPEG = ["ffmpeg", "-v", "error", "-y"]
 ZONE_COLOR = "color=red@0.35:t=fill"
 
 
+@contextlib.contextmanager
+def _shielded() -> Iterator[None]:
+    """Hold Ctrl+C back until the block ends, so that pressing it again cannot break a cleanup that has begun."""
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    held: list[int] = []
+    previous = signal.signal(signal.SIGINT, lambda number, _: held.append(number))
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGINT, previous or signal.SIG_DFL)
+    if held:
+        signal.raise_signal(signal.SIGINT)
+
+
+def _await_interrupt() -> None:
+    """Ctrl+C also ends ffmpeg and the browsers, so their failure can be seen before the interrupt that explains it."""
+    time.sleep(INTERRUPT_GRACE_S)
+
+
+@contextlib.contextmanager
+def _ffmpeg(command: list[str], stdin: int | None = None) -> Iterator[subprocess.Popen[bytes]]:
+    """Run ffmpeg. An error or a stop in the block ends the process first, so it holds no file afterwards."""
+    with subprocess.Popen(command, stdin=stdin, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE) as process:
+        try:
+            yield process
+        except BaseException:
+            with _shielded():
+                process.kill()
+                process.wait()
+                if process.stdin is not None:
+                    with contextlib.suppress(OSError):
+                        process.stdin.close()
+            raise
+
+
+def _errors(
+    process: subprocess.Popen[bytes], data: bytes | None = None, check: Callable[[], None] = lambda: None
+) -> str:
+    """Wait for ffmpeg and return its messages. Short steps, because Windows cannot interrupt one long wait."""
+    while True:
+        try:
+            _, errors = process.communicate(data, timeout=POLL_S)
+            return errors.decode("utf-8", "replace").strip()[-1500:]
+        except subprocess.TimeoutExpired:
+            data = None
+            check()
+
+
 def _run(command: list[str], data: bytes | None = None) -> None:
-    result = subprocess.run(command, input=data, capture_output=True, check=False)
-    if result.returncode != 0:
-        raise MotionError(result.stderr.decode("utf-8", "replace").strip()[-1500:] or "ffmpeg failed")
+    with _ffmpeg(command, stdin=None if data is None else subprocess.PIPE) as process:
+        errors = _errors(process, data)
+    if process.returncode != 0:
+        _await_interrupt()
+        raise MotionError(errors or "ffmpeg failed")
 
 
 def packages_fix() -> str:
@@ -49,21 +109,77 @@ def _require_tools() -> None:
         raise MotionError("ffmpeg was not found in PATH")
 
 
-def _encode_chunk(camera: Camera, frames: range, spec: MotionSpec, target: Path) -> None:
-    """Capture a run of frames and average their shutter samples into a near-lossless segment."""
+class _Stop:
+    """Stop signal for the workers. Each one gets it as KeyboardInterrupt, as if Ctrl+C had reached its own thread."""
+
+    def __init__(self) -> None:
+        self._requested = threading.Event()
+        self._loops: set[asyncio.AbstractEventLoop] = set()
+
+    def request(self) -> None:
+        self._requested.set()
+        for loop in tuple(self._loops):
+            with contextlib.suppress(RuntimeError):
+                loop.call_soon_threadsafe(self._interrupt, loop)
+
+    def check(self) -> None:
+        if self._requested.is_set():
+            raise KeyboardInterrupt
+
+    @contextlib.contextmanager
+    def reaching(self, loop: asyncio.AbstractEventLoop) -> Iterator[None]:
+        """Let the signal also end a wait for the browser, because a slow page can hold it for a long time."""
+        self._loops.add(loop)
+        try:
+            self.check()
+            yield
+        finally:
+            self._loops.discard(loop)
+
+    def _interrupt(self, loop: asyncio.AbstractEventLoop) -> None:
+        if loop in self._loops:
+            raise KeyboardInterrupt
+
+
+def _supervise(threads: list[threading.Thread], stop: _Stop) -> None:
+    """Wait for the workers. An interrupt of the wait stops them and lets them close their files and browsers first."""
+    try:
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            while thread.is_alive():
+                thread.join(POLL_S)
+    finally:
+        with _shielded():
+            stop.request()
+            deadline = time.monotonic() + STOP_LIMIT_S
+            for thread in threads:
+                if thread.is_alive():
+                    thread.join(max(0.0, deadline - time.monotonic()))
+
+
+def _encode_chunk(camera: Camera, frames: range, spec: MotionSpec, target: Path, stop: _Stop) -> None:
+    """Capture a run of frames and average their shutter samples into a near-lossless segment.
+
+    When ffmpeg ends early, the pipe breaks. The capture then stops and the message of ffmpeg is the one to show.
+    """
     count = spec.samples
     blend = f"tmix=frames={count},select='eq(mod(n,{count}),{count - 1})'," if count > 1 else ""
     command = [*FFMPEG, "-f", "image2pipe", "-c:v", "mjpeg", "-framerate", str(spec.fps), "-i", "-"]
     command += ["-vf", f"{blend}setpts=N/({spec.fps}*TB),format=yuv444p", "-fps_mode", "passthrough"]
     command += ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "6", str(target)]
-    with subprocess.Popen(command, stdin=subprocess.PIPE, stderr=subprocess.PIPE) as process:
+    with _ffmpeg(command, stdin=subprocess.PIPE) as process:
         pipe = cast(BinaryIO, process.stdin)
-        with contextlib.suppress(BrokenPipeError):
-            for frame in frames:
-                pipe.write(b"".join(camera.expose(spec.sample_times(frame))))
-        _, errors = process.communicate()
+        for frame in frames:
+            stop.check()
+            samples = b"".join(camera.expose(spec.sample_times(frame)))
+            try:
+                pipe.write(samples)
+            except OSError:
+                break
+        errors = _errors(process, check=stop.check)
     if process.returncode != 0:
-        raise MotionError(errors.decode("utf-8", "replace")[-1500:])
+        raise MotionError(errors)
 
 
 def _segment_list(folder: Path, segments: list[Path]) -> Path:
@@ -86,28 +202,48 @@ def _capture(spec: MotionSpec, frames: range, root: Path, folder: Path, workers:
     for job in zip(chunks, targets, strict=True):
         jobs.put(job)
     failures: list[Exception] = []
+    stop = _Stop()
 
     def work(url: str) -> None:
         try:
-            with sync_playwright() as playwright:
+            with sync_playwright() as playwright, stop.reaching(asyncio.get_running_loop()):
                 camera = Camera(playwright, url, spec, scale)
                 with contextlib.suppress(queue.Empty):
-                    while not failures:
+                    while True:
                         chunk, target = jobs.get_nowait()
-                        _encode_chunk(camera, chunk, spec, target)
+                        _encode_chunk(camera, chunk, spec, target, stop)
                 camera.close()
+        except KeyboardInterrupt:
+            return
         except Exception as error:
             failures.append(error)
+            stop.request()
 
     with serve(root) as base:
-        threads = [threading.Thread(target=work, args=(f"{base}/{spec.page}",)) for _ in range(workers)]
-        for thread in threads:
-            thread.start()
-        for thread in threads:
-            thread.join()
-    if failures:
-        raise MotionError(str(failures[0])) from failures[0]
+        url = f"{base}/{spec.page}"
+        _supervise([threading.Thread(target=work, args=(url,), daemon=True) for _ in range(workers)], stop)
+        if failures:
+            _await_interrupt()
+            raise MotionError(str(failures[0])) from failures[0]
     return targets
+
+
+@contextlib.contextmanager
+def _render_folder() -> Iterator[str]:
+    """Temporary folder of one render. A file that cannot be removed must not replace the reason of a failure.
+
+    An ffmpeg that was started through a launcher can hold its file for a moment after the launcher has ended.
+    """
+    folder = tempfile.TemporaryDirectory(prefix="reels-", ignore_cleanup_errors=True)
+    try:
+        yield folder.name
+    finally:
+        with _shielded():
+            for _ in range(REMOVE_ATTEMPTS):
+                folder.cleanup()
+                if not Path(folder.name).exists():
+                    break
+                time.sleep(POLL_S)
 
 
 def _compose_score(spec: MotionSpec, root: Path, target: Path) -> Path | None:
@@ -135,7 +271,7 @@ def render(
     """Render the animated film, or one span of it, with its soundtrack to a social-ready MP4."""
     _require_tools()
     span = span or Span(0, spec.frames, spec.fps)
-    with replacing(out) as target, tempfile.TemporaryDirectory(prefix="reels-") as temporary:
+    with replacing(out) as target, _render_folder() as temporary:
         folder = Path(temporary)
         audio = _compose_score(spec, root, folder / "score.wav")
         segments = _capture(spec, span.frames, root, folder, workers, size.scale)

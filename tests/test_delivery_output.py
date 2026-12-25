@@ -3,7 +3,7 @@ import os
 import subprocess
 import tempfile
 import unittest
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -132,6 +132,15 @@ class EngineTests(OutputTestCase):
         self.enterContext(mock.patch.object(hyperframes, "has_sound", return_value=False))
         self.enterContext(mock.patch.object(motion, "_require_tools"))
         self.enterContext(mock.patch.object(motion, "_capture", return_value=[]))
+        self.enterContext(mock.patch.object(motion, "_ffmpeg", self.started))
+
+    @staticmethod
+    @contextlib.contextmanager
+    def started(command: list[str], stdin: int | None = None) -> Iterator[mock.Mock]:
+        """Stand in for a running ffmpeg of the animation engine with the program of the other engines."""
+        process = mock.Mock(returncode=subprocess.run(command, stdin=stdin, check=False).returncode)
+        process.communicate.return_value = (None, b"disk full")
+        yield process
 
     def engines(self) -> dict[str, Callable[[Path], Path]]:
         size, quality = SIZES["720p"], QUALITIES["draft"]
