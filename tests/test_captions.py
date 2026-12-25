@@ -6,8 +6,17 @@ import unittest
 from pathlib import Path
 
 from reelskit.cli.app import main
-from reelskit.project.captions import Caption, decode, parse_srt, reading_problems, timing_problems
+from reelskit.project.captions import (
+    Caption,
+    decode,
+    font_problems,
+    parse_srt,
+    reading_problems,
+    text_problems,
+    timing_problems,
+)
 from reelskit.project.config import check_project, warnings
+from support import scene, tiny_font, touch
 
 SRT = """1
 00:00:00,500 --> 00:00:02,000
@@ -76,6 +85,19 @@ class TimingTests(unittest.TestCase):
             ],
         )
 
+    def test_caption_before_the_film_is_reported(self) -> None:
+        self.assertEqual(
+            timing_problems([Caption(-5, 2, "a")], 60), ["caption 1 (-0:05.000 to 0:02.000): starts before the film"]
+        )
+
+
+class TextTests(unittest.TestCase):
+    def test_caption_without_text_is_reported(self) -> None:
+        self.assertEqual(text_problems(CAPTIONS), [])
+        self.assertEqual(
+            text_problems([Caption(0, 1, "a"), Caption(1, 2, " \n")]), ["caption 2 (0:01.000 to 0:02.000): has no text"]
+        )
+
 
 class ReadingTests(unittest.TestCase):
     def test_long_text_in_a_short_time_is_reported(self) -> None:
@@ -97,6 +119,39 @@ class ReadingTests(unittest.TestCase):
         self.assertIn("captions 1 to 5 (from 0:00.000)", reading_problems(fast)[0])
 
 
+class FontTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        touch(self.root / "Latin.ttf", tiny_font("Zazolcgesldrugini "))
+        touch(self.root / "Polish.ttf", tiny_font("żółćęśą"))
+        touch(self.root / "Web.ttf", b"wOF2")
+
+    def test_missing_characters_are_listed_once_with_the_first_caption(self) -> None:
+        self.assertEqual(
+            font_problems([Caption(0, 1, "druga linia"), *CAPTIONS], self.root, ["Latin.ttf"]),
+            [
+                "characters missing in Latin.ttf, first in caption 2 (0:00.500 to 0:02.000), "
+                "use another font or change the text: ż (U+017C), ó (U+00F3), ł (U+0142), ć (U+0107), ę (U+0119), "
+                "ś (U+015B), ą (U+0105), j (U+006A), ź (U+017A), ń (U+0144)"
+            ],
+        )
+
+    def test_character_is_missing_only_when_no_font_has_it(self) -> None:
+        files = ["Latin.ttf", "Polish.ttf"]
+        self.assertEqual(font_problems(CAPTIONS[:1], self.root, files), [])
+        problems = font_problems(CAPTIONS, self.root, files)
+        self.assertIn("missing in Latin.ttf and Polish.ttf, first in caption 2 ", problems[0])
+        self.assertTrue(problems[0].endswith("change the text: j (U+006A), ź (U+017A), ń (U+0144)"))
+
+    def test_nothing_is_reported_without_a_readable_font(self) -> None:
+        self.assertEqual(font_problems(CAPTIONS, self.root, []), [])
+        self.assertEqual(font_problems([], self.root, ["Web.ttf"]), [])
+        self.assertEqual(
+            font_problems(CAPTIONS, self.root, ["Latin.ttf", "Web.ttf"]),
+            ["Web.ttf is not a TrueType or OpenType font, so the characters of the captions were not checked"],
+        )
+
+
 class CommandTests(unittest.TestCase):
     def setUp(self) -> None:
         self.enterContext(contextlib.chdir(self.enterContext(tempfile.TemporaryDirectory())))
@@ -105,6 +160,9 @@ class CommandTests(unittest.TestCase):
         main(["init", "reel"])
         self.project = Path("work/projects/reel")
         self.target = self.project / "data" / "captions.json"
+        for name, field in (("motion.json", "duration"), ("reel.json", "duration_s")):
+            path = self.project / "data" / name
+            path.write_text(json.dumps(json.loads(path.read_text(encoding="utf-8")) | {field: 30}), encoding="utf-8")
 
     def captions(self, text: str | None = None, *options: str) -> int:
         if text is None:
@@ -120,6 +178,16 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(self.captions(), 0)
         self.assertEqual(self.captions(SRT), 0)
 
+    def test_captions_written_by_hand_are_checked_by_both_commands(self) -> None:
+        wrong = [{"start": -5, "end": 1, "text": "A"}, {"start": 1, "end": 2, "text": ""}]
+        self.target.write_text(json.dumps({"captions": wrong}), encoding="utf-8")
+        for command in ("captions", "check"):
+            with self.subTest(command):
+                errors = self.enterContext(contextlib.redirect_stderr(io.StringIO()))
+                self.assertEqual(main([command, str(self.project)]), 1)
+                self.assertIn("caption 1 (-0:05.000 to 0:01.000): starts before the film", errors.getvalue())
+                self.assertIn("caption 2 (0:01.000 to 0:02.000): has no text", errors.getvalue())
+
     def test_problems_stop_the_import(self) -> None:
         self.assertEqual(self.captions(SRT.replace("00:00:04,250", "00:00:44,250")), 1)
         self.assertIn("ends after the film, which lasts 0:30.000", self.errors.getvalue())
@@ -132,6 +200,13 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(self.target.read_bytes(), before)
         self.assertEqual(self.captions(SRT.replace("druga", "inna"), "--replace"), 0)
         self.assertNotEqual(self.target.read_bytes(), before)
+
+    def test_replace_repairs_a_damaged_file(self) -> None:
+        self.target.write_text('{"captions": [', encoding="utf-8")
+        self.assertEqual(self.captions(SRT), 2)
+        self.assertIn("captions.json: invalid JSON", self.errors.getvalue())
+        self.assertEqual(self.captions(SRT, "--replace"), 0)
+        self.assertEqual(self.captions(), 0)
 
     def test_missing_captions_and_project_are_explained(self) -> None:
         self.assertEqual(self.captions(), 2)
@@ -147,6 +222,27 @@ class CommandTests(unittest.TestCase):
         self.assertIn("captions.json: caption 1", warnings(self.project)[0])
         self.target.write_text('{"captions": [{"start": 1, "text": "x"}]}', encoding="utf-8")
         self.assertEqual(check_project(self.project), ["captions.json: captions item 1: missing fields: end"])
+
+    def test_captions_are_checked_with_the_fonts_of_the_film(self) -> None:
+        self.captions(SRT)
+        touch(Path("Latin.ttf"), tiny_font("abcdefghijklmnopqrstuvwxyzZ "))
+        touch(self.project / "film" / "index.html", b"<style>@font-face { src: url(/Latin.ttf) }</style>")
+        text_film = {"duration_s": 15, "size": [1080, 1920], "background": "#000000", "font": "Latin.ttf"}
+        page = (self.project / "film" / "index.html").as_posix()
+        for name, film in (
+            ("film.json", text_film | {"scenes": [scene(text="abc")]}),
+            ("motion.json", {"page": page, "duration": 15}),
+        ):
+            with self.subTest(name=name):
+                (self.project / "data" / name).write_text(json.dumps(film), encoding="utf-8")
+                message = "characters missing in Latin.ttf, first in caption 1 (0:00.500 to 0:02.000)"
+                self.assertEqual(check_project(self.project), [])
+                self.assertIn(f"captions.json: {message}", "\n".join(warnings(self.project)))
+                self.errors.seek(0)
+                self.errors.truncate()
+                self.assertEqual(self.captions(SRT), 0)
+                self.assertIn(f"[WARN] {message}", self.errors.getvalue())
+                (self.project / "data" / name).unlink()
 
 
 if __name__ == "__main__":

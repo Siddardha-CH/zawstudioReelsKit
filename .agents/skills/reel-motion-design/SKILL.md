@@ -19,7 +19,7 @@ Goal: a film where everything has weight, depth and a reason to move.
 | `film/scenes/*.js` | scenes: `{ root, from, to, update(local, t) }` |
 | `film/score.py` | music with a `compose()` function |
 
-A working example is in `templates/project/`. Copy `film/` and `data/motion.json` to the project and correct `page`. For a finished film with five scenes, music and captions, see `examples/animated-film/`.
+`reels init <slug>` creates these files with a working sample film (without `score.py`). Replace its scene with your own. For a finished film with five scenes, music and captions, see `examples/animated-film/`.
 
 ## Steps
 
@@ -48,6 +48,7 @@ A working example is in `templates/project/`. Copy `film/` and `data/motion.json
 - Flash, shake and color split only on strong hits, fading in under 0.2 s.
 - No more than three full flashes per second, for viewers sensitive to light.
 - Text and key elements stay between x 130 and 950 px (`reel-safe-margins`).
+- Set the same length in `duration_s` of `reel.json`, `duration` of `motion.json` and `createFilm`. A `[WARN]` about different film lengths names the places to correct.
 - Leave `fps` and `samples` out of `motion.json`. `reel-render-settings` chooses them, and `--quality draft` gives a fast preview.
 - Three.js: call `renderer.setPixelRatio(devicePixelRatio)`, so that 3D stays sharp in 4K.
 - **Logo:** keep the flat mark in its own colors. Move the camera, light or background, not the shape. Avoid thick extrusion, glossy or

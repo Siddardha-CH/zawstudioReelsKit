@@ -3,11 +3,14 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
+from reelskit.delivery.file_type import refuse_folder
+
 FORMATS = {".png": (), ".jpg": ("-q:v", "2", "-pix_fmt", "yuvj444p"), ".jpeg": ("-q:v", "2", "-pix_fmt", "yuvj444p")}
 GRID_CROP = "crop=iw:iw*4/3"
 
 
 def require_format(out: Path) -> None:
+    refuse_folder(out, FORMATS)
     if out.suffix.lower() not in FORMATS:
         raise ValueError(f"cannot save a cover as '{out.name}', choose a {', '.join(FORMATS)} file")
 

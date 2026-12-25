@@ -140,12 +140,10 @@ def pick[T](options: Mapping[str, T], name: str, label: str) -> T:
     return options[name]
 
 
-def parse_size(value: object) -> Size | None:
+def parse_size(value: object, label: str = "size") -> Size | None:
     """Read a size from a name or a ``[width, height]`` pair. ``auto`` gives None."""
-    if value == AUTO:
-        return None
     if isinstance(value, list):
         for size in SIZES.values():
             if value == [size.width, size.height]:
                 return size
-    return pick(SIZES, str(value), "size")
+    return pick({AUTO: None, **SIZES}, str(value), label)

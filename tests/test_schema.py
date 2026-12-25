@@ -1,9 +1,9 @@
 import tempfile
 import unittest
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
-from reelskit.schema import SpecError, build, read_object
+from reelskit.schema import OBSOLETE, SpecError, build, read_object
 from support import touch
 
 
@@ -25,6 +25,8 @@ class Whole:
     size: tuple[int, int] = (1, 1)
     note: str | None = None
     parts: tuple[Part, ...] = ()
+    free: object = None
+    volume: float = field(default=0, metadata={OBSOLETE: True})
 
 
 class BuildTests(unittest.TestCase):
@@ -68,11 +70,38 @@ class BuildTests(unittest.TestCase):
         self.assert_problems({"title": "A", "b": 1, "a": 1}, "a.json: unknown fields: a, b")
         self.assert_problems([], "a.json must be an object")
 
+    def test_a_typing_error_gets_the_closest_name(self) -> None:
+        self.assert_problems(
+            {"title": "A", "cuont": 1, "Ready": True, "b": 1, "parts": [{"name": "B", "levle": 1}]},
+            "a.json: unknown field Ready, did you mean ready?",
+            "a.json: unknown field cuont, did you mean count?",
+            "a.json: unknown fields: b",
+            "a.json: parts item 1: unknown field levle, did you mean level?",
+        )
+
+    def test_an_obsolete_field_is_checked_but_never_suggested(self) -> None:
+        self.assertEqual(build(Whole, {"title": "A", "volume": 1}, "a.json").volume, 1)
+        self.assert_problems({"title": "A", "volume": "1"}, "a.json: volume must be a number")
+        self.assert_problems({"title": "A", "volum": 1}, "a.json: unknown fields: volum")
+
+    def test_a_field_typed_object_keeps_any_value(self) -> None:
+        for value in (None, True, "auto", [1080, 1920]):
+            with self.subTest(value=value):
+                self.assertEqual(build(Whole, {"title": "A", "free": value}, "a.json").free, value)
+
 
 class ReadTests(unittest.TestCase):
+    def test_a_bom_changes_nothing(self) -> None:
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        for encoding in ("utf-8", "utf-8-sig"):
+            with self.subTest(encoding=encoding):
+                path = touch(root / "a.json", '{"title": "Żółć"}'.encode(encoding))
+                self.assertEqual(read_object(path), {"title": "Żółć"})
+
     def test_unreadable_files_are_named(self) -> None:
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        for content, message in ((b"{", "invalid JSON"), (b"\xff", "invalid JSON"), (b"[]", "must hold")):
+        utf_16 = '{"title": "Reel"}'.encode("utf-16")
+        for content, message in ((b"{", "invalid JSON"), (utf_16, "is not saved as UTF-8"), (b"[]", "must hold")):
             with self.subTest(content=content), self.assertRaisesRegex(SpecError, f"a.json: {message}"):
                 read_object(touch(root / "a.json", content))
 

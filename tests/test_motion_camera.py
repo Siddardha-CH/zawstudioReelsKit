@@ -1,7 +1,12 @@
 import unittest
 from unittest import mock
+from urllib.parse import urljoin
 
-from reelskit.motion.camera import CAPTURE_ATTEMPTS, Camera, MotionError
+from reelskit.motion import camera as motion_camera
+from reelskit.motion.camera import CAPTURE_ATTEMPTS, CHROMIUM_FIX, SEEK_TIMEOUT_MS, Camera, MotionError
+from reelskit.motion.spec import MotionSpec
+
+PAGE = "http://127.0.0.1:5000/work/projects/demo/film/index.html"
 
 
 class FakeCamera(Camera):
@@ -13,6 +18,115 @@ class FakeCamera(Camera):
     def shoot(self, time: float) -> bytes:
         self.shots.append(time)
         return str(min(time, 1.0)).encode()
+
+
+class PageStartTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.playwright = mock.Mock()
+        self.browser = self.playwright.chromium.launch.return_value
+        self.page = self.browser.new_page.return_value
+
+    def start(self) -> None:
+        Camera(self.playwright, "http://127.0.0.1:5000/film/index.html", mock.Mock(width=1080, height=1920))
+
+    def emit(self, event: str, value: object) -> None:
+        for name, listener in [call.args for call in self.page.on.call_args_list]:
+            if name == event:
+                listener(value)
+
+    def test_ready_that_never_ends_names_the_open_requests(self) -> None:
+        requests = [mock.Mock(url=f"https://example.com/{name}.json") for name in ("slow", "loaded", "late")]
+
+        def evaluate(script: str, limit: int = 0) -> bool:
+            if "film.ready" in script:
+                self.assertEqual(limit, 1500)
+                for request in requests[:opened]:
+                    self.emit("request", request)
+                self.emit("requestfinished", requests[1])
+            return False
+
+        self.page.evaluate.side_effect = evaluate
+        for opened, hint in (
+            (0, "No request is open, so check the promises in ready"),
+            (3, "Check the requests that are still open: https://example.com/late.json, https://example.com/slow.json"),
+        ):
+            with (
+                self.subTest(opened=opened),
+                mock.patch.object(motion_camera, "READY_TIMEOUT_MS", 1500),
+                self.assertRaises(MotionError) as error,
+            ):
+                self.start()
+            message = "the film page did not start: window.film.ready did not finish within 1.5 s. "
+            self.assertEqual(str(error.exception), message + hint)
+
+    def test_rejected_ready_keeps_its_reason_next_to_other_errors(self) -> None:
+        def evaluate(script: str, limit: int = 0) -> None:
+            if "film.ready" in script:
+                for problem in problems:
+                    self.emit("pageerror", problem)
+                raise ValueError("Page.evaluate: Error: no data")
+
+        self.page.evaluate.side_effect = evaluate
+        for problems, expected in (
+            ([], "Page.evaluate: Error: no data"),
+            (["no data"], "no data"),
+            (["bad scene"], "bad scene; Page.evaluate: Error: no data"),
+        ):
+            with self.subTest(problems=problems), self.assertRaises(MotionError) as error:
+                self.start()
+            self.assertEqual(str(error.exception), f"the film page did not start: {expected}")
+
+    def test_page_that_does_not_load_names_the_open_requests(self) -> None:
+        def goto(url: str, timeout: int) -> None:
+            for request in requests:
+                self.emit("request", request)
+            raise ValueError("Page.goto: Timeout 30000ms exceeded.\nCall log:\n  - navigating")
+
+        self.page.goto.side_effect = goto
+        reason = "the film page did not start: Page.goto: Timeout 30000ms exceeded."
+        script = mock.Mock(url="https://example.com/slow.js")
+        for requests, expected in (
+            ([], reason),
+            ([script], f"{reason} Check the requests that are still open: https://example.com/slow.js"),
+        ):
+            with self.subTest(requests=requests), self.assertRaises(MotionError) as error:
+                self.start()
+            self.assertEqual(str(error.exception), expected)
+
+    def test_browser_is_closed_after_every_failed_start(self) -> None:
+        self.start()
+        self.browser.close.assert_not_called()
+        for step in (
+            self.browser.new_page,
+            self.page.goto,
+            self.page.evaluate,
+            self.page.wait_for_function,
+            self.page.context.new_cdp_session,
+        ):
+            with self.subTest(step=step), mock.patch.object(step, "side_effect", ValueError("no page")):
+                self.assertRaisesRegex(Exception, "no page", self.start)
+                self.browser.close.assert_called_once_with()
+            self.browser.close.reset_mock()
+
+
+class BrowserTests(unittest.TestCase):
+    def start(self, system: str, message: str) -> str:
+        playwright = mock.Mock()
+        playwright.chromium.launch.side_effect = Exception(message)
+        with mock.patch("sys.platform", system), self.assertRaises(MotionError) as caught:
+            Camera(playwright, "http://127.0.0.1", MotionSpec("a.html", 1))
+        return str(caught.exception)
+
+    def test_missing_browser_gives_the_command_for_each_system(self) -> None:
+        for system, fix in (*CHROMIUM_FIX.items(), ("freebsd", CHROMIUM_FIX["linux"])):
+            with self.subTest(system=system):
+                message = self.start(system, "BrowserType.launch: Executable doesn't exist at .../chrome")
+                self.assertEqual(message, f"Chromium is not installed. Run: {fix}")
+
+    def test_browser_that_does_not_start_keeps_the_reason(self) -> None:
+        message = self.start("linux", "BrowserType.launch: Host system is missing dependencies")
+        self.assertIn("does not start. Run: playwright install --with-deps chromium", message)
+        self.assertIn("Host system is missing dependencies", message)
 
 
 class ExposureTests(unittest.TestCase):
@@ -31,16 +145,116 @@ class ExposureTests(unittest.TestCase):
         self.assertEqual(self.camera.expose([0.5]), [b"0.5"])
 
 
+class MissingFileTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.playwright = mock.Mock()
+        self.page = self.playwright.chromium.launch.return_value.new_page.return_value
+        self.page.context.new_cdp_session.return_value.send.return_value = {"data": "b2s="}
+
+    def camera(self) -> Camera:
+        return Camera(self.playwright, PAGE, MotionSpec("work/projects/demo/film/index.html", 3))
+
+    def emit(self, event: str, value: object) -> None:
+        for name, listener in [call.args for call in self.page.on.call_args_list]:
+            if name == event:
+                listener(value)
+
+    def ask(self, address: str) -> mock.Mock:
+        request = mock.Mock(url=urljoin(PAGE, address), failure="net::ERR_ABORTED")
+        self.emit("request", request)
+        return request
+
+    def answer(self, request: mock.Mock, status: int) -> None:
+        self.emit("response", mock.Mock(url=request.url, status=status, request=request))
+
+    def test_all_missing_files_are_named_once_before_the_film_starts(self) -> None:
+        def load(url: str, timeout: int) -> None:
+            for address, status in (
+                ("index.html", 200),
+                ("missing.png?v=1", 404),
+                ("missing.png?v=2", 404),
+                ("missing.png%20(1).png", 404),
+                ("scenes/Zdj%C4%99cie%201.png", 404),
+                ("../../../assets/logo.svg", 403),
+                ("https://example.com/css?family=None", 400),
+            ):
+                self.answer(self.ask(address), status)
+            font = self.ask("none.woff2")
+            self.answer(font, 404)
+            self.emit("requestfailed", font)
+            self.emit("requestfailed", self.ask("https://example.com/cut.js"))
+
+        self.page.goto.side_effect = load
+        with self.assertRaises(MotionError) as error:
+            self.camera()
+        self.assertEqual(
+            str(error.exception).removeprefix("the film page did not start: ").split("; "),
+            [
+                "cannot load missing.png (status 404)",
+                "cannot load missing.png (1).png (status 404)",
+                "cannot load scenes/Zdjęcie 1.png (status 404)",
+                "cannot load ../../../assets/logo.svg (status 403)",
+                "cannot load https://example.com/css?family=None (status 400)",
+                "cannot load none.woff2 (status 404)",
+                "https://example.com/cut.js: net::ERR_ABORTED",
+            ],
+        )
+        self.page.wait_for_function.assert_not_called()
+
+    def test_missing_page_icon_and_good_files_are_no_error(self) -> None:
+        camera = self.camera()
+        for address, status in (("/favicon.ico", 404), ("favicon.ico?v=1", 404), ("a.png", 200), ("b.png", 304)):
+            self.answer(self.ask(address), status)
+        self.assertEqual(camera.shoot(1), b"ok")
+        camera.close()
+
+    def test_missing_file_explains_why_the_page_is_not_ready(self) -> None:
+        def evaluate(script: str, *_: object) -> None:
+            if "window.film.ready" in script:
+                font = self.ask("../assets/none.woff2")
+                self.answer(font, 404)
+                self.emit("requestfailed", font)
+                raise ValueError("A network error occurred.")
+
+        self.page.evaluate.side_effect = evaluate
+        with self.assertRaisesRegex(
+            MotionError, r"did not start: cannot load \.\./assets/none\.woff2 \(status 404\)(?!.*net::)"
+        ):
+            self.camera()
+
+    def test_file_of_a_later_scene_stops_the_film_at_its_moment(self) -> None:
+        camera = self.camera()
+        self.assertEqual(camera.shoot(1), b"ok")
+        late = self.ask("late.png")
+        self.page.wait_for_timeout.side_effect = lambda pause: self.answer(late, 404)
+        with self.assertRaisesRegex(
+            MotionError, r"^the film page failed at 1\.5 s: cannot load late\.png \(status 404\)$"
+        ):
+            camera.photograph(1.5)
+
+    def test_request_without_an_answer_is_waited_for_once(self) -> None:
+        camera = self.camera()
+        self.ask("https://example.com/silent.json")
+        with mock.patch.object(motion_camera, "ANSWER_TIMEOUT_MS", 20):
+            self.assertEqual(camera.shoot(1), b"ok")
+        self.page.wait_for_timeout.assert_called()
+        self.page.wait_for_timeout.reset_mock()
+        self.assertEqual(camera.shoot(1.5), b"ok")
+        self.page.wait_for_timeout.assert_not_called()
+
+
 class RefusedScreenshotTests(unittest.TestCase):
     def setUp(self) -> None:
         self.camera = Camera.__new__(Camera)
+        self.camera.errors, self.camera._unanswered = [], set()
         self.page, self.session = mock.Mock(), mock.Mock()
         self.camera._page, self.camera._session, self.camera._clip = self.page, self.session, {}
+        self.seek = self.enterContext(mock.patch.object(self.camera, "_seek"))
 
     def test_refused_screenshot_is_taken_again(self) -> None:
         self.session.send.side_effect = [Exception("Unable to capture screenshot"), {"data": "b2s="}]
         self.assertEqual(self.camera.shoot(1), b"ok")
-        self.page.evaluate.assert_called_once()
+        self.seek.assert_called_once_with(1)
 
     def test_lasting_refusal_is_explained(self) -> None:
         self.session.send.side_effect = Exception("Unable to capture screenshot")
@@ -48,11 +262,43 @@ class RefusedScreenshotTests(unittest.TestCase):
             self.camera.photograph(1.5)
         self.assertEqual(self.session.send.call_count, CAPTURE_ATTEMPTS)
 
-    def test_page_that_fails_during_the_film_is_explained(self) -> None:
-        self.page.evaluate.side_effect = Exception("card is not defined")
-        with self.assertRaisesRegex(MotionError, "failed at 2 s: card is not defined"):
+    def test_page_that_fails_during_the_film_is_not_captured(self) -> None:
+        self.seek.side_effect = MotionError("the film page failed at 2 s")
+        with self.assertRaisesRegex(MotionError, "failed at 2 s"):
             self.camera.shoot(2)
         self.session.send.assert_not_called()
+
+
+class SeekTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.camera = Camera.__new__(Camera)
+        self.camera._session = self.session = mock.Mock()
+
+    def test_page_gets_the_moment_and_a_time_limit(self) -> None:
+        self.session.send.return_value = {"result": {"type": "undefined"}}
+        self.camera._seek(1.25)
+        command = {"expression": "void window.film.seek(1.25)", "timeout": SEEK_TIMEOUT_MS}
+        self.session.send.assert_called_once_with("Runtime.evaluate", command)
+
+    def test_error_of_the_page_is_explained(self) -> None:
+        for thrown, reason in (
+            ({"exception": {"description": "ReferenceError: card is not defined"}}, "ReferenceError: card is not"),
+            ({"exception": {"type": "string", "value": "no card"}}, "no card"),
+            ({}, "Uncaught"),
+        ):
+            self.session.send.return_value = {"result": {}, "exceptionDetails": {"text": "Uncaught"} | thrown}
+            with self.subTest(reason), self.assertRaisesRegex(MotionError, f"failed at 2 s: {reason}"):
+                self.camera._seek(2)
+
+    def test_endless_loop_is_named(self) -> None:
+        self.session.send.side_effect = Exception("Protocol error (Runtime.evaluate): Execution was terminated")
+        with self.assertRaisesRegex(MotionError, "needs more than 30 s to draw 2 s of the film, look for an endless"):
+            self.camera._seek(2)
+
+    def test_closed_browser_keeps_its_own_message(self) -> None:
+        self.session.send.side_effect = Exception("Target closed")
+        with self.assertRaisesRegex(MotionError, "failed at 2 s: Target closed"):
+            self.camera._seek(2)
 
 
 if __name__ == "__main__":

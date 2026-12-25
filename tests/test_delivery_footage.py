@@ -1,10 +1,14 @@
+import json
 import shutil
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
+from unittest import mock
 
-from reelskit.delivery.footage import measure_motion, scan
+from reelskit.delivery.footage import Footage, measure_motion, scan
+from support import touch
 
 
 def timeline(fps: int, changes: list[float]) -> list[tuple[float, float]]:
@@ -29,6 +33,106 @@ class MotionTests(unittest.TestCase):
         self.assertIsNone(self.measure([0.0] * 60))
 
 
+def answer(**changes: Any) -> str:
+    stream = {"width": 1920, "height": 1080, "avg_frame_rate": "60/1"} | changes
+    return json.dumps({"streams": [stream], "format": {"duration": "4.0"}})
+
+
+class SkippedClipTests(unittest.TestCase):
+    """Answers of ffmpeg and ffprobe are replaced, so every kind of damage is tested without them."""
+
+    def setUp(self) -> None:
+        self.folder = Path(self.enterContext(tempfile.TemporaryDirectory())) / "video"
+        self.probed: dict[str, tuple[int, str, str]] = {}
+        self.decoded: dict[str, tuple[int, str, str]] = {}
+        self.which = self.enterContext(mock.patch("shutil.which", return_value="tool"))
+        self.enterContext(mock.patch("subprocess.run", side_effect=self.run_tool))
+
+    def run_tool(self, command: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+        if command[0] == "ffprobe":
+            result = self.probed.get(Path(command[-1]).name, (0, answer(), ""))
+        else:
+            result = self.decoded.get(Path(command[command.index("-i") + 1]).name, (0, "", ""))
+        return subprocess.CompletedProcess(command, *result)
+
+    def reason(self, footage: Footage, name: str = "bad.mp4") -> str:
+        self.assertEqual([clip.name for clip in footage.clips], ["good.mp4"])
+        self.assertEqual(len(footage.skipped), 1)
+        start = f"video/{name} is left out of the recommendation: "
+        self.assertTrue(footage.skipped[0].startswith(start), footage.skipped[0])
+        self.assertEqual(footage.warnings, footage.skipped)
+        return footage.skipped[0].removeprefix(start)
+
+    def test_unusable_file_is_named_and_the_good_one_is_kept(self) -> None:
+        touch(self.folder / "good.mp4")
+        touch(self.folder / "bad.mp4")
+        for outcome, reason in (
+            ((1, "{}", "[mov] moov atom not found"), "it is damaged, not fully copied or not a video"),
+            ((0, '{"streams": [], "format": {"duration": "2.0"}}', ""), "it has no video stream"),
+            ((0, '{"streams": [{}]}', ""), "the file does not state its picture size and frame rate and duration"),
+            ((0, '{"streams": [{"width": 9, "height": 9, "avg_frame_rate": "9/1"}]}', ""), "not state its duration"),
+            ((0, answer(avg_frame_rate="0/0"), ""), "the file does not state its frame rate"),
+            ((0, answer(width=0, height=0), ""), "the file does not state its picture size"),
+            ((0, answer(avg_frame_rate="fast"), ""), "ffprobe gives an answer that cannot be read"),
+            ((0, answer(side_data_list=[{"rotation": None}]), ""), "ffprobe gives an answer that cannot be read"),
+            ((0, "", ""), "ffprobe gives an answer that cannot be read"),
+            ((0, "[]", ""), "ffprobe gives an answer that cannot be read"),
+        ):
+            with self.subTest(outcome=outcome):
+                self.probed["bad.mp4"] = outcome
+                self.assertTrue(self.reason(scan(self.folder)).endswith(reason))
+
+    def test_clip_with_a_good_header_and_damaged_pictures_is_left_out(self) -> None:
+        touch(self.folder / "good.mp4")
+        touch(self.folder / "bad.mp4")
+        for outcome, reason in (
+            ((69, "", "Error"), "ffmpeg cannot decode it"),
+            ((0, "", "[matroska] File ended prematurely"), "its middle cannot be read"),
+            ((0, "frame:0 pts:NOPTS pts_time:NOPTS\nlavfi.signalstats.YDIF=4.0\n", ""), "its frames have no time"),
+        ):
+            with self.subTest(outcome=outcome):
+                self.decoded["bad.mp4"] = outcome
+                self.assertTrue(self.reason(scan(self.folder)).startswith(reason))
+
+    def test_empty_file_is_left_out(self) -> None:
+        touch(self.folder / "good.mp4")
+        touch(self.folder / "takes" / "bad.mp4", b"")
+        self.assertEqual(self.reason(scan(self.folder), "takes/bad.mp4"), "the file is empty")
+
+    def test_locked_file_is_left_out(self) -> None:
+        touch(self.folder / "good.mp4")
+        touch(self.folder / "bad.mp4")
+        open_file = Path.open
+
+        def locked(path: Path, *arguments: Any, **options: Any) -> Any:
+            if path.name == "bad.mp4":
+                raise PermissionError(13, "Permission denied")
+            return open_file(path, *arguments, **options)
+
+        with mock.patch.object(Path, "open", autospec=True, side_effect=locked):
+            footage = scan(self.folder)
+        self.assertEqual(self.reason(footage), "it cannot be opened: Permission denied")
+
+    def test_folder_without_a_usable_clip_says_that_footage_is_ignored(self) -> None:
+        touch(self.folder / "bad.mp4", b"")
+        touch(self.folder / "worse.mp4", b"")
+        footage = scan(self.folder)
+        self.assertEqual((footage.clips, len(footage.skipped)), ((), 2))
+        self.assertEqual(footage.warnings[:-1], footage.skipped)
+        self.assertIn("the same as without footage", footage.warnings[-1])
+
+    def test_video_shorter_than_its_sound_is_still_used(self) -> None:
+        touch(self.folder / "good.mp4")
+        self.decoded["good.mp4"] = (0, "", "")
+        self.assertEqual(scan(self.folder).skipped, ())
+
+    def test_missing_tool_is_not_the_fault_of_a_clip(self) -> None:
+        touch(self.folder / "good.mp4")
+        self.which.return_value = None
+        with self.assertRaisesRegex(RuntimeError, "ffmpeg and ffprobe not found in PATH"):
+            scan(self.folder)
+
+
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "needs ffmpeg and ffprobe")
 class ScanTests(unittest.TestCase):
     def test_fake_60_fps_is_exposed(self) -> None:
@@ -37,13 +141,36 @@ class ScanTests(unittest.TestCase):
             source = f"testsrc2=size=320x180:rate={30 if name == 'fake.mp4' else 60}:duration=1"
             command = ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", source, "-vf", filters, str(folder / name)]
             subprocess.run(command, check=True)
-        fake, real = scan(folder)
+        fake, real = scan(folder).clips
         self.assertEqual((fake.fps, round(fake.real_fps), fake.repeats_frames), (60, 30, True))
         self.assertEqual((real.fps, round(real.real_fps), real.repeats_frames), (60, 60, False))
         self.assertEqual((real.width, real.height, real.reel_width), (320, 180, 101))
 
     def test_folder_without_recordings_is_empty(self) -> None:
-        self.assertEqual(scan(Path(self.enterContext(tempfile.TemporaryDirectory()))), [])
+        self.assertEqual(scan(Path(self.enterContext(tempfile.TemporaryDirectory()))), Footage())
+
+    def test_half_copied_and_soundless_files_are_told_from_a_good_clip(self) -> None:
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        for name, source in (
+            ("good.mp4", ("-i", "testsrc2=size=320x180:rate=30:duration=10", "-movflags", "+faststart")),
+            ("tail.mp4", ("-i", "testsrc2=size=320x180:rate=30:duration=2")),
+            ("sound.mp4", ("-i", "sine=duration=1")),
+        ):
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", *source, str(folder / name)], check=True)
+        content = (folder / "good.mp4").read_bytes()
+        touch(folder / "half.mp4", content[: len(content) // 6])
+        tail = folder / "tail.mp4"
+        touch(tail, tail.read_bytes()[: tail.stat().st_size // 2])
+        footage = scan(folder)
+        self.assertEqual([clip.name for clip in footage.clips], ["good.mp4"])
+        for line, name, reason in zip(
+            footage.skipped,
+            ("half.mp4", "sound.mp4", "tail.mp4"),
+            ("not fully copied", "no video stream", "not fully copied"),
+            strict=True,
+        ):
+            self.assertIn(name, line)
+            self.assertIn(reason, line)
 
 
 if __name__ == "__main__":

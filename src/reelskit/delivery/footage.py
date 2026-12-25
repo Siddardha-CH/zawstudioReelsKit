@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 from itertools import pairwise
 from pathlib import Path
+from typing import Any
 
 VIDEO_SUFFIXES = frozenset({".avi", ".m4v", ".mkv", ".mov", ".mp4", ".webm"})
 ANALYSIS_S = 6
@@ -18,6 +19,10 @@ REPEAT_RATIO = 0.25
 STILL_LUMA = 0.003
 ANALYSIS_WIDTH = 1280
 _FRAME = re.compile(r"pts_time:(\S+)\s+lavfi\.signalstats\.YDIF=(\S+)")
+
+
+class UnusableClipError(RuntimeError):
+    """Something is wrong with one clip, not with ffmpeg. The message is the reason, without the name."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,6 +50,20 @@ class Clip:
         return min(self.width, round(self.height * 9 / 16))
 
 
+@dataclass(frozen=True, slots=True)
+class Footage:
+    """Recordings of one folder. ``skipped`` has a line about each one that cannot be used."""
+
+    clips: tuple[Clip, ...] = ()
+    skipped: tuple[str, ...] = ()
+
+    @property
+    def warnings(self) -> tuple[str, ...]:
+        if self.clips or not self.skipped:
+            return self.skipped
+        return (*self.skipped, "no clip can be used, so the recommendation is the same as without footage")
+
+
 def measure_motion(frames: list[tuple[float, float]]) -> float | None:
     """Estimate how many new pictures per second a clip shows.
 
@@ -62,11 +81,11 @@ def measure_motion(frames: list[tuple[float, float]]) -> float | None:
     return len(active) / sum(active) if len(active) >= MIN_UPDATES else None
 
 
-def _run(command: list[str]) -> str:
+def _run(command: list[str], failure: str) -> subprocess.CompletedProcess[str]:
     result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
     if result.returncode != 0:
-        raise RuntimeError(f"{command[0]} failed: {result.stderr.strip()[-400:]}")
-    return result.stdout
+        raise UnusableClipError(failure)
+    return result
 
 
 def _motion_fps(path: Path, duration: float) -> float | None:
@@ -74,32 +93,76 @@ def _motion_fps(path: Path, duration: float) -> float | None:
     command = ["ffmpeg", "-v", "error", "-ss", f"{start:.3f}", "-t", str(ANALYSIS_S), "-i", str(path), "-an"]
     filters = f"scale='min({ANALYSIS_WIDTH},iw)':-2,signalstats,metadata=print:key=lavfi.signalstats.YDIF:file=-"
     command += ["-vf", filters, "-fps_mode", "passthrough", "-f", "null", "-"]
-    return measure_motion([(float(time), float(change)) for time, change in _FRAME.findall(_run(command))])
+    result = _run(command, "ffmpeg cannot decode it, so it is damaged or in a format that this ffmpeg does not know")
+    try:
+        frames = [(float(time), float(change)) for time, change in _FRAME.findall(result.stdout)]
+    except ValueError as error:
+        raise UnusableClipError("its frames have no time") from error
+    if not frames and result.stderr.strip():
+        raise UnusableClipError("its middle cannot be read, so it is damaged or not fully copied")
+    return measure_motion(frames)
+
+
+def _require_content(path: Path) -> None:
+    try:
+        with path.open("rb") as file:
+            empty = not file.read(1)
+    except OSError as error:
+        raise UnusableClipError(f"it cannot be opened: {error.strerror}") from error
+    if empty:
+        raise UnusableClipError("the file is empty")
+
+
+def _picture_facts(answer: Any) -> tuple[int, int, float, float]:
+    """Return width, height, frame rate and duration from the answer of ffprobe, 0 for each missing number."""
+    if not answer.get("streams"):
+        raise UnusableClipError("it has no video stream")
+    stream = answer["streams"][0]
+    width, height = int(stream.get("width", 0)), int(stream.get("height", 0))
+    if any(abs(int(item.get("rotation", 0))) % 180 == 90 for item in stream.get("side_data_list", ())):
+        width, height = height, width
+    numerator, denominator = map(int, stream.get("avg_frame_rate", "0/0").split("/"))
+    fps = float(Fraction(numerator, denominator)) if denominator else 0.0
+    return width, height, fps, float(answer.get("format", {}).get("duration", 0))
 
 
 def probe(path: Path) -> Clip:
     """Read the size and frame rate of a clip and measure its real motion."""
+    _require_content(path)
     entries = "stream=width,height,avg_frame_rate:stream_side_data=rotation:format=duration"
     command = ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", entries, "-of", "json", str(path)]
-    data = json.loads(_run(command))
-    if not data.get("streams"):
-        raise RuntimeError(f"no video stream in {path}")
-    stream = data["streams"][0]
-    width, height = int(stream["width"]), int(stream["height"])
-    if any(abs(int(item.get("rotation", 0))) % 180 == 90 for item in stream.get("side_data_list", ())):
-        width, height = height, width
-    duration = float(data["format"].get("duration", 0))
-    numerator, denominator = map(int, stream["avg_frame_rate"].split("/"))
-    fps = float(Fraction(numerator, denominator)) if denominator else 0.0
+    result = _run(command, "it is damaged, not fully copied or not a video")
+    try:
+        width, height, fps, duration = _picture_facts(json.loads(result.stdout))
+    except (AttributeError, LookupError, TypeError, ValueError) as error:
+        raise UnusableClipError("ffprobe gives an answer that cannot be read") from error
+    required = {"picture size": min(width, height), "frame rate": fps, "duration": duration}
+    if missing := [name for name, value in required.items() if not value > 0]:
+        raise UnusableClipError(f"the file does not state its {' and '.join(missing)}")
     return Clip(path.name, width, height, duration, fps, _motion_fps(path, duration))
 
 
-def scan(folder: Path) -> list[Clip]:
+def _try_probe(path: Path) -> Clip | UnusableClipError:
+    try:
+        return probe(path)
+    except UnusableClipError as error:
+        return error
+
+
+def scan(folder: Path) -> Footage:
     """Analyse every recording in a folder. The middle seconds of each clip stand for the whole clip."""
     paths = sorted(path for path in folder.rglob("*") if path.suffix.lower() in VIDEO_SUFFIXES)
     if not paths:
-        return []
+        return Footage()
     if missing := [name for name in ("ffmpeg", "ffprobe") if shutil.which(name) is None]:
         raise RuntimeError(f"{' and '.join(missing)} not found in PATH, so the footage cannot be analysed")
     with ThreadPoolExecutor(max_workers=4) as pool:
-        return list(pool.map(probe, paths))
+        results = list(zip(paths, pool.map(_try_probe, paths), strict=True))
+    return Footage(
+        tuple(result for _, result in results if isinstance(result, Clip)),
+        tuple(
+            f"{path.relative_to(folder.parent).as_posix()} is left out of the recommendation: {result}"
+            for path, result in results
+            if isinstance(result, UnusableClipError)
+        ),
+    )

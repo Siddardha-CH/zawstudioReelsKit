@@ -7,7 +7,8 @@ import tempfile
 from math import isinf
 from pathlib import Path
 
-from reelskit.delivery.encoding import video_arguments
+from reelskit.delivery.encoding import video_arguments, video_filter
+from reelskit.delivery.output import replacing
 from reelskit.delivery.profiles import Quality, Size
 from reelskit.delivery.timing import Span
 from reelskit.film.soundtrack import has_sound
@@ -36,7 +37,7 @@ def _run(command: list[str], name: str) -> str:
 def build_capture_command(program: str, spec: FilmSpec, root: Path, span: Span, out: Path, size: Size) -> list[str]:
     """Build the command that draws a range of frames, at the layout size or in 4K."""
     page = (root / (spec.composition or "")).resolve()
-    command = [program, "render", str(page.parent), "--output", str(out), "--fps", str(spec.fps), "--quiet"]
+    command = [program, "render", str(page.parent), "--output", str(out), "--fps", str(spec.fps), "--sdr", "--quiet"]
     if page.name != "index.html":
         command += ["--composition", page.name]
     command += ["--start", f"{span.start:.6f}", "--end", f"{span.start + span.duration:.6f}"]
@@ -71,15 +72,16 @@ def _sound(raw: Path, spec: FilmSpec, whole: bool) -> list[str]:
 def render(spec: FilmSpec, root: Path, out: Path, size: Size, quality: Quality, span: Span | None = None) -> Path:
     """Draw the film with HyperFrames, then encode it with the settings that all engines share."""
     part = span or Span(0, round(spec.duration_s * spec.fps), spec.fps)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="reels-hyperframes-") as temporary:
+    with replacing(out) as target, tempfile.TemporaryDirectory(prefix="reels-hyperframes-") as temporary:
         raw = Path(temporary) / "raw.mp4"
         effort = "draft" if quality.name == "draft" else "high"
         _capture(spec, root, part, raw, size, "--quality", effort, "--crf", str(INTERMEDIATE_CRF))
         _require_length(raw, spec, part)
         command = ["ffmpeg", "-y", "-v", "error", "-i", str(raw), "-map", "0:v:0"]
-        command += ["-vf", f"scale={size.width}:{size.height}:flags=lanczos", *video_arguments(spec.fps, size, quality)]
-        command += [*_sound(raw, spec, span is None), "-t", f"{part.duration:.6f}", "-movflags", "+faststart", str(out)]
+        picture = video_filter(size.width, size.height, "lanczos")
+        command += ["-vf", picture, *video_arguments(spec.fps, size, quality)]
+        command += [*_sound(raw, spec, span is None), "-t", f"{part.duration:.6f}"]
+        command += ["-movflags", "+faststart", str(target)]
         _run(command, "ffmpeg")
     return out
 

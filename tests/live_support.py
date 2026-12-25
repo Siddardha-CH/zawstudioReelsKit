@@ -9,16 +9,41 @@ import sys
 import tempfile
 import unittest
 from array import array
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
-from support import ROOT
+from reelskit.standards import LAYOUT_SIZE
+from support import ROOT, touch
 
 SYSTEM_FONTS = (
     "C:/Windows/Fonts/arial.ttf",
     "/System/Library/Fonts/Supplemental/Arial.ttf",
     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
 )
+STOPPED_COMMAND = """
+import os, signal, sys, threading, time
+from pathlib import Path
+
+from reelskit.cli.app import main
+
+
+def files():
+    return {file.name: file.stat().st_size for file in Path(sys.argv[1]).iterdir()}
+
+
+def stop(before):
+    while files() == before:
+        time.sleep(0.002)
+    if os.name == "nt":
+        signal.raise_signal(signal.SIGINT)
+    else:
+        os.kill(os.getpid(), signal.SIGINT)
+
+
+threading.Thread(target=stop, args=(files(),), daemon=True).start()
+sys.exit(main(sys.argv[2:]))
+"""
 
 
 def run(*command: str | Path, cwd: Path = ROOT) -> subprocess.CompletedProcess[str]:
@@ -34,6 +59,27 @@ def raw_picture(file: Path, moment: float, size: tuple[int, int], crop: str = ""
     command = ["ffmpeg", "-v", "error", *(("-ss", str(moment)) if moment else ()), "-i", str(file)]
     command += ["-frames:v", "1", "-vf", filters, "-f", "rawvideo", "-"]
     return subprocess.run(command, capture_output=True, check=True).stdout
+
+
+def raw_pictures(file: Path, size: tuple[int, int]) -> list[bytes]:
+    """Return the gray pixels of every frame of a film."""
+    filters = f"scale={size[0]}:{size[1]}:flags=area,format=gray"
+    command = ["ffmpeg", "-v", "error", "-i", str(file), "-vf", filters, "-fps_mode", "passthrough"]
+    pixels = subprocess.run([*command, "-f", "rawvideo", "-"], capture_output=True, check=True).stdout
+    length = size[0] * size[1]
+    return [pixels[start : start + length] for start in range(0, len(pixels), length)]
+
+
+def shown_colors(file: Path, moment: float, points: Iterable[tuple[int, int]]) -> list[tuple[int, ...]]:
+    """Return the RGB values at points of the layout. A film is read as limited range BT.709, whatever its tags say."""
+    video = file.suffix == ".mp4"
+    width, height = LAYOUT_SIZE
+    colors = "in_color_matrix=bt709:in_range=tv:" if video else ""
+    filters = f"scale={width}:{height}:{colors}flags=accurate_rnd+full_chroma_int+full_chroma_inp,format=rgb24"
+    command = ["ffmpeg", "-v", "error", *(("-ss", str(moment)) if video else ()), "-i", str(file)]
+    command += ["-frames:v", "1", "-vf", filters, "-f", "rawvideo", "-"]
+    pixels = subprocess.run(command, capture_output=True, check=True).stdout
+    return [tuple(pixels[(y * width + x) * 3 :][:3]) for x, y in points]
 
 
 def picture_distance(first: tuple[Path, float], second: tuple[Path, float]) -> float:
@@ -71,6 +117,19 @@ class LiveTestCase(unittest.TestCase):
         self.assertEqual(result.returncode, code, output)
         self.assertNotIn("Traceback", output)
         return output
+
+    def old_film(self, project: Path) -> Path:
+        return touch(project / "out" / f"{project.name}.mp4", b"old film")
+
+    def assert_old_film(self, film: Path) -> None:
+        self.assertEqual([(file.name, file.read_bytes()) for file in film.parent.iterdir()], [(film.name, b"old film")])
+
+    def assert_survives_a_stop(self, film: Path, *options: str) -> None:
+        """Render the project again and interrupt the command as soon as something changes next to the old film."""
+        arguments: list[str | Path] = [film.parent, "render", film.parents[1], *options]
+        result = run(sys.executable, "-c", STOPPED_COMMAND, *arguments, cwd=self.root)
+        self.assertEqual(result.returncode, 130, result.stdout + result.stderr)
+        self.assert_old_film(film)
 
     def write(self, name: str, content: str | dict[str, Any]) -> Path:
         path = self.root / name

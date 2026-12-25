@@ -1,14 +1,21 @@
 import json
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
-from reelskit.delivery.encoding import video_arguments
+from reelskit.delivery.encoding import video_arguments, video_filter
+from reelskit.delivery.footage import Clip, Footage
 from reelskit.delivery.profiles import PLATFORMS, QUALITIES, SIZES
-from reelskit.delivery.settings import Choice, Settings, resolve
+from reelskit.delivery.settings import Choice, Settings, recommend, resolve
+from reelskit.film import ffmpeg, hyperframes
+from reelskit.film.spec import FilmSpec
+from reelskit.motion import render as motion
+from reelskit.motion.spec import MotionSpec
 from reelskit.project.scaffold import scaffold
-from support import touch
+from support import film_spec, touch
 
 
 class ProjectCase(unittest.TestCase):
@@ -42,13 +49,34 @@ class ResolveTests(ProjectCase):
 
     def test_footage_is_not_read_when_everything_is_set(self) -> None:
         touch(self.project / "video" / "broken.mp4")
+        self.enterContext(mock.patch("reelskit.delivery.settings.scan", side_effect=RuntimeError("footage was read")))
         self.assertEqual(self.resolve(fps=30, size="1080p").fps, 30)
-        with self.assertRaises(RuntimeError):
-            self.resolve()
+        self.assertEqual(self.resolve(fps=30, quality="draft").footage_warnings, ())
+        for open_setting in ({"fps": 30}, {"size": "1080p"}, {}):
+            with self.subTest(given=open_setting), self.assertRaisesRegex(RuntimeError, "footage was read"):
+                self.resolve(**open_setting)
+
+    def test_good_clips_decide_and_the_skipped_one_is_passed_on(self) -> None:
+        footage = Footage((Clip("film.mov", 1920, 1080, 10, 24, 24),), ("video/broken.mp4 is left out",))
+        self.enterContext(mock.patch("reelskit.delivery.settings.scan", return_value=footage))
+        settings = self.resolve()
+        self.assertEqual((settings.fps, settings.footage_warnings), (24, ("video/broken.mp4 is left out",)))
+
+    def test_no_usable_clip_gives_the_recommendation_without_footage(self) -> None:
+        without = recommend(self.project)
+        self.enterContext(
+            mock.patch("reelskit.delivery.settings.scan", return_value=Footage((), ("video/broken.mp4 is left out",)))
+        )
+        advice = recommend(self.project)
+        self.assertEqual(replace(advice, footage_warnings=()), without)
+        self.assertIn("the same as without footage", advice.footage_warnings[-1])
 
     def test_unknown_values_are_refused(self) -> None:
         self.write("reel.json", platform="radio")
         with self.assertRaisesRegex(ValueError, "unknown platform 'radio'"):
+            self.resolve()
+        self.write("reel.json", platform="all", resolution="8k")
+        with self.assertRaisesRegex(ValueError, "reel.json: unknown resolution '8k'"):
             self.resolve()
 
 
@@ -57,6 +85,41 @@ class EncodingTests(unittest.TestCase):
         arguments = " ".join(video_arguments(60, SIZES["1080p"], QUALITIES["standard"]))
         for part in ("-crf 16", "-maxrate 25M -bufsize 50M", "-g 120", "-r 60"):
             self.assertIn(part, arguments)
+
+    def test_picture_is_converted_to_bt709_and_tagged(self) -> None:
+        for scaling, flags in (("", ""), ("lanczos", ":flags=lanczos")):
+            with self.subTest(scaling=scaling):
+                self.assertEqual(
+                    video_filter(720, 1280, scaling),
+                    f"scale=720:1280:out_color_matrix=bt709:out_range=tv{flags},format=yuv420p,"
+                    "setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709",
+                )
+
+    def test_every_engine_uses_the_shared_conversion(self) -> None:
+        size, quality, out = SIZES["720p"], QUALITIES["draft"], self.enterContext(tempfile.TemporaryDirectory())
+        root, film = Path(out), FilmSpec.from_dict({"duration_s": 4, "composition": "film/index.html"})
+        commands = {"ffmpeg": ffmpeg.build_command(film_spec(), root / "a.mp4", size, quality)}
+
+        def finish(command: list[str], *_: Any) -> None:
+            touch(Path(command[-1]))
+
+        with (
+            mock.patch.multiple(hyperframes, _capture=mock.DEFAULT, _require_length=mock.DEFAULT, _sound=lambda *_: []),
+            mock.patch.object(hyperframes, "_run", side_effect=finish) as run,
+        ):
+            hyperframes.render(film, root, root / "b.mp4", size, quality)
+        commands["hyperframes"] = run.call_args.args[0]
+        with (
+            mock.patch.multiple(motion, _require_tools=mock.DEFAULT, _capture=lambda *_: []),
+            mock.patch.object(motion, "_run", side_effect=finish) as run,
+        ):
+            motion.render(
+                MotionSpec(page="film/index.html", duration=2), root, root / "c.mp4", size=size, quality=quality
+            )
+        commands["motion"] = run.call_args.args[0]
+        for engine, scaling in (("ffmpeg", ""), ("hyperframes", "lanczos"), ("motion", "")):
+            with self.subTest(engine=engine):
+                self.assertIn(video_filter(720, 1280, scaling), " ".join(commands[engine]))
 
     def test_sizes_over_the_platform_limits_are_reported(self) -> None:
         self.assertEqual(PLATFORMS["instagram"].conflicts(SIZES["1080p"]), [])

@@ -6,7 +6,7 @@ from pathlib import Path
 from reelskit.cli import console
 from reelskit.cli.arguments import Commands
 from reelskit.project import captions
-from reelskit.project.config import film_length
+from reelskit.project.config import caption_notes, film_length
 
 
 def _captions(args: argparse.Namespace) -> int:
@@ -20,16 +20,17 @@ def _captions(args: argparse.Namespace) -> int:
     problems: list[str] = []
     if source is None:
         items = captions.load(target)
+        problems = captions.text_problems(items)
     else:
         text, encoding = captions.decode(source.read_bytes())
         if encoding != "UTF-8":
             print(f"Note: {source.name} was read as {encoding}. Check the special characters.")
         items, problems = captions.parse_srt(text)
     problems += captions.timing_problems(items, film_length(args.project_dir))
-    for note in captions.reading_problems(items):
+    for note in caption_notes(args.project_dir, items):
         console.warning(note)
     if source is not None and not problems:
-        if target.is_file() and captions.load(target) != items and not args.replace:
+        if not args.replace and target.is_file() and captions.load(target) != items:
             raise FileExistsError(f"{target} holds other captions, add --replace to overwrite them")
         captions.save(target, items)
         return console.report([], f"{len(items)} captions imported to {target}")

@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from codecs import BOM_UTF8
 from datetime import datetime
 from pathlib import Path
 
@@ -31,6 +32,14 @@ class EventTests(unittest.TestCase):
         record = log.read()[0]
         self.assertEqual((record["event"], record["properties"]), ("render_started", {"provider": "ffmpeg"}))
 
+    def test_name_with_half_of_an_emoji_is_kept(self) -> None:
+        log = EventLog(Path(self.enterContext(tempfile.TemporaryDirectory())) / "events.jsonl")
+        log.append(Event("webhook_received", "żółty film \ud83c"))
+        checked = log.read_checked()
+        self.assertEqual([record["project"] for record in checked.records], ["żółty film \ud83c"])
+        self.assertEqual(checked.damaged_lines, [])
+        self.assertIn("żółty", log.path.read_text(encoding="utf-8"))
+
     def test_damaged_lines_are_skipped_and_numbered(self) -> None:
         log = EventLog(Path(self.enterContext(tempfile.TemporaryDirectory())) / "events.jsonl")
         log.append(Event("render_started", "one"))
@@ -40,6 +49,15 @@ class EventTests(unittest.TestCase):
         checked = log.read_checked()
         self.assertEqual([record["project"] for record in checked.records], ["one", "two"])
         self.assertEqual(checked.damaged_lines, [2, 3, 4])
+
+    def test_a_bom_does_not_hide_the_first_event(self) -> None:
+        log = EventLog(Path(self.enterContext(tempfile.TemporaryDirectory())) / "events.jsonl")
+        log.append(Event("render_started", "one"))
+        log.path.write_bytes(BOM_UTF8 + log.path.read_bytes())
+        log.append(Event("render_finished", "two"))
+        checked = log.read_checked()
+        self.assertEqual([record["project"] for record in checked.records], ["one", "two"])
+        self.assertEqual(checked.damaged_lines, [])
 
     def test_next_event_starts_on_a_new_line_after_an_unfinished_one(self) -> None:
         log = EventLog(Path(self.enterContext(tempfile.TemporaryDirectory())) / "events.jsonl")

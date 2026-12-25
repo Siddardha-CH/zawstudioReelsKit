@@ -9,8 +9,9 @@ The project handles footage, client data and tokens. The rule is simple: what do
 | leaked token | environment variables only, redacted messages | `integrations/tokens.py` |
 | personal data in events | sensitive keys are rejected | `integrations/events.py` |
 | forged webhook | HMAC-SHA256 with constant-time comparison | `integrations/webhooks.py` |
-| replayed webhook | 300 s time window | `integrations/webhooks.py` |
+| replayed webhook | 300 s time window, each signature is accepted once until the receiver restarts | `integrations/webhooks.py` |
 | oversized body | 64 KiB limit | `integrations/webhooks.py` |
+| incomplete or very slow request | 5 s limit for the whole request | `integrations/webhooks.py` |
 | receiver exposed to the network | loopback only | `integrations/webhooks.py` |
 | path traversal in assets | relative paths without `..` | `project/assets.py` |
 | publishing private projects | `work/` is outside git, `privacy` check in `reels ci` | `.gitignore`, `ci.py` |
@@ -32,5 +33,6 @@ The project handles footage, client data and tokens. The rule is simple: what do
 ## Limits
 
 - A webhook signature does not replace TLS. External access needs a proxy.
+- The receiver forgets used signatures when it stops. After a restart, a captured request can be repeated once while its time is still inside the 300 s window.
 - Other processes of the same user can read environment variables. Use a secret manager on a shared computer.
 - `score.py` and the film page are code. Render only projects you trust.

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import importlib.util
+import struct
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -35,6 +37,28 @@ def touch(path: Path, content: bytes = b"x") -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(content)
     return path
+
+
+def character_table(characters: str) -> bytes:
+    """Build a font subtable in format 4 that gives the characters the glyphs 1, 2, 3 and so on."""
+    codes = sorted(map(ord, characters))
+    shifts = [(glyph - code) & 0xFFFF for glyph, code in enumerate(codes, start=1)]
+    ends, count = [*codes, 0xFFFF], len(codes) + 1
+    values = [4, 16 + count * 8, 0, count * 2, 0, 0, 0, *ends, 0, *ends, *shifts, 1, *([0] * count)]
+    return struct.pack(f">{len(values)}H", *values)
+
+
+def tiny_font(tables: str | Mapping[tuple[int, int], bytes]) -> bytes:
+    """Build a font that only says which characters it has, from the characters or from finished subtables."""
+    if isinstance(tables, str):
+        tables = {(3, 1): character_table(tables)}
+    records, content = b"", b""
+    for (platform, encoding), table in tables.items():
+        records += struct.pack(">HHL", platform, encoding, 4 + len(tables) * 8 + len(content))
+        content += table
+    cmap = struct.pack(">HH", 0, len(tables)) + records + content
+    head = struct.pack(">4s4H", b"\0\1\0\0", 1, 0, 0, 0)
+    return head + struct.pack(">4s3L", b"cmap", 0, 28, len(cmap)) + cmap
 
 
 def load_script(name: str) -> ModuleType:

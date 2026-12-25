@@ -15,9 +15,13 @@ The whole `work/` folder is private. Details: `docs/architecture/09-store-assets
 
 1. Choose the kind: `brand`, `font`, `music`, `photo`, `video` or `copy`.
 2. Put the file in `brand/`, `fonts/`, `music/`, `photos/`, `video/` or `copy/`.
-3. Run `reels assets scan` to build the entries with SHA-256 sums.
+3. Run `reels assets scan` to build the entries with SHA-256 sums. If it prints `[WARN] skipped`, move that file to the
+   folder it names and scan again: a skipped file has no entry, so nothing checks its license.
 4. Fill in `license` (name and link) and `source` in the manifest. Fonts, music, photos and video require a license.
 5. Run `reels assets verify`. It must print `[OK]`.
+
+After you rename, move or delete a file, run `reels assets scan` again. The entry follows the content of the file and keeps its license, source, tags and id.
+Read every `[WARN]`: an entry without a file stays in the manifest, and only the user decides whether to delete it.
 
 ## Rules
 

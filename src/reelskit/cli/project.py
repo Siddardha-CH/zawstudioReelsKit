@@ -3,12 +3,29 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
+from reelskit import doctor
 from reelskit.cli import console
 from reelskit.cli.arguments import Commands
 from reelskit.delivery.profiles import AUTO, CONTENT, PLATFORMS
 from reelskit.project import workspace
 from reelskit.project.config import check_project, warnings
-from reelskit.project.scaffold import scaffold
+from reelskit.project.scaffold import path_from_run_folder, run_folder, scaffold
+
+
+def _next_steps(project: Path) -> str:
+    """Tell how to get from a new project to a film, starting with what this computer or folder still needs."""
+    folder, path = run_folder(project), path_from_run_folder(project)
+    argument = f'"{path}"' if " " in path else path
+    steps = [
+        f"run `reels render {argument}`",
+        "fill in brief.md and change the animation in film/",
+        f"run `reels check {argument}` before the next render",
+    ]
+    if not doctor.check_packages().ok:
+        steps.insert(0, "run `reels doctor` and install what it names, because the sample animation needs it")
+    if folder != Path.cwd():
+        steps.insert(0, f"open a terminal in {folder}, because reels finds this film only from there")
+    return "\n".join(f"  {number}. {step}" for number, step in enumerate(steps, 1))
 
 
 def _init(args: argparse.Namespace) -> int:
@@ -17,7 +34,7 @@ def _init(args: argparse.Namespace) -> int:
     if root is None:
         workspace.prepare(Path.cwd())
     console.success(f"project created: {target}")
-    print("Next step: fill in brief.md and data/reel.json, then run `reels check`.")
+    print(f"It already has a short sample film. Next steps:\n{_next_steps(target)}")
     return 0
 
 
@@ -29,7 +46,7 @@ def _check(args: argparse.Namespace) -> int:
 
 
 def register(commands: Commands) -> None:
-    init = commands.add_parser("init", help="create a new reel project")
+    init = commands.add_parser("init", help="create a new reel project with a sample film")
     init.add_argument("slug", help="folder name, e.g. summer-in-gdansk")
     init.add_argument("--projects-root", type=Path, help="folder with projects (default: work/projects)")
     init.add_argument("--content", choices=(AUTO, *CONTENT), default=AUTO, help="kind of film, see `reels profiles`")

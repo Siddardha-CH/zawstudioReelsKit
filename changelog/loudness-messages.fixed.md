@@ -1,1 +1,0 @@
-`reels loudness` and the check after `reels render` say when the file does not exist (exit code 2), when it has no sound track and when its sound track is silent (exit code 1), instead of printing raw ffmpeg text or `-inf LUFS`.

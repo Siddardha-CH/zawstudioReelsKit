@@ -27,10 +27,19 @@ All engines take their encoder settings from `delivery/encoding.py`: H.264 High,
 a bitrate cap from the size, a keyframe every two seconds with closed GOPs, 48 kHz audio and `+faststart`.
 See [13-render-settings.md](13-render-settings.md).
 
+All engines write the film through `replacing(out)` from `delivery/output.py`. It gives them a temporary name in the same folder and moves that file over `out` only when the render ends well,
+so a failed or stopped render keeps the previous film.
+
+The last picture filter is shared too. `video_filter` converts RGB to limited range BT.709 and writes the tags `bt709` and `tv` into the file,
+so a hex color is the same color in every engine and in every player that reads the tags. Rounding to 8-bit YUV moves it by a few levels at most.
+A cover from `film.json` keeps the exact hex value, because it never becomes YUV.
+
 ## `ffmpeg` (ready, tested)
 
-- Background: the `color` filter.
-- Text: `drawtext` with `textfile`, one filter per line. `alpha=clip((t-S)/F\,0\,1)` fades it in and `enable=between(t\,S\,E)` limits its time.
+- Background: the `color` filter. Every layer is drawn in RGB, because the drawing filters convert hex colors to YUV with BT.601.
+- Text: `drawtext` with `textfile`, one filter per line. `alpha=clip((t-S)/F\,0\,1)` fades it in, unless the fade is not longer than one frame.
+  `enable=gte(n\,A)*lt(n\,B)` limits its time, where A is the first frame at or after the start of the scene and B the first one at or after its end.
+  Scenes that touch therefore never share a frame and leave none empty.
 - Boxes and logo: `drawbox` and `overlay` with the time limits of their scene.
 - Sound: your own track from `audio`, measured first and then brought to `audio_lufs`. Without it, two sine waves at 110 and 165 Hz.
 - Positions and font sizes are multiplied by the output size, so text stays sharp in 4K.
@@ -53,10 +62,16 @@ flowchart LR
 ```
 
 - A frame depends only on time, so segments are rendered in parallel and in any order.
+- `duration` in `motion.json` sets the length. A page with another `duration` gives a warning before the first frame, see [one film length](02-pipeline.md#one-film-length).
 - The animation library `motion/runtime/motion.js` is available to the page as `/@reelskit/motion.js`.
+- `ready` is a promise that the film waits for before the first frame. When it does not finish within 30 s,
+  the command stops and lists the requests that are still open. The same limit applies to loading the page.
 - `reelskit.sound` provides synthesis, buses, sidechain, a limiter and loudness measurement.
 - The browser draws the page at the output size, and still frames skip the inner blur samples.
+- A file that the page cannot load stops the render, for example `cannot load missing.png (status 404)`.
+  Files needed at the start stop it before the first frame, and files that a later scene asks for stop it at that moment. Only a missing `favicon.ico` is ignored.
 - The file server binds to `127.0.0.1` and runs only during a render.
+- Ctrl+C ends a render within five seconds: the workers stop, the browsers and `ffmpeg` of the render are closed, and the temporary files are removed. When one worker fails, the others stop too.
 - It needs `ffmpeg`, `numpy`, `scipy`, `playwright` and Chromium.
 
 ## `hyperframes` (optional, tested)
@@ -72,6 +87,7 @@ Renders films made with [HyperFrames](https://github.com/heygen-com/hyperframes)
 - **License:** [Apache 2.0](https://github.com/heygen-com/hyperframes/blob/main/LICENSE), which allows this use. Checked on 2026-12-22 for version 0.10.63.
 - **Layout:** the root element is 1080 × 1920. HyperFrames draws 4K itself; 720p is scaled down.
 - **Encoding:** HyperFrames writes a nearly lossless file, and the kit encodes it with the settings of every other engine.
+  The file is always SDR. An HDR clip in the page is converted to SDR by HyperFrames, so the colors around it stay the same.
 - **Sound** comes from the `<audio>` elements of the page. A whole film is brought to `audio_lufs`. A preview keeps its own volume, because the rest of the film is unknown.
 - **Length:** a composition longer than `duration_s` is cut there. A shorter one gives an error with both lengths.
 - `scenes`, `logo` and `audio` are not used with a composition.
@@ -82,6 +98,7 @@ The live tests render a short film with it on every system in CI. On your comput
 ## Adding a provider
 
 1. Write the rendering in `src/reelskit/film/<name>.py` and a class in `providers.py` with `name`, `setup`, `available`, `render` and `still`.
+   Take the encoder settings from `video_arguments` and write the film inside `with replacing(out) as target:`.
 2. Add it to `PROVIDERS`.
 3. Test at least `available` and the error for a missing program.
 4. Describe it here and in a file in `changelog/`.

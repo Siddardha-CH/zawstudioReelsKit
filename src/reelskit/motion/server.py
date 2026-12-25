@@ -6,9 +6,10 @@ import http.server
 import os
 import re
 import threading
+import urllib.parse
 from collections.abc import Iterator
 from pathlib import Path
-from typing import BinaryIO, cast, override
+from typing import Any, BinaryIO, cast, override
 
 from reelskit.loopback import LoopbackServer
 
@@ -58,7 +59,9 @@ class _Handler(http.server.SimpleHTTPRequestHandler):
         """
         match = _RANGE.fullmatch(self.headers.get("Range", "").strip())
         path = Path(self.translate_path(self.path))
-        if match is None or match.groups() == ("", "") or not path.is_file():
+        # A file asked for with a slash at the end gets the same 404 as without a range.
+        folder_url = urllib.parse.urlsplit(self.path).path.endswith("/")
+        if match is None or match.groups() == ("", "") or folder_url or not path.is_file():
             return super().send_head()
         size = path.stat().st_size
         first, last = match.groups()
@@ -73,12 +76,16 @@ class _Handler(http.server.SimpleHTTPRequestHandler):
             self.end_headers()
             return None
         file = path.open("rb")
-        file.seek(start)
-        self.send_response(206)
-        self.send_header("Content-Type", self.guess_type(path))
-        self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
-        self.send_header("Content-Length", str(end - start + 1))
-        self.end_headers()
+        try:
+            file.seek(start)
+            self.send_response(206)
+            self.send_header("Content-Type", self.guess_type(path))
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+            self.send_header("Content-Length", str(end - start + 1))
+            self.end_headers()
+        except BaseException:
+            file.close()  # the browser may close the connection before it gets the headers
+            raise
         return cast("BinaryIO", _Part(file, end - start + 1))
 
     @override
@@ -89,6 +96,12 @@ class _Handler(http.server.SimpleHTTPRequestHandler):
 class _Server(LoopbackServer):
     daemon_threads = True
     request_queue_size = 256
+
+    @override
+    def finish_request(self, request: Any, client_address: Any) -> None:
+        """Stay quiet when the browser leaves before the end of an answer, as it does when an error stops the film."""
+        with contextlib.suppress(ConnectionError):
+            super().finish_request(request, client_address)
 
 
 @contextlib.contextmanager

@@ -12,7 +12,7 @@ Goal: a film that convinces and looks like the brand. This skill joins the other
 ## Steps
 
 1. **Brand.** Open the website and note colors, fonts, tone, services, numbers and the call to action. Mark gaps as `[to be completed]`.
-2. **Project.** Run `reels init <slug>` if the folder does not exist, then fill in `brief.md` (`reel-brief`).
+2. **Project.** Run `reels init <slug>` if the folder does not exist, then fill in `brief.md` (`reel-brief`). The new project holds a sample film to replace.
 3. **Hook and time grid:** `reel-hook-pacing`.
 4. **Sound:** `reel-sound-design`. It comes before the picture because it sets the cuts.
 5. **Picture:** `reel-motion-design`, and `reel-transitions-typography` for joining scenes.
@@ -32,7 +32,7 @@ Goal: a film that convinces and looks like the brand. This skill joins the other
 }
 ```
 
-A simple text film can still use `data/film.json`, described in `docs/architecture/02-pipeline.md`.
+A simple text film can still use `data/film.json`, described in `docs/architecture/02-pipeline.md`. Delete `data/motion.json` then, because it is rendered first.
 
 ## Rules
 

@@ -3,13 +3,15 @@ from __future__ import annotations
 import shutil
 import subprocess
 import tempfile
+from math import ceil
 from pathlib import Path
 
-from reelskit.delivery.encoding import video_arguments
+from reelskit.delivery.encoding import video_arguments, video_filter
+from reelskit.delivery.output import replacing
 from reelskit.delivery.profiles import QUALITIES, SIZES, Quality, Size
 from reelskit.delivery.timing import Span
 from reelskit.film.soundtrack import Track, prepare, tone
-from reelskit.film.spec import FilmSpec
+from reelskit.film.spec import FilmSpec, Scene
 
 LINE_SPACING = 1.2
 LOGO_FILE = "logo.png"
@@ -34,34 +36,47 @@ def _logo_sources(spec: FilmSpec) -> list[str]:
     return [f"[0:v]split={len(logos)}{outputs}", *scaled]
 
 
+def _visible(scene: Scene, fps: int) -> str:
+    """Show a layer from ``start`` up to, not including, ``end``, in frames that no rounding of seconds can shift."""
+    first, after = (ceil(round(second * fps, 6)) for second in (scene.start, scene.end))
+    return f"gte(n\\,{first})*lt(n\\,{after})"
+
+
+def _fade_in(scene: Scene, fps: int) -> str:
+    """Fade the text in from transparent. A fade of at most one frame would only hide that frame, so it is skipped."""
+    if scene.fade_s * fps <= 1:
+        return ""
+    return f":alpha=clip((t-{scene.start:g})/{scene.fade_s:g}\\,0\\,1)"
+
+
 def _scene_layers(spec: FilmSpec) -> list[str]:
     """Return the drawing filters in paint order, without their input and output labels."""
     layers: list[str] = []
     for index, scene in enumerate(spec.scenes):
-        alpha = f"clip((t-{scene.start:g})/{max(scene.fade_s, 0.01):g}\\,0\\,1)"
-        enable = f"between(t\\,{scene.start:g}\\,{scene.end:g})"
+        enable = _visible(scene, spec.fps)
         for box in scene.boxes:
             layers.append(
                 f"drawbox=x={box.x}:y={box.y}:w={box.w}:h={box.h}:color={_color(box.color)}:t=fill:enable={enable}"
             )
         if scene.logo is not None:
-            layers.append(f"[lg{index}]overlay=x={scene.logo.x}:y={scene.logo.y}:enable={enable}")
+            layers.append(f"[lg{index}]overlay=x={scene.logo.x}:y={scene.logo.y}:enable={enable}:format=rgb")
         for line_index in range(len(scene.lines)):
             y = scene.y + round(line_index * scene.size * LINE_SPACING)
             layers.append(
                 f"drawtext=fontfile={spec.fonts[scene.font or spec.font]}:textfile={_line_file(index, line_index)}"
                 f":expansion=none:fontsize={scene.size}:fontcolor={_color(scene.color)}"
-                f":x=(w-text_w)/2:y={y}:alpha={alpha}:enable={enable}"
+                f":x=(w-text_w)/2:y={y}{_fade_in(scene, spec.fps)}:enable={enable}"
             )
     return layers
 
 
-def _picture(spec: FilmSpec, pixels: str) -> list[str]:
+def _picture(spec: FilmSpec, finish: str) -> list[str]:
+    """Draw in RGB, because the drawing filters of ffmpeg convert hex colors to YUV with BT.601, not BT.709."""
     width, height = spec.size
-    canvas = f"color=c={_color(spec.background)}:s={width}x{height}:r={spec.fps}:d={spec.duration_s:g}[v0]"
+    canvas = f"color=c={_color(spec.background)}:s={width}x{height}:r={spec.fps}:d={spec.duration_s:g},format=rgb24[v0]"
     layers = _scene_layers(spec)
     chain = [f"[v{index}]{layer}[v{index + 1}]" for index, layer in enumerate(layers)]
-    return [canvas, *_logo_sources(spec), *chain, f"[v{len(layers)}]format={pixels}[vout]"]
+    return [canvas, *_logo_sources(spec), *chain, f"[v{len(layers)}]{finish}[vout]"]
 
 
 def build_filter_graph(spec: FilmSpec, track: Track | None = None) -> str:
@@ -69,7 +84,7 @@ def build_filter_graph(spec: FilmSpec, track: Track | None = None) -> str:
         sound = tone(spec.duration_s, spec.audio_lufs)
     else:
         sound = [f"[{0 if spec.logo is None else 1}:a:0]{track.filters}[aout]"]
-    return ";".join([*_picture(spec, "yuv420p"), *sound])
+    return ";".join([*_picture(spec, video_filter(*spec.size)), *sound])
 
 
 def _start_command(spec: FilmSpec) -> list[str]:
@@ -101,8 +116,17 @@ def build_command(
 
 def build_still_command(spec: FilmSpec, frame: Span, out: Path, size: Size) -> list[str]:
     spec = spec.scaled(size.scale)
-    command = [*_start_command(spec), "-filter_complex", ";".join(_picture(spec, "rgb24")), "-map", "[vout]"]
+    command = [*_start_command(spec), "-filter_complex", ";".join(_picture(spec, "format=rgb24")), "-map", "[vout]"]
     return [*command, "-ss", f"{frame.start:.6f}", "-frames:v", "1", "-update", "1", str(out)]
+
+
+def _save_logo(source: Path, folder: Path) -> None:
+    """Save the logo as PNG. ffmpeg would repeat a damaged file for ever and cannot repeat a GIF at all."""
+    shutil.copyfile(source, folder / "logo")
+    command = ["ffmpeg", "-loglevel", "error", "-i", "logo", "-frames:v", "1", LOGO_FILE]
+    result = subprocess.run(command, cwd=folder, stdin=subprocess.DEVNULL, capture_output=True, check=False)
+    if result.returncode != 0 or not (folder / LOGO_FILE).is_file():
+        raise ValueError(f"cannot read the logo {source.name}, save it as PNG")
 
 
 def _collect_inputs(spec: FilmSpec, root: Path, folder: Path) -> None:
@@ -110,7 +134,7 @@ def _collect_inputs(spec: FilmSpec, root: Path, folder: Path) -> None:
     for source, name in spec.fonts.items():
         shutil.copyfile(root / source, folder / name)
     if spec.logo is not None:
-        shutil.copyfile(root / spec.logo, folder / LOGO_FILE)
+        _save_logo(root / spec.logo, folder)
     for scene_index, scene in enumerate(spec.scenes):
         for line_index, line in enumerate(scene.lines):
             (folder / _line_file(scene_index, line_index)).write_text(line, encoding="utf-8")
@@ -118,7 +142,9 @@ def _collect_inputs(spec: FilmSpec, root: Path, folder: Path) -> None:
 
 def render(spec: FilmSpec, root: Path, out: Path, size: Size, quality: Quality, span: Span | None = None) -> Path:
     track = prepare(spec.audio, root, spec.duration_s, spec.audio_lufs) if spec.audio else None
-    return _run(spec, root, build_command(spec, out.resolve(), size, quality, span, track), out.resolve())
+    with replacing(out) as target:
+        _run(spec, root, build_command(spec, target, size, quality, span, track), target)
+    return out.resolve()
 
 
 def still(spec: FilmSpec, root: Path, frame: Span, out: Path, size: Size) -> Path:

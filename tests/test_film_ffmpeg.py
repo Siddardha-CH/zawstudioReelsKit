@@ -1,21 +1,34 @@
+import re
+import tempfile
 import unittest
+from itertools import pairwise
 from pathlib import Path
+from subprocess import CompletedProcess
+from unittest import mock
 
 from reelskit.delivery.profiles import QUALITIES, SIZES
 from reelskit.delivery.timing import Span
+from reelskit.film import ffmpeg
 from reelskit.film.ffmpeg import LINE_SPACING, build_command, build_filter_graph, build_still_command
 from reelskit.film.providers import get_provider
 from reelskit.film.soundtrack import Track
-from support import film_spec, scene
+from reelskit.standards import FRAME_RATES
+from support import film_spec, scene, touch
 
 LOGO = {"x": 340, "y": 560, "w": 400}
+
+
+def scenes_by_frame(graph: str, frames: int) -> list[list[int]]:
+    """Return the numbers of the scenes whose text each frame shows."""
+    windows = re.findall(r"scene(\d+)_line0[^;]*enable=gte\(n\\,(\d+)\)\*lt\(n\\,(\d+)\)", graph)
+    return [[int(scene) for scene, first, after in windows if int(first) <= n < int(after)] for n in range(frames)]
 
 
 class FilterGraphTests(unittest.TestCase):
     def test_expressions_escape_commas_and_audio_is_normalized(self) -> None:
         graph = build_filter_graph(film_spec())
         self.assertIn("clip((t-0)/0.4\\,0\\,1)", graph)
-        self.assertIn("between(t\\,4\\,10)", graph)
+        self.assertIn("gte(n\\,120)*lt(n\\,300)", graph)
         self.assertIn("loudnorm=I=-14", graph)
         self.assertIn("[vout]", graph)
 
@@ -48,13 +61,45 @@ class FilterGraphTests(unittest.TestCase):
     def test_box_is_drawn_only_during_its_scene(self) -> None:
         box = {"x": 130, "y": 620, "w": 140, "h": 8, "color": "#2563EB"}
         graph = build_filter_graph(film_spec(scenes=[scene(start=1, end=3, boxes=[box])]))
-        self.assertIn("drawbox=x=130:y=620:w=140:h=8:color=0x2563EB:t=fill:enable=between(t\\,1\\,3)", graph)
+        self.assertIn("drawbox=x=130:y=620:w=140:h=8:color=0x2563EB:t=fill:enable=gte(n\\,30)*lt(n\\,90)", graph)
+
+    def test_every_frame_shows_exactly_one_of_the_scenes_that_touch(self) -> None:
+        for cuts in ((0, 0.1, 0.7, 1.1, 1.5, 3), (0, 1 / 3, 2 / 3, 4 / 3, 11 / 3), (0, 0.333, 2.9999, 100 / 3, 177.7)):
+            for fps in FRAME_RATES:
+                with self.subTest(cuts=cuts, fps=fps):
+                    scenes = [scene(start=start, end=end) for start, end in pairwise(cuts)]
+                    graph = build_filter_graph(film_spec(duration_s=cuts[-1], fps=fps, scenes=scenes))
+                    frames = round(cuts[-1] * fps)
+                    expected = [
+                        [index for index, (start, end) in enumerate(pairwise(cuts)) if start <= frame / fps < end]
+                        for frame in range(frames)
+                    ]
+                    self.assertEqual(scenes_by_frame(graph, frames), expected)
+                    self.assertEqual({len(shown) for shown in expected}, {1})
+
+    def test_scene_edges_ignore_errors_of_computed_seconds(self) -> None:
+        scenes = [scene(end=0.1 + 0.2), scene(start=0.1 + 0.2, end=1.1 + 2.2), scene(start=1.1 + 2.2, end=4)]
+        shown = scenes_by_frame(build_filter_graph(film_spec(duration_s=4, scenes=scenes)), 120)
+        self.assertEqual(shown, [[0]] * 9 + [[1]] * 90 + [[2]] * 21)
+
+    def test_text_fades_in_only_when_the_fade_is_longer_than_a_frame(self) -> None:
+        for fade, curve in ((0, None), (0.01, None), (1 / 30, None), (0.05, "alpha=clip((t-1.5)/0.05\\,0\\,1):")):
+            with self.subTest(fade_s=fade):
+                graph = build_filter_graph(film_spec(scenes=[scene(start=1.5, end=3, fade_s=fade)]))
+                self.assertIn(curve or "drawtext", graph)
+                self.assertEqual("alpha" in graph, curve is not None)
+
+    def test_every_layer_is_drawn_in_rgb(self) -> None:
+        graph = build_filter_graph(film_spec(logo="brand/logo.png", scenes=[scene(logo=LOGO)]))
+        self.assertIn("color=c=0x0B0B0F:s=1080x1920:r=30:d=15,format=rgb24[v0]", graph)
+        self.assertRegex(graph, r"overlay=[^;]*:format=rgb\[v1\]")
+        self.assertIn("[v2]scale=1080:1920:out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=", graph)
 
     def test_logo_is_scaled_and_overlaid(self) -> None:
         graph = build_filter_graph(film_spec(logo="brand/logo.png", scenes=[scene(end=4, logo=LOGO)]))
         self.assertIn("[0:v]split=1[src0]", graph)
         self.assertIn("[src0]scale=400:-1,format=rgba[lg0]", graph)
-        self.assertIn("overlay=x=340:y=560:enable=between(t\\,0\\,4)", graph)
+        self.assertIn("overlay=x=340:y=560:enable=gte(n\\,0)*lt(n\\,120)", graph)
 
     def test_scene_logo_without_a_file_is_refused(self) -> None:
         with self.assertRaisesRegex(ValueError, "no logo file"):
@@ -86,12 +131,22 @@ class CommandTests(unittest.TestCase):
         joined = " ".join(command)
         for part in ("s=2160x3840", "format=rgb24[vout]", "-ss 2.500000 -frames:v 1"):
             self.assertIn(part, joined)
-        for part in ("libx264", "aout", "yuv420p"):
+        for part in ("libx264", "aout", "yuv420p", "bt709"):
             self.assertNotIn(part, joined)
 
     def test_logo_input_is_added_only_when_needed(self) -> None:
         self.assertNotIn("-loop", build_command(film_spec(), Path("out.mp4")))
         self.assertIn("-loop", build_command(film_spec(logo="brand/logo.png"), Path("out.mp4")))
+
+    def test_logo_that_ffmpeg_cannot_read_stops_the_render(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            touch(root / "brand/a.png", b"not a picture")
+            folder = touch(root / "inputs/logo").parent
+            for code in (0, 1):
+                failed = mock.patch("subprocess.run", return_value=CompletedProcess([], code))
+                with self.subTest(code=code), failed, self.assertRaisesRegex(ValueError, "cannot read the logo a.png"):
+                    ffmpeg._save_logo(root / "brand/a.png", folder)
 
 
 class ProviderTests(unittest.TestCase):

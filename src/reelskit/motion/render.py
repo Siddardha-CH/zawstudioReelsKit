@@ -1,21 +1,27 @@
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import importlib.util
 import math
 import queue
-import runpy
 import shutil
+import signal
 import subprocess
 import tempfile
 import threading
+import time
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import BinaryIO, cast
+from urllib.parse import quote
 
-from reelskit.delivery.encoding import video_arguments
+from reelskit.delivery.encoding import video_arguments, video_filter
+from reelskit.delivery.output import replacing
 from reelskit.delivery.profiles import QUALITIES, SIZES, Quality, Size, Zones
 from reelskit.delivery.timing import Span
 from reelskit.motion.camera import Camera, MotionError
+from reelskit.motion.score import run_score
 from reelskit.motion.server import serve
 from reelskit.motion.spec import MotionSpec
 from reelskit.standards import SAFE_MARGIN
@@ -23,14 +29,72 @@ from reelskit.standards import SAFE_MARGIN
 PACKAGES = ("numpy", "scipy", "playwright")
 PACKAGES_FIX = 'python -m pip install -e ".[motion]"'
 CHUNK_FRAMES = 24
+POLL_S = 0.1
+INTERRUPT_GRACE_S = 0.5
+STOP_LIMIT_S = 3.0
+REMOVE_ATTEMPTS = 10
 FFMPEG = ["ffmpeg", "-v", "error", "-y"]
 ZONE_COLOR = "color=red@0.35:t=fill"
 
+type LengthReport = Callable[[float | None], None]
+
+
+@contextlib.contextmanager
+def _shielded() -> Iterator[None]:
+    """Hold Ctrl+C back until the block ends, so that pressing it again cannot break a cleanup that has begun."""
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    held: list[int] = []
+    previous = signal.signal(signal.SIGINT, lambda number, _: held.append(number))
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGINT, previous or signal.SIG_DFL)
+    if held:
+        signal.raise_signal(signal.SIGINT)
+
+
+def _await_interrupt() -> None:
+    """Ctrl+C also ends ffmpeg and the browsers, so their failure can be seen before the interrupt that explains it."""
+    time.sleep(INTERRUPT_GRACE_S)
+
+
+@contextlib.contextmanager
+def _ffmpeg(command: list[str], stdin: int | None = None) -> Iterator[subprocess.Popen[bytes]]:
+    """Run ffmpeg. An error or a stop in the block ends the process first, so it holds no file afterwards."""
+    with subprocess.Popen(command, stdin=stdin, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE) as process:
+        try:
+            yield process
+        except BaseException:
+            with _shielded():
+                process.kill()
+                process.wait()
+                if process.stdin is not None:
+                    with contextlib.suppress(OSError):
+                        process.stdin.close()
+            raise
+
+
+def _errors(
+    process: subprocess.Popen[bytes], data: bytes | None = None, check: Callable[[], None] = lambda: None
+) -> str:
+    """Wait for ffmpeg and return its messages. Short steps, because Windows cannot interrupt one long wait."""
+    while True:
+        try:
+            _, errors = process.communicate(data, timeout=POLL_S)
+            return errors.decode("utf-8", "replace").strip()[-1500:]
+        except subprocess.TimeoutExpired:
+            data = None
+            check()
+
 
 def _run(command: list[str], data: bytes | None = None) -> None:
-    result = subprocess.run(command, input=data, capture_output=True, check=False)
-    if result.returncode != 0:
-        raise MotionError(result.stderr.decode("utf-8", "replace").strip()[-1500:] or "ffmpeg failed")
+    with _ffmpeg(command, stdin=None if data is None else subprocess.PIPE) as process:
+        errors = _errors(process, data)
+    if process.returncode != 0:
+        _await_interrupt()
+        raise MotionError(errors or "ffmpeg failed")
 
 
 def packages_fix() -> str:
@@ -48,25 +112,107 @@ def _require_tools() -> None:
         raise MotionError("ffmpeg was not found in PATH")
 
 
-def _encode_chunk(camera: Camera, frames: range, spec: MotionSpec, target: Path) -> None:
-    """Capture a run of frames and average their shutter samples into a near-lossless segment."""
+def _page_url(base: str, spec: MotionSpec) -> str:
+    """Return the address of the film page. Signs such as ``#`` and ``%`` in a folder name have a meaning in a URL."""
+    return f"{base}/{quote(Path(spec.page).as_posix())}"
+
+
+class _Stop:
+    """Stop signal for the workers. Each one gets it as KeyboardInterrupt, as if Ctrl+C had reached its own thread."""
+
+    def __init__(self) -> None:
+        self._requested = threading.Event()
+        self._loops: set[asyncio.AbstractEventLoop] = set()
+
+    def request(self) -> None:
+        self._requested.set()
+        for loop in tuple(self._loops):
+            with contextlib.suppress(RuntimeError):
+                loop.call_soon_threadsafe(self._interrupt, loop)
+
+    def check(self) -> None:
+        if self._requested.is_set():
+            raise KeyboardInterrupt
+
+    @contextlib.contextmanager
+    def reaching(self, loop: asyncio.AbstractEventLoop) -> Iterator[None]:
+        """Let the signal also end a wait for the browser, because a slow page can hold it for a long time."""
+        self._loops.add(loop)
+        try:
+            self.check()
+            yield
+        finally:
+            self._loops.discard(loop)
+
+    def _interrupt(self, loop: asyncio.AbstractEventLoop) -> None:
+        if loop in self._loops:
+            raise KeyboardInterrupt
+
+
+def _supervise(threads: list[threading.Thread], stop: _Stop) -> None:
+    """Wait for the workers. An interrupt of the wait stops them and lets them close their files and browsers first."""
+    try:
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            while thread.is_alive():
+                thread.join(POLL_S)
+    finally:
+        with _shielded():
+            stop.request()
+            deadline = time.monotonic() + STOP_LIMIT_S
+            for thread in threads:
+                if thread.is_alive():
+                    thread.join(max(0.0, deadline - time.monotonic()))
+
+
+def _encode_chunk(camera: Camera, frames: range, spec: MotionSpec, target: Path, stop: _Stop) -> None:
+    """Capture a run of frames and average their shutter samples into a near-lossless segment.
+
+    When ffmpeg ends early, the pipe breaks. The capture then stops and the message of ffmpeg is the one to show.
+    """
     count = spec.samples
     blend = f"tmix=frames={count},select='eq(mod(n,{count}),{count - 1})'," if count > 1 else ""
     command = [*FFMPEG, "-f", "image2pipe", "-c:v", "mjpeg", "-framerate", str(spec.fps), "-i", "-"]
     command += ["-vf", f"{blend}setpts=N/({spec.fps}*TB),format=yuv444p", "-fps_mode", "passthrough"]
     command += ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "6", str(target)]
-    with subprocess.Popen(command, stdin=subprocess.PIPE, stderr=subprocess.PIPE) as process:
+    with _ffmpeg(command, stdin=subprocess.PIPE) as process:
         pipe = cast(BinaryIO, process.stdin)
-        with contextlib.suppress(BrokenPipeError):
-            for frame in frames:
-                pipe.write(b"".join(camera.expose(spec.sample_times(frame))))
-        _, errors = process.communicate()
+        for frame in frames:
+            stop.check()
+            samples = b"".join(camera.expose(spec.sample_times(frame)))
+            try:
+                pipe.write(samples)
+            except OSError:
+                break
+        errors = _errors(process, check=stop.check)
     if process.returncode != 0:
-        raise MotionError(errors.decode("utf-8", "replace")[-1500:])
+        raise MotionError(errors)
 
 
-def _capture(spec: MotionSpec, frames: range, root: Path, folder: Path, workers: int, scale: float) -> list[Path]:
-    """Render the frames with several browsers that pull small chunks from a shared queue."""
+def _segment_list(folder: Path, segments: list[Path]) -> Path:
+    """List the segments for the concat demuxer by name, so quotes and letters in the folder path don't matter.
+
+    ffmpeg reads the names relative to the list, and the segments are in the same folder.
+    """
+    listing = folder / "segments.txt"
+    listing.write_text("".join(f"file '{segment.name}'\n" for segment in segments), encoding="utf-8")
+    return listing
+
+
+def _capture(
+    spec: MotionSpec,
+    frames: range,
+    root: Path,
+    folder: Path,
+    workers: int,
+    scale: float,
+    on_length: LengthReport | None = None,
+) -> list[Path]:
+    """Render the frames with several browsers that pull small chunks from a shared queue.
+
+    The browser that draws the first frame reports the length of the page before it starts.
+    """
     from playwright.sync_api import sync_playwright
 
     chunks = [frames[start : start + CHUNK_FRAMES] for start in range(0, len(frames), CHUNK_FRAMES)]
@@ -75,28 +221,50 @@ def _capture(spec: MotionSpec, frames: range, root: Path, folder: Path, workers:
     for job in zip(chunks, targets, strict=True):
         jobs.put(job)
     failures: list[Exception] = []
+    stop = _Stop()
 
     def work(url: str) -> None:
         try:
-            with sync_playwright() as playwright:
+            with sync_playwright() as playwright, stop.reaching(asyncio.get_running_loop()):
                 camera = Camera(playwright, url, spec, scale)
                 with contextlib.suppress(queue.Empty):
-                    while not failures:
+                    while True:
                         chunk, target = jobs.get_nowait()
-                        _encode_chunk(camera, chunk, spec, target)
+                        if on_length is not None and chunk.start == frames.start:
+                            on_length(camera.film_length())
+                        _encode_chunk(camera, chunk, spec, target, stop)
                 camera.close()
+        except KeyboardInterrupt:
+            return
         except Exception as error:
             failures.append(error)
+            stop.request()
 
     with serve(root) as base:
-        threads = [threading.Thread(target=work, args=(f"{base}/{spec.page}",)) for _ in range(workers)]
-        for thread in threads:
-            thread.start()
-        for thread in threads:
-            thread.join()
-    if failures:
-        raise MotionError(str(failures[0])) from failures[0]
+        url = _page_url(base, spec)
+        _supervise([threading.Thread(target=work, args=(url,), daemon=True) for _ in range(workers)], stop)
+        if failures:
+            _await_interrupt()
+            raise MotionError(str(failures[0])) from failures[0]
     return targets
+
+
+@contextlib.contextmanager
+def _render_folder() -> Iterator[str]:
+    """Temporary folder of one render. A file that cannot be removed must not replace the reason of a failure.
+
+    An ffmpeg that was started through a launcher can hold its file for a moment after the launcher has ended.
+    """
+    folder = tempfile.TemporaryDirectory(prefix="reels-", ignore_cleanup_errors=True)
+    try:
+        yield folder.name
+    finally:
+        with _shielded():
+            for _ in range(REMOVE_ATTEMPTS):
+                folder.cleanup()
+                if not Path(folder.name).exists():
+                    break
+                time.sleep(POLL_S)
 
 
 def _compose_score(spec: MotionSpec, root: Path, target: Path) -> Path | None:
@@ -104,11 +272,11 @@ def _compose_score(spec: MotionSpec, root: Path, target: Path) -> Path | None:
         return None
     from reelskit.sound.mix import write_wav
 
-    sound = runpy.run_path(str(root / spec.score))["compose"]()
+    sound = run_score(root / spec.score, spec.score)
     try:
         return write_wav(target, sound)
-    except ValueError as error:
-        raise ValueError(f"compose() in {spec.score}: {error}") from None
+    except (TypeError, ValueError) as error:
+        raise ValueError(f"compose() in {spec.score} returns no usable sound: {error}") from None
 
 
 def render(
@@ -120,24 +288,20 @@ def render(
     quality: Quality = QUALITIES["standard"],
     workers: int = 6,
     span: Span | None = None,
+    on_length: LengthReport | None = None,
 ) -> Path:
     """Render the animated film, or one span of it, with its soundtrack to a social-ready MP4."""
     _require_tools()
     span = span or Span(0, spec.frames, spec.fps)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="reels-") as temporary:
+    with replacing(out) as target, _render_folder() as temporary:
         folder = Path(temporary)
         audio = _compose_score(spec, root, folder / "score.wav")
-        segments = _capture(spec, span.frames, root, folder, workers, size.scale)
-        listing = folder / "segments.txt"
-        listing.write_text("".join(f"file '{segment.as_posix()}'\n" for segment in segments), encoding="utf-8")
-        command = [*FFMPEG, "-f", "concat", "-safe", "0", "-i", str(listing)]
+        segments = _capture(spec, span.frames, root, folder, workers, size.scale, on_length)
+        command = [*FFMPEG, "-f", "concat", "-safe", "0", "-i", str(_segment_list(folder, segments))]
         if audio is not None:
             command += ["-ss", f"{span.start:.6f}", "-i", str(audio), "-c:a", "aac", "-b:a", "320k", "-ar", "48000"]
-        picture = f"scale={size.width}:{size.height}:out_color_matrix=bt709:out_range=tv,format=yuv420p"
-        command += ["-vf", picture, *video_arguments(spec.fps, size, quality)]
-        command += ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]
-        command += ["-t", f"{span.duration:.6f}", "-movflags", "+faststart", str(out)]
+        command += ["-vf", video_filter(size.width, size.height), *video_arguments(spec.fps, size, quality)]
+        command += ["-t", f"{span.duration:.6f}", "-movflags", "+faststart", str(target)]
         _run(command)
     return out
 
@@ -148,7 +312,7 @@ def still(spec: MotionSpec, root: Path, second: float, out: Path, size: Size) ->
     from playwright.sync_api import sync_playwright
 
     with serve(root) as base, sync_playwright() as playwright:
-        camera = Camera(playwright, f"{base}/{spec.page}", spec, size.scale)
+        camera = Camera(playwright, _page_url(base, spec), spec, size.scale)
         picture = camera.photograph(second)
         camera.close()
     out.write_bytes(picture)
@@ -176,7 +340,7 @@ def contact_sheet(
 
     out.parent.mkdir(parents=True, exist_ok=True)
     with serve(root) as base, sync_playwright() as playwright:
-        camera = Camera(playwright, f"{base}/{spec.page}", spec)
+        camera = Camera(playwright, _page_url(base, spec), spec)
         shots = [camera.shoot(time) for time in times]
         camera.close()
     shade = _zone_filter(zones) if zones else ""

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -37,7 +37,10 @@ class Choice:
 
 @dataclass(frozen=True, slots=True)
 class Settings:
-    """Final render settings. The sources say where the frame rate and the size came from."""
+    """Final render settings. The sources say where the frame rate and the size came from.
+
+    ``footage_warnings`` names the recordings that the recommendation could not use.
+    """
 
     fps: int
     size: Size
@@ -45,6 +48,7 @@ class Settings:
     platform: Platform
     fps_source: str
     size_source: str
+    footage_warnings: tuple[str, ...] = ()
 
     def __str__(self) -> str:
         return f"{self.fps} fps ({self.fps_source}), {self.size} ({self.size_source}), {self.quality.name} quality"
@@ -61,8 +65,7 @@ def engine_file(project: Path) -> Path | None:
 
 
 def _content(config: Mapping[str, Any]) -> Content | None:
-    name = config.get("content", AUTO)
-    return None if name == AUTO else pick(CONTENT, str(name), "content")
+    return pick({AUTO: None, **CONTENT}, str(config.get("content", AUTO)), "content")
 
 
 def target_platform(config: Mapping[str, Any]) -> Platform:
@@ -75,7 +78,7 @@ def problems(config: Mapping[str, Any]) -> list[str]:
     if config.get("fps", AUTO) not in (AUTO, *FRAME_RATES):
         found.append(f"fps must be one of: {AUTO}, {', '.join(map(str, FRAME_RATES))}")
     for check in (
-        lambda: parse_size(config.get("resolution", AUTO)),
+        lambda: parse_size(config.get("resolution", AUTO), "resolution"),
         lambda: _content(config),
         lambda: target_platform(config),
         lambda: pick(QUALITIES, str(config.get("quality", "standard")), "quality"),
@@ -90,7 +93,9 @@ def problems(config: Mapping[str, Any]) -> list[str]:
 def recommend(project: Path, content: str | None = None, platform: str | None = None) -> Advice:
     config = read_json(project / "data" / "reel.json")
     config |= {key: value for key, value in (("content", content), ("platform", platform)) if value is not None}
-    return advise(_content(config), target_platform(config), scan(project / "video"))
+    footage = scan(project / "video")
+    advice = advise(_content(config), target_platform(config), footage.clips)
+    return replace(advice, footage_warnings=footage.warnings)
 
 
 def _first(*options: tuple[Any, str]) -> tuple[Any, str]:
@@ -125,4 +130,5 @@ def resolve(project: Path, choice: Choice, advice: Advice | None = None) -> Sett
         advice = advice or recommend(project)
         fps, fps_source = _first((fps, fps_source), (advice.fps, "recommended"))
         size, size_source = _first((size, size_source), (advice.size, "recommended"))
-    return Settings(int(fps), size, quality, target_platform(config), fps_source, size_source)
+    warnings = advice.footage_warnings if advice else ()
+    return Settings(int(fps), size, quality, target_platform(config), fps_source, size_source, warnings)

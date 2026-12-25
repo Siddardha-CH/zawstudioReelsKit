@@ -95,6 +95,17 @@ reels render templates/project --quality draft --out work/sample.mp4
 
 In every new terminal, run the `activate` line again before you use `reels`.
 
+### Your first film
+
+A new project already has a short sample film, so you can render it at once:
+
+```sh
+reels init summer-in-gdansk
+reels render work/projects/summer-in-gdansk
+```
+
+Then fill in `brief.md`, change the animation in `film/` and run `reels check work/projects/summer-in-gdansk` before the next render.
+
 ## Examples
 
 Two finished films show how scenes, sound and settings work together: a text film and an animated film with its own music. Both render with one command and are free to reuse. See [examples](examples/README.md).
@@ -108,7 +119,7 @@ reels render examples/animated-film
 | Command | What it does |
 |---|---|
 | `reels doctor` | checks what your computer needs to render films |
-| `reels init <name>` | creates a new project in `work/projects/` |
+| `reels init <name>` | creates a new project with a sample film in `work/projects/` |
 | `reels check <project>` | checks the settings, the safe margins and the places that apps cover |
 | `reels recommend <project>` | suggests fps and size, with reasons |
 | `reels profiles` | lists the content, size, quality and platform choices |

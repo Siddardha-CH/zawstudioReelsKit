@@ -1,20 +1,25 @@
 import contextlib
 import io
 import json
+import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
 from unittest import mock
 
+from reelskit import doctor
 from reelskit.cli import console
 from reelskit.cli.app import main
+from reelskit.delivery.profiles import PLATFORMS
 from reelskit.delivery.timing import Span
 from reelskit.film.providers import FfmpegProvider
 from reelskit.integrations.events import Event, EventLog
+from reelskit.motion.render import LengthReport
 from reelskit.project import workspace
 from reelskit.sound.loudness import NoSoundTrackError
-from support import scene, touch
+from support import scene, tiny_font, touch
 
 
 class CommandTests(unittest.TestCase):
@@ -33,6 +38,44 @@ class CommandTests(unittest.TestCase):
     def test_init_accepts_another_projects_folder(self) -> None:
         self.assertEqual(main(["init", "test-reel", "--projects-root", "elsewhere"]), 0)
         self.assertEqual([path.name for path in Path().iterdir()], ["elsewhere"])
+
+    def init_steps(self, *options: str, packages: bool = True) -> list[str]:
+        """Create a project and return the steps that the message names, without their numbers."""
+        finding = doctor.Finding("packages", packages, "")
+        with mock.patch.object(doctor, "check_packages", return_value=finding):
+            self.assertEqual(main(["init", "reel", *options]), 0)
+        lines = self.output.getvalue().partition("Next steps:\n")[2].splitlines()
+        return [line.removeprefix(f"  {number}. ") for number, line in enumerate(lines, 1)]
+
+    def test_init_names_the_steps_to_a_film(self) -> None:
+        self.assertEqual(
+            self.init_steps(),
+            [
+                "run `reels render work/projects/reel`",
+                "fill in brief.md and change the animation in film/",
+                "run `reels check work/projects/reel` before the next render",
+            ],
+        )
+
+    def test_init_starts_with_the_doctor_without_the_motion_packages(self) -> None:
+        steps = self.init_steps("--projects-root", "my films", packages=False)
+        self.assertIn("run `reels doctor`", steps[0])
+        self.assertEqual(steps[1], 'run `reels render "my films/reel"`')
+
+    def test_init_outside_the_current_folder_says_where_to_run_reels(self) -> None:
+        Path("here").mkdir()
+        with contextlib.chdir("here"):
+            steps = self.init_steps("--projects-root", "../there")
+        folder = steps[0].removeprefix("open a terminal in ").partition(", because")[0]
+        self.assertEqual(steps[1], "run `reels render reel`")
+        with contextlib.chdir(folder):
+            self.assertEqual(main(["check", "reel"]), 0)
+
+    def test_check_warns_and_passes_without_a_film_file(self) -> None:
+        self.init_steps()
+        (workspace.PROJECTS / "reel" / "data" / "motion.json").unlink()
+        self.assertEqual(main(["check", str(workspace.PROJECTS / "reel")]), 0)
+        self.assertIn("[WARN] no film to render yet", self.output.getvalue() + self.errors.getvalue())
 
     def test_check_fails_for_a_missing_project(self) -> None:
         self.assertEqual(main(["check", "missing"]), 1)
@@ -62,6 +105,53 @@ class CommandTests(unittest.TestCase):
                 self.assertEqual(main(["frames", "reel", "--at", "1", value]), 2)
         self.assertEqual(self.errors.getvalue().count("outside the film, choose a moment from 0 to less than 4 s"), 4)
 
+    def test_render_cover_and_frames_refuse_the_same_projects(self) -> None:
+        page = touch(Path("page.html")).name
+        good = {"page": page, "duration": 4}
+        for motion, reel, message in (
+            (None, {}, "no motion.json or film.json in "),
+            (good | {"page": "none.html"}, {}, "motion.json: missing file none.html"),
+            (good | {"score": "none.py"}, {}, "motion.json: missing file none.py"),
+            (good | {"width": 720}, {}, "motion.json: width and height must be 1080 x 1920"),
+            (good | {"fps": 29}, {}, "motion.json: fps must be one of: "),
+            (good | {"duration": "4"}, {}, "motion.json: duration must be a number"),
+            (good, {"fps": 29}, "reel.json: fps must be one of: "),
+            (good, {"resolution": "9k"}, "reel.json: unknown resolution '9k'"),
+            (good, {"quality": "best"}, "reel.json: unknown quality 'best'"),
+        ):
+            touch(Path("reel/data/reel.json"), json.dumps(reel).encode())
+            if motion is not None:
+                touch(Path("reel/data/motion.json"), json.dumps(motion).encode())
+            for command, engine in (("render", "render"), ("cover", "still"), ("frames", "contact_sheet")):
+                options = ("--at", "1") if command == "cover" else ()
+                with (
+                    self.subTest(message=message, command=command),
+                    mock.patch(f"reelskit.motion.render.{engine}") as draw,
+                    contextlib.redirect_stderr(io.StringIO()) as errors,
+                ):
+                    self.assertEqual(main([command, "reel", *options]), 2)
+                    self.assertTrue(errors.getvalue().startswith(f"[FAIL] {message}"), errors.getvalue())
+                    draw.assert_not_called()
+
+    def test_frames_explain_that_they_need_an_animated_film(self) -> None:
+        path = touch(Path("reel/data/film.json"), b"{}")
+        self.assertEqual(main(["frames", "reel"]), 2)
+        message = f"[FAIL] reels frames works only with motion.json, and {path.parent} has only film.json: "
+        self.assertTrue(self.errors.getvalue().startswith(message), self.errors.getvalue())
+        self.assertIn("`reels cover --at 1`", self.errors.getvalue())
+
+    def test_frames_use_the_zones_of_the_platform_without_reading_the_footage(self) -> None:
+        page = touch(Path("page.html")).name
+        touch(Path("reel/data/motion.json"), json.dumps({"page": page, "duration": 4}).encode())
+        touch(Path("reel/data/reel.json"), b'{"platform": "tiktok"}')
+        with (
+            mock.patch("reelskit.delivery.settings.scan") as scan,
+            mock.patch("reelskit.motion.render.contact_sheet") as sheet,
+        ):
+            self.assertEqual(main(["frames", "reel", "--zones"]), 0)
+        scan.assert_not_called()
+        self.assertEqual(sheet.call_args.args[4], PLATFORMS["tiktok"].zones)
+
     def test_cover_explains_a_wrong_moment_format_and_project(self) -> None:
         touch(Path("reel/data/motion.json"), b'{"page": "a.html", "duration": 4}')
         for project, options, message in (
@@ -72,6 +162,40 @@ class CommandTests(unittest.TestCase):
             with self.subTest(message=message):
                 self.assertEqual(main(["cover", project, *options]), 2)
                 self.assertIn(message, self.errors.getvalue())
+
+    def test_cover_refuses_a_folder(self) -> None:
+        touch(Path("reel/data/motion.json"), b'{"page": "a.html", "duration": 4}')
+        for name in ("covers", "covers.png"):
+            Path(name).mkdir()
+            with self.subTest(name=name):
+                self.assertEqual(main(["cover", "reel", "--at", "1", "--out", name]), 2)
+                message = (
+                    f"cannot save to {name}, it is a folder: give --out a file name that ends with .png, .jpg, .jpeg"
+                )
+                self.assertIn(message, self.errors.getvalue())
+
+    def test_cover_refuses_a_folder_named_like_its_grid_file(self) -> None:
+        touch(Path("reel/data/motion.json"), b'{"page": "a.html", "duration": 4}')
+        Path("cover.grid.png").mkdir()
+        self.assertEqual(main(["cover", "reel", "--at", "1", "--out", "cover.png", "--grid"]), 2)
+        self.assertIn("cannot save to cover.grid.png, it is a folder", self.errors.getvalue())
+
+    def test_frames_refuse_a_wrong_output_before_the_browser_starts(self) -> None:
+        touch(Path("a.html"))
+        touch(Path("reel/data/motion.json"), b'{"page": "a.html", "duration": 4}')
+        Path("sheets.png").mkdir()
+        with mock.patch("reelskit.motion.render.contact_sheet") as sheet:
+            for name, message in (
+                ("sheet.txt", "--out must end with .png, not 'sheet.txt'"),
+                ("sheet", "--out must end with .png, not 'sheet'"),
+                ("sheets.png", "cannot save to sheets.png, it is a folder: give --out a file name that ends with .png"),
+            ):
+                with self.subTest(name=name):
+                    self.assertEqual(main(["frames", "reel", "--out", name]), 2)
+                    self.assertIn(message, self.errors.getvalue())
+            sheet.assert_not_called()
+            self.assertEqual(main(["frames", "reel", "--out", "SHEET.PNG"]), 0)
+            self.assertEqual(sheet.call_args.args[3], Path("SHEET.PNG"))
 
     def test_render_needs_at_least_one_worker(self) -> None:
         for value in ("0", "-2", "two"):
@@ -99,6 +223,45 @@ class CommandTests(unittest.TestCase):
         self.assertIn("has motion.json and film.json, so motion.json is rendered", self.output.getvalue())
         self.assertIn("--provider works only with film.json", self.errors.getvalue())
 
+    def test_repository_commands_explain_that_they_need_a_clone(self) -> None:
+        for command in (["skills", "list"], ["skills", "sync"], ["ci", "--skip-tests"]):
+            with self.subTest(command=command[0]):
+                self.assertEqual(main(command), 2)
+        self.assertEqual(self.errors.getvalue().count("needs a clone of the repository"), 3)
+        self.assertIn(str(Path.cwd()), self.errors.getvalue())
+
+    def test_folder_with_only_personal_skills_is_not_a_clone(self) -> None:
+        touch(Path(".agents/skills/demo/SKILL.md"), b"---\nname: demo\ndescription: A personal skill\n---\n")
+        Path("projects/reel").mkdir(parents=True)
+        with contextlib.chdir("projects/reel"):
+            for command in (["skills", "list"], ["skills", "sync"], ["ci", "--skip-tests"]):
+                with self.subTest(command=command[0]):
+                    self.assertEqual(main(command), 2)
+        self.assertFalse(Path(".claude").exists())
+        self.assertFalse(Path("projects/reel/.claude").exists())
+        self.assertNotIn("A personal skill", self.output.getvalue())
+
+    def test_skills_are_found_from_a_subfolder_of_the_clone(self) -> None:
+        touch(Path(".agents/skills/demo/SKILL.md"), b"---\nname: demo\ndescription: A skill for the test\n---\n")
+        Path("src/reelskit").mkdir(parents=True)
+        Path("docs/deep").mkdir(parents=True)
+        with contextlib.chdir("docs/deep"):
+            self.assertEqual(main(["skills", "list"]), 0)
+        self.assertIn("A skill for the test", self.output.getvalue())
+
+    def test_ci_checks_the_examples_from_a_subfolder_of_the_clone(self) -> None:
+        touch(Path(".agents/skills/demo/SKILL.md"), b"---\nname: demo\ndescription: A skill for the test\n---\n")
+        Path("src/reelskit").mkdir(parents=True)
+        shutil.copytree(Path(__file__).parents[1] / "templates" / "project", "examples/demo")
+        motion = Path("examples/demo/data/motion.json")
+        spec = json.loads(motion.read_text(encoding="utf-8"))
+        spec["page"] = "examples/demo/film/index.html"
+        motion.write_text(json.dumps(spec), encoding="utf-8")
+        Path("docs").mkdir()
+        with contextlib.chdir("docs"):
+            self.assertEqual(main(["ci", "--skip-tests"]), 0)
+        self.assertIn("projects: 1 checked, all follow the rules", self.output.getvalue())
+
     def test_recommendation_explains_itself_and_respects_the_project(self) -> None:
         main(["init", "match", "--content", "sport"])
         project = str(workspace.PROJECTS / "match")
@@ -110,6 +273,42 @@ class CommandTests(unittest.TestCase):
     def test_recommend_needs_an_existing_project(self) -> None:
         self.assertEqual(main(["recommend", "missing"]), 2)
         self.assertIn("no such project", self.errors.getvalue())
+
+    def motion_project(self) -> str:
+        """Create a project with a damaged clip. The engine only creates its files."""
+        main(["init", "reel"])
+        project = workspace.PROJECTS / "reel"
+        page = touch(project / "film" / "index.html").as_posix()
+        touch(project / "data" / "motion.json", json.dumps({"page": page, "duration": 4}).encode())
+        touch(project / "video" / "broken.mp4")
+        for name, output in (("render", 2), ("still", 3)):
+            engine = mock.patch(f"reelskit.motion.render.{name}", side_effect=lambda *a, at=output, **_: touch(a[at]))
+            self.enterContext(engine)
+        self.enterContext(mock.patch("reelskit.delivery.stills.export", side_effect=lambda _, out: touch(out)))
+        return str(project)
+
+    def test_damaged_clip_is_one_warning_in_every_command_that_reads_the_footage(self) -> None:
+        project = self.motion_project()
+        failed = subprocess.CompletedProcess([], 1, "", "moov atom not found")
+        self.enterContext(mock.patch("shutil.which", return_value="tool"))
+        self.enterContext(mock.patch("subprocess.run", return_value=failed))
+        for command in (("recommend", project), ("render", project), ("cover", project, "--at", "1")):
+            with self.subTest(command=command[0]):
+                self.errors.seek(0)
+                self.errors.truncate()
+                self.assertEqual(main([*command]), 0, self.errors.getvalue())
+                broken, summary = self.errors.getvalue().splitlines()
+                self.assertTrue(broken.startswith("[WARN] video/broken.mp4 is left out of the recommendation: "))
+                self.assertTrue(summary.startswith("[WARN] no clip can be used"))
+
+    def test_settings_given_by_hand_need_no_footage_scan(self) -> None:
+        project = self.motion_project()
+        with mock.patch("reelskit.delivery.settings.scan", side_effect=RuntimeError("footage was read")) as scan:
+            self.assertEqual(main(["render", project, "--fps", "30", "--size", "1080p"]), 0, self.errors.getvalue())
+            self.assertEqual(main(["cover", project, "--at", "1", "--size", "1080p"]), 0, self.errors.getvalue())
+            scan.assert_not_called()
+            self.assertEqual(main(["render", project, "--fps", "30"]), 2)
+        self.assertEqual(self.errors.getvalue(), "[FAIL] footage was read\n")
 
     def test_profiles_list_every_choice(self) -> None:
         self.assertEqual(main(["profiles"]), 0)
@@ -135,6 +334,27 @@ class CommandTests(unittest.TestCase):
         self.assertIn("first", self.output.getvalue())
         self.assertIn("second", self.output.getvalue())
         self.assertIn("events.jsonl, line 2", self.errors.getvalue())
+
+    def test_asset_scan_names_every_skipped_file_and_its_new_place(self) -> None:
+        for name in ("loose.png", "pictures/a.txt", "photos/b.png", ".DS_Store"):
+            touch(workspace.ASSETS / name)
+        self.assertEqual(main(["assets", "scan"]), 0)
+        folders = "brand/, copy/, fonts/, music/, photos/ {} video/"
+        self.assertEqual(
+            self.errors.getvalue().splitlines(),
+            [
+                "[WARN] skipped loose.png, move it to photos/ or brand/",
+                f"[WARN] skipped pictures/a.txt, move it to {folders.format('or')}",
+                f"[WARN] 2 files have no entry, because the scan reads only {folders.format('and')}",
+            ],
+        )
+        self.assertIn("[OK] saved 1 entries.", self.output.getvalue())
+
+    def test_asset_scan_gives_no_warning_when_every_file_is_read(self) -> None:
+        touch(workspace.ASSETS / "photos" / "b.png")
+        for _ in range(2):
+            self.assertEqual(main(["assets", "scan"]), 0)
+        self.assertEqual(self.errors.getvalue(), "")
 
     def test_loudness_of_a_missing_file_fails_with_its_own_message(self) -> None:
         self.assertEqual(main(["loudness", "missing.mp4"]), 2)
@@ -171,6 +391,29 @@ class CommandTests(unittest.TestCase):
             self.assertEqual(main(["webhook", "serve", "--port", "0"]), 0)
         self.assertIn("listening on http://127.0.0.1:49152", self.output.getvalue())
 
+    def test_asset_scan_tells_what_happened_to_old_entries(self) -> None:
+        music, manifest = workspace.ASSETS / "music", workspace.ASSETS / "manifest.json"
+        for name in ("song", "theme", "lost", "empty"):
+            touch(music / f"{name}.mp3", name.encode())
+        self.assertEqual(main(["assets", "scan"]), 0)
+        content = json.loads(manifest.read_text(encoding="utf-8"))
+        for entry in content["assets"]:
+            if entry["path"] != "music/empty.mp3":
+                entry |= {"license": f"CC0 {entry['id']}", "tags": ["a", "b"]}
+        manifest.write_text(json.dumps(content), encoding="utf-8")
+        (music / "song.mp3").replace(music / "theme.mp3")
+        (music / "lost.mp3").unlink()
+        (music / "empty.mp3").unlink()
+        self.assertEqual(main(["assets", "scan"]), 0)
+        for line in ("moved: music/song.mp3 -> music/theme.mp3", "removed: music/empty.mp3", "saved 2 entries."):
+            self.assertIn(f"[OK] {line}", self.output.getvalue())
+        warnings = self.errors.getvalue().splitlines()
+        self.assertEqual(len(warnings), 2)
+        removed = "removed the old entry of music/theme.mp3 (license: CC0 music-theme; tags: a, b), another entry has"
+        self.assertIn(f"[WARN] {removed}", warnings[0])
+        self.assertIn("[WARN] the scan did not find music/lost.mp3", warnings[1])
+        self.assertIn("stays in manifest.json (license: CC0 music-lost; tags: a, b)", warnings[1])
+
     def test_events_are_empty_at_first(self) -> None:
         self.assertEqual(main(["events"]), 0)
         self.assertEqual(self.output.getvalue(), "No events.\n")
@@ -182,17 +425,24 @@ class RenderEventTests(unittest.TestCase):
         self.enterContext(contextlib.redirect_stdout(io.StringIO()))
         self.enterContext(contextlib.redirect_stderr(io.StringIO()))
         main(["init", "reel"])
+        (workspace.PROJECTS / "reel" / "data" / "motion.json").unlink()
         touch(Path("Main.ttf"))
         film = {"duration_s": 5, "size": [1080, 1920], "background": "#000000", "font": "Main.ttf"}
-        path = workspace.PROJECTS / "reel" / "data" / "film.json"
-        path.write_text(json.dumps(film | {"scenes": [scene()]}), encoding="utf-8")
+        self.data = workspace.PROJECTS / "reel" / "data"
+        (self.data / "film.json").write_text(json.dumps(film | {"scenes": [scene()]}), encoding="utf-8")
+        self.plan(5)
 
-    def render(self, outcome: Any, *options: str) -> list[dict[str, Any]]:
+    def plan(self, seconds: float) -> None:
+        path = self.data / "reel.json"
+        config = json.loads(path.read_text(encoding="utf-8")) | {"duration_s": seconds}
+        path.write_text(json.dumps(config), encoding="utf-8")
+
+    def render(self, outcome: Any, *options: str, folder: str = "") -> list[dict[str, Any]]:
         with (
             mock.patch.object(FfmpegProvider, "available", return_value=True),
             mock.patch.object(FfmpegProvider, "render", side_effect=outcome) as self.job,
         ):
-            self.code = main(["render", str(workspace.PROJECTS / "reel"), "--skip-loudness", *options])
+            self.code = main(["render", folder or str(workspace.PROJECTS / "reel"), "--skip-loudness", *options])
         return EventLog(workspace.EVENTS).read()
 
     def test_preview_goes_to_its_own_file(self) -> None:
@@ -204,6 +454,32 @@ class RenderEventTests(unittest.TestCase):
         details = events[-1]["properties"]
         self.assertEqual((details["preview"], details["from"], details["to"]), (True, 1, 3))
 
+    def test_wrong_output_stops_before_the_render_and_its_events(self) -> None:
+        for name in ("films", "films.mp4"):
+            Path(name).mkdir()
+        for name in ("film.xyz", "film", "films", "films.mp4"):
+            for preview in ((), ("--from", "1", "--to", "3")):
+                with self.subTest(name=name, preview=preview), contextlib.redirect_stderr(io.StringIO()) as errors:
+                    self.assertEqual(self.render(None, "--out", name, *preview), [])
+                    self.assertEqual(self.code, 2)
+                    self.job.assert_not_called()
+                    self.assertRegex(errors.getvalue(), r"--out must end with \.mp4|a folder: .* ends with \.mp4")
+
+    def test_output_type_in_upper_case_is_rendered(self) -> None:
+        events = self.render([touch(Path("FILM.MP4"))], "--out", "FILM.MP4")
+        self.assertEqual((self.code, events[-1]["event"]), (0, "render_finished"))
+
+    def test_project_in_the_current_folder_keeps_its_name(self) -> None:
+        self.enterContext(contextlib.chdir(workspace.PROJECTS / "reel"))
+        touch(Path("Main.ttf"))
+        touch(Path("out/reel.mp4"))
+        for folder in (".", str(Path("data", ".."))):
+            with self.subTest(folder=folder):
+                events = self.render(lambda *arguments: arguments[2], folder=folder)
+                self.assertEqual(self.code, 0)
+                self.assertEqual(self.job.call_args.args[2].name, "reel.mp4")
+                self.assertEqual(events[-1]["project"], "reel")
+
     def test_preview_refuses_the_full_file_and_a_wrong_range(self) -> None:
         full = str(workspace.PROJECTS / "reel" / "out" / "reel.mp4")
         for options in (("--from", "1", "--out", full), ("--from", "4", "--to", "9"), ("--to", "0")):
@@ -211,6 +487,55 @@ class RenderEventTests(unittest.TestCase):
                 self.assertEqual(self.render(None, *options), [])
                 self.assertEqual(self.code, 2)
                 self.job.assert_not_called()
+
+    def test_characters_missing_in_the_font_stop_the_render(self) -> None:
+        touch(Path("Main.ttf"), tiny_font("ZW"))
+        errors = io.StringIO()
+        with contextlib.redirect_stderr(errors):
+            self.assertEqual(self.render(None), [])
+        self.assertEqual(self.code, 2)
+        self.job.assert_not_called()
+        message = "characters missing in Main.ttf, use another font or change the text: A (U+0041)"
+        self.assertEqual(errors.getvalue(), f"[FAIL] scene 1: {message}\n")
+
+    def test_another_planned_length_gives_a_warning_and_the_render_goes_on(self) -> None:
+        out = touch(workspace.PROJECTS / "reel" / "out" / "reel.mp4")
+        for seconds, expected in ((5, 0), (30, 1)):
+            self.plan(seconds)
+            with self.subTest(seconds=seconds), contextlib.redirect_stderr(io.StringIO()) as errors:
+                self.render([out])
+                self.assertEqual(self.code, 0)
+                self.assertEqual(errors.getvalue().count("[WARN] different film lengths: "), expected)
+
+    def test_animated_film_names_the_length_that_its_page_reports(self) -> None:
+        out = touch(workspace.PROJECTS / "reel" / "out" / "reel.mp4")
+        page = touch(Path("page.html"))
+        film = {"page": page.as_posix(), "duration": 5}
+        (self.data / "motion.json").write_text(json.dumps(film), encoding="utf-8")
+
+        def draw(*_: Any, on_length: LengthReport, **options: Any) -> Path:
+            on_length(9)
+            return out
+
+        with (
+            mock.patch("reelskit.motion.render.render", side_effect=draw),
+            contextlib.redirect_stderr(io.StringIO()) as errors,
+        ):
+            self.assertEqual(main(["render", str(workspace.PROJECTS / "reel")]), 0)
+        self.assertEqual(
+            errors.getvalue(),
+            "[WARN] different film lengths: 5 s in reel.json (duration_s), 5 s in motion.json (duration), "
+            "9 s in the film page (duration in createFilm). "
+            "The render uses motion.json, set the same length everywhere\n",
+        )
+
+    def test_animated_film_above_the_limit_is_refused_like_a_text_film(self) -> None:
+        (self.data / "motion.json").write_text('{"page": "page.html", "duration": 600}', encoding="utf-8")
+        touch(Path("page.html"))
+        for command, code in (("check", 1), ("render", 2)):
+            with self.subTest(command), contextlib.redirect_stderr(io.StringIO()) as errors:
+                self.assertEqual(main([command, str(workspace.PROJECTS / "reel")]), code)
+                self.assertIn("[FAIL] motion.json: duration must be from 3 to 180 seconds", errors.getvalue())
 
     def test_failed_render_is_recorded_without_the_message(self) -> None:
         events = self.render([RuntimeError("ffmpeg failed: C:/Users/someone/film.mp4")])

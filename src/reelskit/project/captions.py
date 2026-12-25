@@ -8,6 +8,7 @@ from dataclasses import asdict, dataclass
 from itertools import pairwise
 from pathlib import Path
 
+from reelskit.film.font import FontError, describe, load_font
 from reelskit.schema import build, read_object
 from reelskit.standards import POLISH_READING_SPEED_CPS, READING_SPEED_CPS
 
@@ -35,8 +36,8 @@ class CaptionFile:
 
 
 def clock(second: float) -> str:
-    minutes, rest = divmod(round(second, 3), 60)
-    return f"{int(minutes)}:{rest:06.3f}"
+    minutes, rest = divmod(round(abs(second), 3), 60)
+    return f"{'-' if second < 0 else ''}{int(minutes)}:{rest:06.3f}"
 
 
 def _label(number: int, caption: Caption) -> str:
@@ -83,9 +84,15 @@ def parse_srt(text: str) -> tuple[list[Caption], list[str]]:
     return captions, problems
 
 
+def text_problems(captions: list[Caption]) -> list[str]:
+    return [f"{_label(n, caption)}: has no text" for n, caption in enumerate(captions, 1) if not caption.text.strip()]
+
+
 def timing_problems(captions: list[Caption], duration: float | None) -> list[str]:
     problems: list[str] = []
     for number, caption in enumerate(captions, start=1):
+        if caption.start < 0:
+            problems.append(f"{_label(number, caption)}: starts before the film")
         if caption.end <= caption.start:
             problems.append(f"{_label(number, caption)}: ends before it starts")
         if duration is not None and caption.end > duration:
@@ -128,6 +135,28 @@ def reading_problems(captions: list[Caption]) -> list[str]:
             )
             problems.append(f"{name}: {length} characters in {shown:.1f} s, readers need {length / limit:.1f} s")
     return problems
+
+
+def font_problems(captions: list[Caption], root: Path, files: list[str]) -> list[str]:
+    """List characters that none of the font files has, each once, with the first caption that needs one."""
+    if not captions or not files:
+        return []
+    fonts = []
+    for file in files:
+        try:
+            fonts.append(load_font(root / file))
+        except FontError as error:
+            return [f"{file} {error}, so the characters of the captions were not checked"]
+    missing: dict[str, str] = {}
+    for number, caption in enumerate(captions, start=1):
+        first, *others = (font.missing(caption.text) for font in fonts)
+        for char in first:
+            if all(char in other for other in others):
+                missing.setdefault(char, _label(number, caption))
+    if not missing:
+        return []
+    place = f", first in {next(iter(missing.values()))}"
+    return [describe(" and ".join(files), list(missing), place)]
 
 
 def load(path: Path) -> list[Caption]:

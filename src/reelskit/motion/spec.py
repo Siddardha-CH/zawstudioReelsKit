@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from reelskit.schema import SpecError, build, read_object
-from reelskit.standards import FRAME_RATES, LAYOUT_SIZE, TARGET_LUFS
+from reelskit.standards import FRAME_RATES, LAYOUT_SIZE, MAX_DURATION_S, MAX_LUFS, MIN_DURATION_S, MIN_LUFS, TARGET_LUFS
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,7 +53,13 @@ def problems(spec: MotionSpec, root: Path) -> list[str]:
         found.append("motion.json: width and height must be 1080 x 1920, choose the output with --size")
     if spec.fps not in FRAME_RATES:
         found.append(f"motion.json: fps must be one of: {', '.join(map(str, FRAME_RATES))}")
+    if not MIN_DURATION_S <= spec.duration <= MAX_DURATION_S:
+        found.append(f"motion.json: duration must be from {MIN_DURATION_S} to {MAX_DURATION_S} seconds")
+    if not MIN_LUFS <= spec.audio_lufs <= MAX_LUFS:
+        found.append(f"motion.json: audio_lufs must be from {MIN_LUFS:g} to {MAX_LUFS:g}, not {spec.audio_lufs:g}")
     for source in (spec.page, spec.score):
         if source is not None and not (root / source).is_file():
             found.append(f"motion.json: missing file {source}")
+    if spec.score is not None and Path(spec.score).suffix.lower() != ".py":
+        found.append(f"motion.json: score must be a Python file with a compose() function, not {spec.score}")
     return found

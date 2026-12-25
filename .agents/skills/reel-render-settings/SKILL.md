@@ -34,4 +34,5 @@ Goal: settings that fit the film, with a reason the user understands. The user h
 | your setting is ignored | `fps` in `motion.json` wins over `reel.json` |
 | 60 fps film looks choppy | the recording repeats frames; `reels recommend` names the clip |
 | footage looks soft | a landscape clip was enlarged; show it in a frame instead of full screen |
+| `[WARN]` names a clip | the file cannot be read and did not count; copy it again and repeat `reels recommend` |
 | 3D looks soft in 4K | the page does not call `renderer.setPixelRatio(devicePixelRatio)` |

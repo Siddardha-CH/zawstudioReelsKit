@@ -11,6 +11,7 @@ from pathlib import Path
 
 from reelskit import ci
 from reelskit.film.hyperframes import INSTALL, PROGRAM
+from reelskit.motion.camera import CHROMIUM_FIX, NOT_INSTALLED
 from reelskit.motion.render import PACKAGES, packages_fix
 from reelskit.project import workspace
 
@@ -24,8 +25,6 @@ FFMPEG_FIX = {
     "darwin": "brew install ffmpeg-full && brew link --overwrite --force ffmpeg-full",
     "linux": "sudo apt install ffmpeg",
 }
-CHROMIUM_FIX = {"linux": "playwright install --with-deps chromium"}
-CHROMIUM_FIX |= dict.fromkeys(("win32", "darwin"), "playwright install chromium")
 
 FILTERS = ("drawtext", "loudnorm", "tmix")
 ENCODERS = ("libx264", "aac")
@@ -101,7 +100,7 @@ def check_chromium(system: str) -> Finding:
             version = browser.version
             browser.close()
     except Error as error:
-        missing = "Executable doesn't exist" in str(error)
+        missing = NOT_INSTALLED in str(error)
         return Finding("chromium", False, "is not installed" if missing else "is installed but does not start", fix)
     return Finding("chromium", True, f"version {version} starts")
 
