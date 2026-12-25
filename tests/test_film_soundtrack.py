@@ -1,5 +1,6 @@
 import math
 import unittest
+from itertools import pairwise
 from pathlib import Path
 from subprocess import CompletedProcess
 from unittest import mock
@@ -86,7 +87,8 @@ class MixTests(unittest.TestCase):
 
     def test_tracks_are_added_without_changing_their_balance(self) -> None:
         arguments = self.mix(-14)[1]
-        self.assertEqual(arguments[:4], ["-i", "song.wav", "-i", "clip.wav"])
+        files = [value for name, value in pairwise(arguments) if name == "-i"]
+        self.assertEqual(files, ["song.wav", "clip.wav"])
         graph = (
             "[0:a:0]volume=0.2[t0];[1:a:0]adelay=48000S:all=1[t1];[t0][t1]amix=inputs=2:normalize=0,apad=whole_dur=10"
         )

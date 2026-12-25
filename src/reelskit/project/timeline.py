@@ -11,6 +11,7 @@ from pathlib import Path
 
 from reelskit.delivery.freshness import changed_file, inputs
 from reelskit.delivery.runner import require_ffmpeg, run_ffmpeg
+from reelskit.delivery.video_input import sound_input, video_input
 from reelskit.film import clips
 from reelskit.film.ffmpeg import soundtrack
 from reelskit.film.soundtrack import has_sound, tone
@@ -82,7 +83,7 @@ def _project_sound(spec: MotionSpec | FilmSpec, root: Path, target: Path) -> Pat
         if track is None:
             source, graph = [], ";".join(tone(spec.duration_s, spec.audio_lufs))
         else:
-            source, graph = ["-i", str(track.file)], f"[0:a:0]{track.filters}[aout]"
+            source, graph = sound_input(track.file), f"[0:a:0]{track.filters}[aout]"
         run_ffmpeg(*source, "-filter_complex", graph, "-map", "[aout]", "-t", f"{spec.duration_s:g}", target)
     return target
 
@@ -108,7 +109,7 @@ def _measure_sound(spec: MotionSpec | FilmSpec, duration: float, film: Path, rea
 def found_changes(film: Path) -> list[float]:
     """Find the cuts of a finished film. A slow fade changes too little between two frames to count."""
     filters = f"scale=180:-2,scdet=threshold={SCENE_CHANGE_SCORE},metadata=print:key=lavfi.scd.time:file=-"
-    output = run_ffmpeg("-i", film, "-map", "0:v:0", "-vf", filters, "-f", "null", "-")
+    output = run_ffmpeg(*video_input(film), "-map", "0:v:0", "-vf", filters, "-f", "null", "-")
     return [float(time) for time in _CHANGE.findall(output.decode("utf-8", "replace"))]
 
 

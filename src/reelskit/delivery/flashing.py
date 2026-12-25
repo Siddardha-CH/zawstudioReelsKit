@@ -24,6 +24,7 @@ from reelskit.delivery.output import replacing
 from reelskit.delivery.profiles import QUALITIES, SIZES
 from reelskit.delivery.stills import FORMATS
 from reelskit.delivery.timing import Span
+from reelskit.delivery.video_input import video_input
 from reelskit.standards import (
     FLASH_DARK_LUMINANCE,
     FLASH_FIELD_SHARE,
@@ -270,7 +271,7 @@ def measure(film: Path) -> Check:
 def _stream_values(film: Path, streams: str, entry: str) -> list[str]:
     """Return what ffprobe says about each of the chosen streams, for example the names of their codecs."""
     command = ["ffprobe", "-v", "error", "-select_streams", streams, "-show_entries", f"stream={entry}"]
-    result = subprocess.run([*command, "-of", "csv=p=0", str(film)], capture_output=True, check=False)
+    result = subprocess.run([*command, "-of", "csv=p=0", *video_input(film)], capture_output=True, check=False)
     return result.stdout.decode("utf-8", "replace").replace(",", " ").split()
 
 
@@ -282,7 +283,7 @@ def _refuse_hdr(film: Path) -> None:
 def _read(film: Path, rate: int) -> Generator[Frame]:
     """Yield small pictures at a constant rate. A film that ffmpeg reads only in part is an error, not a pass."""
     filters = f"scale={COLUMNS}:{ROWS}:flags=area,fps={rate},format=rgb24"
-    command = ["ffmpeg", "-nostdin", "-v", "error", "-xerror", "-i", str(film), "-map", "0:v:0", "-vf", filters]
+    command = ["ffmpeg", "-nostdin", "-v", "error", "-xerror", *video_input(film), "-map", "0:v:0", "-vf", filters]
     command += ["-f", "rawvideo", "-"]
     size = COLUMNS * ROWS * 3
     with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as process:
@@ -324,7 +325,7 @@ def save_frames(check: Check) -> list[Path]:
     numbers = sorted({frame for part in check.parts for frame in part.frames})
     chosen = "+".join(f"eq(n,{number})" for number in numbers)
     with tempfile.TemporaryDirectory(prefix="reels-flashing-") as temporary:
-        command = ["ffmpeg", "-nostdin", "-v", "error", "-i", str(check.film), "-map", "0:v:0"]
+        command = ["ffmpeg", "-nostdin", "-v", "error", *video_input(check.film), "-map", "0:v:0"]
         command += ["-vf", f"fps={rate},select='{chosen}'", "-fps_mode", "passthrough", *FORMATS[".jpg"]]
         _run([*command, "-frames:v", str(len(numbers)), str(Path(temporary) / "%d.jpg")])
         folder.mkdir(exist_ok=True)
@@ -349,7 +350,7 @@ def soften(check: Check) -> Path:
     filters = f"photosensitivity=frames={window},scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,{COLOR_TAGS}"
     out = softened_file(check.film)
     with replacing(out) as target:
-        command = ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(check.film), "-map", "0:v:0", "-map", "0:a?"]
+        command = ["ffmpeg", "-nostdin", "-v", "error", "-y", *video_input(check.film), "-map", "0:v:0", "-map", "0:a?"]
         command += ["-vf", filters, *video_arguments(fps, size, QUALITIES["standard"])]
         for number, codec in enumerate(_stream_values(check.film, "a", "codec_name")):
             command += [f"-c:a:{number}", "copy" if codec == "aac" else "aac"]

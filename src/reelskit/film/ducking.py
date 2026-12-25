@@ -14,6 +14,7 @@ from itertools import zip_longest
 from math import log10
 from pathlib import Path
 
+from reelskit.delivery.video_input import sound_input
 from reelskit.film.soundtrack import Track, chosen_part, prepare, to_target
 from reelskit.film.spec import Audio, FilmSpec
 from reelskit.sound.loudness import SILENCE_LUFS, TRUE_PEAK_DB
@@ -53,7 +54,7 @@ class Mix:
 
 def _listen(file: Path, filters: str) -> str:
     """Run filters that only measure and return what they print."""
-    command = ["ffmpeg", "-hide_banner", "-nostats", "-i", str(file), "-vn", "-af", filters, "-f", "null", "-"]
+    command = ["ffmpeg", "-hide_banner", "-nostats", *sound_input(file), "-vn", "-af", filters, "-f", "null", "-"]
     result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
     if result.returncode != 0:
         raise RuntimeError(f"ffmpeg failed: {result.stderr[-400:]}")
@@ -133,7 +134,7 @@ def _save_mix(mix: Mix, folder: Path) -> Path:
     )
     command = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"]
     for file in (mix.voice.file, mix.music.file, curve):
-        command += ["-i", str(file)]
+        command += sound_input(file)
     command += ["-filter_complex", graph, "-map", "[out]", "-t", f"{mix.duration:g}", "-c:a", "pcm_f32le", str(out)]
     result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
     if result.returncode != 0:

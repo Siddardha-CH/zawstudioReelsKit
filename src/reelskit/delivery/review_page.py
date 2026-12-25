@@ -13,6 +13,7 @@ from tempfile import TemporaryDirectory
 from reelskit.delivery.encoding import video_filter
 from reelskit.delivery.footage import Clip
 from reelskit.delivery.output import replacing
+from reelskit.delivery.video_input import video_input
 from reelskit.standards import MAX_DURATION_S, MAX_NOTE_LENGTH, MAX_NOTES, REVIEW_PAGE_MEGABYTES, REVIEW_WIDTH
 
 TEMPLATE = Path(__file__).parent / "review"
@@ -74,7 +75,7 @@ def _encode(film: Path, clip: Clip, out: Path) -> None:
     """Save a small copy without the metadata of the original. A keyframe every second makes a jump quick."""
     kbps = picture_kbps(clip.duration)
     command = [
-        *("ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(film)),
+        *("ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", *video_input(film)),
         *("-map", "0:v:0", "-map", "0:a:0?", "-map_metadata", "-1", "-map_chapters", "-1"),
         *("-vf", video_filter(*small_size(clip)), "-c:v", "libx264", "-preset", "medium", "-crf", "24"),
         *("-maxrate", f"{kbps}k", "-bufsize", f"{kbps}k", "-force_key_frames", "expr:gte(t,n_forced)"),

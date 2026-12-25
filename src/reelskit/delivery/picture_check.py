@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from reelskit.delivery.video_input import video_input
 from reelskit.schema import build
 from reelskit.standards import MAX_BLACK_S, MAX_DURATION_S, MAX_FROZEN_S, MAX_SILENT_S
 
@@ -73,7 +74,8 @@ def _analyse(film: Path) -> str:
     picture = f"scale={CHECK_WIDTH}:-2:flags=area,split[a][b];[a]{black},nullsink;[b]{frozen}"
     filled = f"aresample=async=1:first_pts=0,apad=whole_dur={MAX_DURATION_S}"
     sound = f"{filled},silencedetect=n={SILENCE_DB}dB:d={MAX_SILENT_S}"
-    command = ["ffmpeg", "-hide_banner", "-nostats", "-i", str(film), "-vf", picture, "-af", sound, "-f", "null", "-"]
+    command = ["ffmpeg", "-hide_banner", "-nostats", *video_input(film), "-vf", picture]
+    command += ["-af", sound, "-f", "null", "-"]
     result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
     if result.returncode != 0:
         raise RuntimeError(f"ffmpeg failed: {result.stderr.strip()[-400:]}")

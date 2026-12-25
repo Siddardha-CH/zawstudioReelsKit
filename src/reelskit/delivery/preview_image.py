@@ -13,6 +13,7 @@ from pathlib import Path
 
 from reelskit.delivery.file_type import refuse_folder
 from reelskit.delivery.timing import Span, choose_span
+from reelskit.delivery.video_input import video_input
 from reelskit.standards import PREVIEW_IMAGE_MB, PREVIEW_IMAGE_S
 
 WIDTHS = (540, 450, 360, 270)
@@ -280,7 +281,7 @@ def encode(source: Source, kind: Format, recipe: Recipe, encoder: str, out: Path
     Colors that must be counted come from the whole part.
     """
     command = ["ffmpeg", "-v", "error", "-y", "-abort_on", "empty_output"]
-    command += ["-ss", f"{source.offset:.6f}", "-t", f"{source.part.duration:.6f}", "-i", str(source.file)]
+    command += ["-ss", f"{source.offset:.6f}", "-t", f"{source.part.duration:.6f}", *video_input(source.file)]
     pictures = _picture_filter(source, recipe)
     if recipe.detail.colors is not None:
         palette = out.with_name("palette.png")

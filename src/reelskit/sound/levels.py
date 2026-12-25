@@ -10,6 +10,7 @@ from itertools import groupby
 from pathlib import Path
 
 from reelskit.delivery.runner import run_ffmpeg
+from reelskit.delivery.video_input import sound_input
 from reelskit.sound.loudness import TRUE_PEAK_DB
 from reelskit.standards import MIN_SILENCE_S, SILENCE_DB
 
@@ -74,7 +75,7 @@ def measure(file: Path, duration: float) -> Levels:
         "astats=metadata=1:reset=1:measure_perchannel=none:measure_overall=Peak_level+RMS_level",
         "ametadata=print:file=-",
     )
-    output = run_ffmpeg("-i", file, "-map", "0:a:0", "-af", ",".join(filters), "-f", "null", "-")
+    output = run_ffmpeg(*sound_input(file), "-map", "0:a:0", "-af", ",".join(filters), "-f", "null", "-")
     return parse_levels(output.decode("utf-8", "replace"), duration)
 
 

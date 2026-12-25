@@ -16,6 +16,7 @@ from typing import NamedTuple
 
 from reelskit.delivery.output import replacing
 from reelskit.delivery.settings import read_json
+from reelskit.delivery.video_input import video_input
 from reelskit.project.assets import sha256_file
 from reelskit.project.sources import Sources
 from reelskit.schema import SpecError, build, read_object
@@ -133,7 +134,7 @@ def next_version(folder: Path, name: str) -> Iterator[tuple[int, Path]]:
 def _length(film: Path) -> float | None:
     if shutil.which("ffprobe") is None:
         return None
-    command = ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(film)]
+    command = ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", *video_input(film)]
     result = subprocess.run(command, capture_output=True, text=True, check=False)
     try:
         return round(float(result.stdout), 2)

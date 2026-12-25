@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace
 from math import inf
 from pathlib import Path
 
+from reelskit.delivery.video_input import sound_input
 from reelskit.standards import LOUDNESS_TOLERANCE_LU, TARGET_LUFS
 
 TRUE_PEAK_DB = -1.5
@@ -63,7 +64,7 @@ def run_filters(path: Path, chain: str) -> subprocess.CompletedProcess[str]:
         raise FileNotFoundError(f"the file does not exist: {path}")
     if shutil.which("ffmpeg") is None:
         raise RuntimeError("ffmpeg was not found in PATH. Install it and try again.")
-    command = ["ffmpeg", "-hide_banner", "-nostats", "-i", str(path), "-vn", "-af", chain, "-f", "null", "-"]
+    command = ["ffmpeg", "-hide_banner", "-nostats", *sound_input(path), "-vn", "-af", chain, "-f", "null", "-"]
     result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
     if result.returncode != 0:
         if "Input #0" in result.stderr and not _AUDIO_STREAM.search(result.stderr):

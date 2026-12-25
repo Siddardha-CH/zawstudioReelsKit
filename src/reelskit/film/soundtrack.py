@@ -8,6 +8,7 @@ from math import isinf
 from pathlib import Path
 
 from reelskit import progress
+from reelskit.delivery.video_input import sound_input
 from reelskit.film.spec import Audio
 from reelskit.sound.loudness import TRUE_PEAK_DB, analyse, loudnorm, loudnorm_after
 
@@ -37,7 +38,9 @@ def tone(duration: float, lufs: float) -> list[str]:
 def _first_sound(file: Path) -> dict[str, str]:
     """Return the length of a file and the index of its first sound stream, when there is one."""
     command = ["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "format=duration:stream=index"]
-    result = subprocess.run([*command, "-of", "default=nw=1", str(file)], capture_output=True, text=True, check=False)
+    result = subprocess.run(
+        [*command, "-of", "default=nw=1", *sound_input(file)], capture_output=True, text=True, check=False
+    )
     return dict(line.split("=", 1) for line in result.stdout.splitlines()) if result.returncode == 0 else {}
 
 
@@ -55,7 +58,9 @@ def _length(file: Path) -> float:
 def _measured_length(file: Path) -> float:
     """Return the time between the first and the last packet of a sound whose file does not store its length."""
     command = ["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "packet=pts_time"]
-    result = subprocess.run([*command, "-of", "csv=p=0", str(file)], capture_output=True, text=True, check=False)
+    result = subprocess.run(
+        [*command, "-of", "csv=p=0", *sound_input(file)], capture_output=True, text=True, check=False
+    )
     times = [float(time) for time in re.findall(r"-?\d+\.\d+", result.stdout)]
     if not times:
         raise ValueError(f"cannot read the length of {file.name}, save it as WAV or MP3")
@@ -115,7 +120,7 @@ def mix(tracks: Sequence[Track], duration: float, lufs: float, out: Path) -> Tra
 
     The limiter takes away some loudness, so the gain grows until the result fits.
     """
-    inputs = [argument for track in tracks for argument in ("-i", str(track.file))]
+    inputs = [argument for track in tracks for argument in sound_input(track.file)]
     parts = [f"[{index}:a:0]{track.filters}[t{index}]" for index, track in enumerate(tracks)]
     labels = "".join(f"[t{index}]" for index, _ in enumerate(tracks))
     total = f"{labels}amix=inputs={len(tracks)}:normalize=0,apad=whole_dur={duration:g}"

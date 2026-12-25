@@ -18,6 +18,7 @@ from reelskit.delivery.footage import UnusableClipError, probe
 from reelskit.delivery.loop_preview import MARK
 from reelskit.delivery.output import replacing
 from reelskit.delivery.profiles import QUALITIES, SIZES
+from reelskit.delivery.video_input import video_input
 from reelskit.film.soundtrack import has_sound
 from reelskit.standards import (
     LOOP_CLEAR_JUMP,
@@ -163,7 +164,8 @@ def _picture_changes(film: Path, fps: float) -> list[float]:
         f"lutyuv=y={seen}:u={seen}:v={seen},signalstats,metadata=print:file=-[out]"
     )
     output = _ffmpeg(
-        *("-i", str(film), "-filter_complex", graph, "-map", "[out]"), *("-fps_mode", "passthrough", "-f", "null", "-")
+        *(*video_input(film), "-filter_complex", graph, "-map", "[out]"),
+        *("-fps_mode", "passthrough", "-f", "null", "-"),
     )
     levels = map(float, _CHANGE.findall(output.decode()))
     return [sum(planes) * 100 / 255 for planes in batched(levels, 3, strict=True)]
@@ -172,7 +174,7 @@ def _picture_changes(film: Path, fps: float) -> list[float]:
 def _picture_start(film: Path) -> float:
     """Return the time from the start of the file to its first frame. In a WebM or TS file the sound starts earlier."""
     entries = ("-show_entries", "stream=start_time:format=start_time", "-of", "json")
-    answer = json.loads(_run("ffprobe", "-select_streams", "v:0", *entries, str(film)))
+    answer = json.loads(_run("ffprobe", "-select_streams", "v:0", *entries, *video_input(film)))
     try:
         return float(answer["streams"][0]["start_time"]) - float(answer["format"]["start_time"])
     except LookupError, ValueError:
@@ -190,7 +192,7 @@ def _sound_filter(film: Path, length: int) -> str:
 
 def _samples(film: Path, length: int) -> array[int]:
     output = _ffmpeg(
-        *("-i", str(film), "-map", "0:a:0", "-af", _sound_filter(film, length)),
+        *(*video_input(film), "-map", "0:a:0", "-af", _sound_filter(film, length)),
         *("-ac", str(CHANNELS), "-f", "s16le", "-"),
     )
     return array("h", output)
@@ -240,7 +242,7 @@ def save_preview(loop: Loop, out: Path) -> Path:
     maps = ["-map", "[picture]", *([] if loop.sound == NO_SOUND else ["-map", "[sound]"])]
     with replacing(out) as target:
         _ffmpeg(
-            *("-i", str(loop.film), "-i", str(loop.film), "-filter_complex", _preview_graph(loop), *maps),
+            *(*video_input(loop.film), *video_input(loop.film), "-filter_complex", _preview_graph(loop), *maps),
             *video_arguments(loop.fps, size, QUALITIES["draft"]),
             *("-c:a", "aac", "-b:a", "320k", "-ar", str(RATE), "-metadata", f"comment={MARK}"),
             *("-movflags", "+faststart", str(target)),

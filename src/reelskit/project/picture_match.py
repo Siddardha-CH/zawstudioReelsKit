@@ -9,6 +9,7 @@ from itertools import batched, chain
 from pathlib import Path
 from typing import NamedTuple
 
+from reelskit.delivery.video_input import picture_input
 from reelskit.standards import SIMILAR_PICTURE_SHARE
 
 PICTURE_TYPES = frozenset({".avif", ".bmp", ".gif", ".jpeg", ".jpg", ".png", ".tif", ".tiff", ".webp"})
@@ -55,7 +56,7 @@ def _shrink_command(files: Sequence[Path]) -> list[str]:
     command = ["ffmpeg", "-v", "error", "-filter_complex_threads", "1"]
     graph: list[str] = []
     for index, file in enumerate(files):
-        command += ["-threads", "1", "-i", str(file)]
+        command += ["-threads", "1", *picture_input(file)]
         blend = "" if file.suffix.lower() in WITHOUT_TRANSPARENCY else "format=gbrap,premultiply=inplace=1,"
         shrink = f"{blend}scale={_SIDE}:{_SIDE}:flags=area,setsar=1,format=gbrap"
         graph.append(f"[{index}:v:0]trim=end_frame=1,{shrink},setpts=0[p{index}]")

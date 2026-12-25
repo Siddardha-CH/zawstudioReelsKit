@@ -14,6 +14,7 @@ from reelskit.delivery.encoding import video_arguments, video_filter
 from reelskit.delivery.output import replacing
 from reelskit.delivery.profiles import QUALITIES, SIZES, Quality, Size
 from reelskit.delivery.timing import Span
+from reelskit.delivery.video_input import sound_input
 from reelskit.film import clips
 from reelskit.film.captions import CaptionScene, caption_layers, with_captions
 from reelskit.film.clips import Part
@@ -129,7 +130,7 @@ def build_command(
     spec = spec.scaled(size.scale)
     command = _start_command(spec, parts)
     if track is not None:
-        command += ["-i", str(track.file)]
+        command += sound_input(track.file)
     command += ["-filter_complex", build_filter_graph(spec, track, parts), "-map", "[vout]", "-map", "[aout]"]
     command += video_arguments(spec.fps, size, quality)
     command += ["-c:a", "aac", "-b:a", "192k", "-ar", "48000"]
