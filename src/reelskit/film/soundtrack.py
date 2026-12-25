@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import subprocess
 from dataclasses import dataclass
 from math import isinf
@@ -42,7 +43,17 @@ def _length(file: Path) -> float:
     values = _first_sound(file)
     if "index" not in values:
         raise ValueError(f"cannot read any sound from {file.name}")
-    return float(values["duration"])
+    return _measured_length(file) if values["duration"] == "N/A" else float(values["duration"])
+
+
+def _measured_length(file: Path) -> float:
+    """Return the time between the first and the last packet of a sound whose file does not store its length."""
+    command = ["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "packet=pts_time"]
+    result = subprocess.run([*command, "-of", "csv=p=0", str(file)], capture_output=True, text=True, check=False)
+    times = [float(time) for time in re.findall(r"-?\d+\.\d+", result.stdout)]
+    if not times:
+        raise ValueError(f"cannot read the length of {file.name}, save it as WAV or MP3")
+    return max(times) - min(times)
 
 
 def cut(audio: Audio, length: float, duration: float) -> list[str]:

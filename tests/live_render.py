@@ -452,6 +452,16 @@ class TextFilmTests(PaletteTestCase):
         self.write("work/projects/text/data/film.json", self.film | {"audio": {"file": "song.wav", "start_s": 60}})
         self.assertIn("starts at 60 s", self.reels("render", self.project, code=2))
 
+    def test_sound_that_does_not_store_its_length_is_used(self) -> None:
+        self.track("song.wav", "anull")
+        command = ["ffmpeg", "-v", "error", "-i", str(self.root / "song.wav"), "-f", "webm", "pipe:1"]
+        (self.root / "voice.webm").write_bytes(subprocess.run(command, check=True, capture_output=True).stdout)
+        audio = {"file": "voice.webm", "start_s": 1}
+        self.write("work/projects/text/data/film.json", self.film | {"audio": audio})
+        self.assertIn("[OK] loudness", self.reels("render", self.project, "--quality", "draft"))
+        self.write("work/projects/text/data/film.json", self.film | {"audio": audio | {"start_s": 60}})
+        self.assertIn("starts at 60 s", self.reels("render", self.project, code=2))
+
     def track(self, name: str, filters: str, seconds: int = 10) -> None:
         path = self.write(name, "")
         source = f"sine=frequency=330:duration={seconds}:sample_rate=44100"
