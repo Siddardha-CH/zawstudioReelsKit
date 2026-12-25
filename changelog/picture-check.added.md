@@ -1,1 +1,0 @@
-`reels render` warns about black, frozen and silent parts of the finished film. List the ones that belong there in `allowed_parts` in `data/reel.json`, or leave the check out with `--skip-picture-check`.

@@ -30,6 +30,22 @@ This is a proposal. The order may change after the first community feedback.
 - [x] Caption import from SRT with a timing check (`reels captions`).
 - [x] Sample projects in `examples/` that go through every stage.
 
+## 0.2.1 (done)
+
+- [x] Corrections in rendering, sound, captions, assets and webhooks.
+
+## 0.3.0 (done)
+
+- [x] Text films with several texts, video clips, a voice with music and captions.
+- [x] Video clips, CSS curves, springs, `reveal` and `stagger` in animated films.
+- [x] One theme with the colors, fonts and logos of a brand.
+- [x] Captions from WebVTT and ASS, with tools to move and join them.
+- [x] Checks of margins in animated films, loudness peaks, flashing, loops and black or frozen parts.
+- [x] Beats of the music, a picture of the sound, previews as GIF, WebP and APNG.
+- [x] Saved versions, a review page for clients, credits and a report of shared files.
+- [x] Progress of a render and JSON output of every command.
+- [x] A film page reads only its own files and loads nothing from the internet without permission.
+
 ## Out of scope for now
 
 - Downloading material from social platforms. It needs a review of rights and terms for each platform.

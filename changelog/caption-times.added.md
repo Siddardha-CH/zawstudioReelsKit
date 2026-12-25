@@ -1,1 +1,0 @@
-`reels captions` changes saved captions: `--shift` and `--scale` move their times, also only `--from` a moment on, and `--merge` joins short ones. `--dry-run` shows the result, and every change keeps a backup of the old file.

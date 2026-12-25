@@ -1,1 +1,0 @@
-`reels flashing <file or project>` searches a finished film for dangerous flashing by the limits of WCAG 2.2, names the moments, saves frames of them and, with `--soften`, offers a copy with weaker flashes. It is help for the author and not a medical test.

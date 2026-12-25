@@ -3,7 +3,7 @@
 - Goal: a checklist that people save
 - Length: 10 seconds
 - Tone: direct, no jokes
-- Materials: none, only text and colour
+- Materials: none, only text and color
 - Main idea in one sentence: check three things before you post a reel
 
 | Seconds | Text | Background | Caption |

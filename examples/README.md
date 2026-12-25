@@ -4,7 +4,7 @@ Two finished films to learn from. Run the commands from the main folder of the r
 
 | Example | Engine | What it shows |
 |---|---|---|
-| [text-film](text-film/) | `ffmpeg` | scenes, fades, coloured backgrounds and captions from JSON files, without any code |
+| [text-film](text-film/) | `ffmpeg` | scenes, fades, colored backgrounds and captions from JSON files, without any code |
 | [animated-film](animated-film/) | `motion` | five animated scenes cut to the beat, music written in Python and highlighted captions |
 
 ```sh

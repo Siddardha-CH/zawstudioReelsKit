@@ -23,16 +23,19 @@
 
 ## What works
 
-- Animated films from HTML, SVG and WebGL, with motion blur
-- Simple text films with fades and a soundtrack
+- Animated films from HTML, SVG and WebGL, with motion blur and video clips
+- Text films with several texts, video clips and captions
 - 24 to 60 fps in 720p, 1080p and 4K, with a recommendation for your content
-- Original music and sound effects, mastered to −14 LUFS
-- Your own music or voice, and captions imported from SRT
-- Checks of loudness, caption timing, margins and the places that apps cover
-- Previews of one part of a film and sharp cover images
+- Original music and sound effects, or your own voice with music that goes down while you speak
+- Captions from SRT, WebVTT and ASS, with tools to move and join them
+- One look of your brand for all films
+- Checks of loudness, captions, margins, flashing, loops and black or frozen parts
+- Sheets of frames, sharp covers and short GIF or WebP previews
+- A review page on which your client writes notes
+- Saved versions of a film, and credits with licenses
 - Optional rendering of [HyperFrames](docs/architecture/03-providers.md#hyperframes-optional-tested) projects
 - 17 [agent skills](docs/skills.md) for Codex and Claude Code
-- Signed webhooks and a local event log
+- JSON output of every command, signed webhooks and a local event log
 
 Nothing is ever published for you. Your projects and films stay in the private `work/` folder, which git ignores.
 
@@ -120,19 +123,32 @@ reels render examples/animated-film
 |---|---|
 | `reels doctor` | checks what your computer needs to render films |
 | `reels init <name>` | creates a new project with a sample film in `work/projects/` |
+| `reels list` | lists your projects with the last render and the last check |
 | `reels check <project>` | checks the settings, the safe margins and the places that apps cover |
+| `reels check <project> --deep` | also opens an animated film and measures where its texts are |
 | `reels recommend <project>` | suggests fps and size, with reasons |
 | `reels profiles` | lists the content, size, quality and platform choices |
-| `reels captions <project> file.srt` | imports captions and checks their timing |
+| `reels theme import <file>` | saves the colors and fonts of your brand for all films |
+| `reels captions <project> file.srt` | imports captions from SRT, WebVTT or ASS and checks their timing |
+| `reels beats <project>` | finds the beats of the music, so that scenes change on them |
 | `reels frames <project>` | saves a sheet of frames to review before the render |
 | `reels render <project>` | renders the film to MP4 |
 | `reels render <project> --from 4 --to 8` | renders only a part of the film to a separate preview file |
 | `reels cover <project> --at 2.5` | saves one sharp frame as a cover image |
-| `reels loudness <file>` | measures the loudness of a finished film |
+| `reels preview-image <project>` | saves a short GIF, WebP or APNG of the film |
+| `reels wave <project>` | saves a picture of the sound with the scene changes |
+| `reels loudness <file>` | measures the loudness and the peaks of a finished film |
+| `reels flashing <file>` | searches a finished film for dangerous flashing |
+| `reels loop <file>` | checks if a film loops smoothly |
+| `reels versions <project>` | lists the saved versions of a film |
+| `reels review <project>` | saves a page with the film for the notes of your client |
+| `reels notes <project>` | shows the notes that came back |
+| `reels credits <project>` | writes the credits and licenses of the files in a film |
 | `reels skills list` | lists the agent skills |
 | `reels skills sync --agent claude-code` | copies the skills for Claude Code (Codex reads them directly) |
 | `reels assets scan` | records shared files from `work/assets/` |
 | `reels assets verify` | finds missing or changed shared files |
+| `reels assets report` | finds equal, similar and unused shared files |
 | `reels events` | shows the latest local events |
 | `reels webhook serve` | starts the local webhook receiver |
 | `reels ci` | runs all project checks |
@@ -144,7 +160,7 @@ reels render examples/animated-film
 reels render work/projects/summer-in-gdansk --fps 60 --size 4k --quality master
 ```
 
-Add `--help` to any command to see its options. For everything else, see the [documentation](docs/architecture/README.md).
+Add `--help` to any command to see its options, or `--json` to get one JSON object for scripts and agents. For everything else, see the [documentation](docs/architecture/README.md).
 
 ## Contributing
 

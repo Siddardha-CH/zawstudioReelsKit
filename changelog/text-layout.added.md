@@ -1,1 +1,0 @@
-The scenes of a text film accept `align`, `line_height` and `place`, which keeps a text between the zones that the platform covers, and `texts` for several texts with their own size, color, position and start.

@@ -1,1 +1,0 @@
-The look of a brand has one file, `work/assets/brand/theme.json`, in the Design Tokens format: text films use names such as `brand.accent`, film pages use CSS variables such as `--brand-accent`, and `reels theme import` checks an export of a design tool. `reels check` warns about colors that are almost, but not exactly, a color of the brand.

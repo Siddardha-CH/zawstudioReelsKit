@@ -1,1 +1,0 @@
-A new skill, `reel-product-demo`, plans a demo film of an app or a website: the parts of the film with times, rules for readable screens, and a list of private data to check in screenshots and recordings.

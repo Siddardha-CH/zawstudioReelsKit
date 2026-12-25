@@ -1,6 +1,6 @@
 """Stable codes for the messages of every command, for programs that read the output of ``--json``.
 
-A message is recognised by its text, so the code that writes it does not know its code. Many messages also hold a text
+A message is recognized by its text, so the code that writes it does not know its code. Many messages also hold a text
 of the user or of another program: a caption, the name of an element, a path or an error. That text must not choose the
 code, so a pattern holds as many own words of its message as it can, and ``_order`` says which pattern is tried first. A
 pattern with a group named ``file`` also names a path that the command wrote.

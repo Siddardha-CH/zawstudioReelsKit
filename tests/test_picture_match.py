@@ -20,7 +20,7 @@ def bars(x: int, y: int) -> bool:
 
 
 def shrunken(shape: Shape, color: int, background: int | None = None, noise: int = 0) -> bytes:
-    """Return a drawing as ffmpeg gives it: three colour planes and the transparency, the size of the fingerprint."""
+    """Return a drawing as ffmpeg gives it: three color planes and the transparency, the size of the fingerprint."""
     behind = background or 0
     plane = bytes(color if shape(x, y) else abs(behind - (x * y) % (noise + 1)) for x, y in CELLS)
     alpha = bytes(255 if shape(x, y) or background is not None else 0 for x, y in CELLS)
@@ -47,7 +47,7 @@ class FingerprintTests(unittest.TestCase):
             with self.subTest(background=background):
                 self.assertEqual(groups(ring=shrunken(ring, 120, background), bars=shrunken(bars, 120, background)), [])
 
-    def test_another_colour_is_another_picture(self) -> None:
+    def test_another_color_is_another_picture(self) -> None:
         dark, light = shrunken(ring, 20, background=128), shrunken(ring, 230, background=128)
         self.assertEqual(groups(dark=dark, light=light), [])
 

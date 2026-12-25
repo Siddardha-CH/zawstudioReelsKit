@@ -27,7 +27,7 @@ _CELLS = [row * _SIDE + column for row in range(GRID) for column in range(GRID)]
 class Fingerprint(NamedTuple):
     """The edges between the cells of a shrunken picture, two bits for each, on a black and on a white background.
 
-    With both backgrounds a transparent logo matches its JPEG copy, whatever colour the copy got behind it.
+    With both backgrounds a transparent logo matches its JPEG copy, whatever color the copy got behind it.
     """
 
     on_black: int
@@ -46,7 +46,7 @@ def _edges(colors: Iterable[bytes]) -> int:
 
 
 def fingerprint(pixels: bytes) -> Fingerprint:
-    """Read three colour planes, already multiplied by the transparency, and the plane of the transparency itself."""
+    """Read three color planes, already multiplied by the transparency, and the plane of the transparency itself."""
     *colors, alpha = (pixels[start : start + _PLANE] for start in range(0, len(pixels), _PLANE))
     on_white = [bytes(min(color + 255 - a, 255) for color, a in zip(plane, alpha, strict=True)) for plane in colors]
     return Fingerprint(_edges(colors), _edges(on_white))

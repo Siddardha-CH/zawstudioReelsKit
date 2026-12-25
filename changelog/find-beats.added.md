@@ -1,1 +1,0 @@
-`reels beats` finds the tempo and the beats of the music of a film and saves them to `data/beats.json`. `reels check --beats` shows how far each scene change is from a beat, and `reels beats --snap` moves the scene changes of `film.json` to the beats.

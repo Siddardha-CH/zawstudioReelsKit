@@ -1,1 +1,0 @@
-`reels review <project>` saves one HTML page with the finished film, its scenes, the results of the checks and a field for notes, which you can send to a client without an account or a server. `reels notes <project>` prints the notes that come back.

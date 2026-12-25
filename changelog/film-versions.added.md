@@ -1,1 +1,0 @@
-`reels render --keep`, or `"keep_versions": true` in `reel.json`, also saves the film as `<name>-v01.mp4`, `<name>-v02.mp4` and so on, with a description of its settings and sources. `reels versions` lists them, shows which files changed since, saves notes and removes old versions after a question.

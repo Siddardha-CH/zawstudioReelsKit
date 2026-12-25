@@ -1,1 +1,0 @@
-`reels check` measures the lines of a text film with the real font instead of estimating them from the number of characters. A film with a wide font can now fail the margin check, and one with a narrow font can now pass it.

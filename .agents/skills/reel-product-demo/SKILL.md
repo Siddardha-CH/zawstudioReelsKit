@@ -46,7 +46,7 @@ Do not hide a step that costs the user something: name a sign-up, a payment or a
   A screen drawn in HTML is sharp at every zoom.
 - **One movement at a time:** the camera, then the pointer, then the click, then the change. In a step of 3 s the camera moves
   for 0.6 s, the pointer for 0.5 s, the click comes at 1.4 s and the new state stays until the end.
-- **Pointer.** 70 to 90 px at every zoom: an arrow for a computer, a round mark for a finger. A dark fill with a light edge is visible on every colour.
+- **Pointer.** 70 to 90 px at every zoom: an arrow for a computer, a round mark for a finger. A dark fill with a light edge is visible on every color.
   It is in the window before it moves, and it stops on the lower right corner of a small button. There the tap is clear and the label stays free.
 - **Before and after.** Show both states from the same camera position, at least 0.5 s before the click and 1 s after it.
 - **Frame.** A plain window with round corners, without the marks of a phone brand. Its outer edge stays in the free area (`reel-safe-margins`).
@@ -109,7 +109,7 @@ const WINDOW = { w: 796, h: 740 };
 export function look(screen, t, keys) {
   const at = (name) => track(t, keys.map((key) => [key.t, key[name]]));
   const s = at('s');
-  const place = (centre, size, view) => clamp(view / 2 - centre * s, view - size * s, 0);
+  const place = (center, size, view) => clamp(view / 2 - center * s, view - size * s, 0);
   const x = place(at('x'), screen.offsetWidth, WINDOW.w);
   const y = place(at('y'), screen.offsetHeight, WINDOW.h);
   pose(screen, { x, y, s });
