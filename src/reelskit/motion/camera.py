@@ -104,7 +104,7 @@ class Camera:
         self._page.on("response", self._note_response)
         self._page.on("requestfailed", self._unanswered.discard)
         self._page.on("pageerror", lambda error: self.errors.append(str(error)))
-        self._page.on("requestfailed", lambda request: self.errors.append(f"{request.url}: {request.failure}"))
+        self._page.on("requestfailed", self._note_failure)
         self._page.add_init_script(_WATCH_ERRORS)
         self._open_requests: set[Any] = set()
         self._page.on("request", self._open_requests.add)
@@ -121,6 +121,11 @@ class Camera:
         self._clip = {"x": 0, "y": 0, **viewport, "scale": scale}
         self._session = self._page.context.new_cdp_session(self._page)
         self._require_files("the film page did not start")
+
+    def _note_failure(self, request: Any) -> None:
+        """Note a failed request. The browser itself stops the download of a video when the film moves in it."""
+        if (request.resource_type, request.failure) != ("media", "net::ERR_ABORTED"):
+            self.errors.append(f"{request.url}: {request.failure}")
 
     def _note_response(self, response: Any) -> None:
         self._unanswered.discard(response.request)
