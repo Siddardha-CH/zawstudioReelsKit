@@ -56,11 +56,12 @@ class WebhookProcessTests(LiveTestCase):
         finally:
             connection.close()
 
-    def test_signed_event_is_logged_and_a_wrong_signature_is_refused(self) -> None:
+    def test_signed_event_is_logged_once_and_a_wrong_signature_is_refused(self) -> None:
         body = json.dumps({"type": "render.finished", "data": {"project": "live"}}).encode()
         now = int(time.time())
         with self.receiver():
             self.assertEqual(self.post(body, sign(self.secret.encode(), body, now)), 202)
+            self.assertEqual(self.post(body, sign(self.secret.encode(), body, now)), 409)
             self.assertEqual(self.post(body, sign(b"other", body, now)), 401)
             self.assertEqual(self.post(body, sign(self.secret.encode(), body, now - 3600)), 401)
             self.assertEqual(self.post(body, f"t={now},v1=é"), 401)

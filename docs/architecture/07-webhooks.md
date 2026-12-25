@@ -14,9 +14,12 @@ Allowed types: `project.created`, `render.started`, `render.finished`, `asset.up
 ## Verification
 
 1. Read `t` and `v1` from the header.
-2. Check that `|now - t| <= 300` s, which blocks replays.
+2. Check that `|now - t| <= 300` s, which blocks old requests.
 3. Compute the HMAC of `t.` and the raw body, and compare it in constant time with `hmac.compare_digest`.
 4. Parse the JSON only after that.
+5. Refuse a signature that was used before, so the same request writes only one event.
+
+`verify` does steps 1 to 3. The receiver does all of them.
 
 ## Receiver
 
@@ -30,7 +33,16 @@ reels webhook serve --port 8765
 | `202` | accepted |
 | `400` | invalid JSON, unknown type or invalid `Content-Length` |
 | `401` | missing or wrong signature, or a time outside the window |
+| `409` | the signature was already used, nothing is written |
 | `413` | body larger than 64 KiB |
+
+## Repeated requests
+
+- The receiver remembers the signature of every accepted event until its `t` leaves the 300 s window. After that the same request gets `401`. Refused requests are not remembered.
+- **A new event needs a new signature.** `t` counts whole seconds, so two events with the same body in the same second have the same signature, and the second gets `409`. Put something unique in `data`, such as an `id`, or sign with a later `t`.
+- **No answer?** Send the same request again within the window. `202` means that it is accepted now, `409` that an earlier try was accepted or is still being written.
+- When an event cannot be written, the connection closes without an answer and the signature is free again.
+- The memory belongs to one running receiver and is lost when it stops. After a restart, a request that was already accepted is accepted once more while its `t` is inside the window.
 
 ## Security
 
