@@ -269,6 +269,21 @@ class RefusedScreenshotTests(unittest.TestCase):
         self.session.send.assert_not_called()
 
 
+class FailedRequestTests(unittest.TestCase):
+    def test_stopped_video_download_is_not_an_error(self) -> None:
+        camera = Camera.__new__(Camera)
+        camera.errors = []
+        requests = (
+            ("media", "net::ERR_ABORTED", "clip.webm"),
+            ("media", "net::ERR_FAILED", "broken.webm"),
+            ("image", "net::ERR_ABORTED", "logo.png"),
+        )
+        for kind, failure, name in requests:
+            camera._note_failure(mock.Mock(resource_type=kind, failure=failure, url=f"http://127.0.0.1/{name}"))
+        expected = ["http://127.0.0.1/broken.webm: net::ERR_FAILED", "http://127.0.0.1/logo.png: net::ERR_ABORTED"]
+        self.assertEqual(camera.errors, expected)
+
+
 class SeekTests(unittest.TestCase):
     def setUp(self) -> None:
         self.camera = Camera.__new__(Camera)

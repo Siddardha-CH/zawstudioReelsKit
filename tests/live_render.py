@@ -139,6 +139,25 @@ sys.exit(code)
 LONGER_PAGE = """
 window.film = { duration: 9, ready: true, seek() { throw new Error('first frame') } };
 """
+SEEKING_PAGE = """<!doctype html>
+<html><head><meta charset="utf-8">
+<style>body { margin: 0; background: #000; } video { position: absolute; left: 0; top: 0; width: 640px; }</style>
+</head><body><video id="clip" src="big.webm" muted preload="auto"></video>
+<script>
+const clip = document.getElementById('clip');
+window.film = {
+  duration: 2,
+  ready: new Promise((resolve) => clip.addEventListener('loadeddata', resolve, { once: true })),
+  seek(time) { clip.currentTime = time * 9; },
+};
+</script></body></html>
+"""
+# Every second of the clip has a white square, every other second has only dark noise. The noise makes the file big,
+# so the browser is still downloading it when the page moves the video and asks for another part.
+SEEKING_CLIP = (
+    "color=black:s=640x640:r=25:d=20,noise=alls=60:allf=t+u,"
+    "drawbox=x=0:y=0:w=320:h=320:color=white:t=fill:enable='lt(mod(t,2),1)'"
+)
 CAPTION_SRT = "1\n00:00:00,200 --> 00:00:01,200\nZażółć\nGĘŚLĄ\n"
 CAPTION_STYLE = """
 body { margin: 0; background: #000; color: #808080; font: 700 180px sans-serif; }
@@ -601,6 +620,19 @@ class MotionFilmTests(LiveTestCase):
         page = "work/projects/motion/50%20 C# film/index.html"
         self.write("work/projects/motion/data/motion.json", {"page": page, "duration": 3})
         self.assertIn("[OK]", self.reels("frames", self.project, "--at", "0.5"))
+
+    def test_page_moves_a_big_video_and_shows_the_new_moment(self) -> None:
+        clip = self.project / "film/big.webm"
+        encoder = ("-c:v", "libvpx", "-deadline", "realtime", "-cpu-used", "8", "-b:v", "40M")
+        run("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", SEEKING_CLIP, *encoder, clip)
+        self.assertGreater(clip.stat().st_size, 50_000_000)
+        self.write("work/projects/motion/film/index.html", SEEKING_PAGE)
+        self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 2})
+        self.reels("render", self.project, "--quality", "draft", "--size", "720p", "--workers", "1")
+        out = self.project / "out/motion.mp4"
+        # The film moves 9 s of the clip per second, so the square comes and goes. On master the video stays at 0 s.
+        shades = [raw_picture(out, 0.05 + step / 10, (720, 1280))[100 * 720 + 100] for step in range(20)]
+        self.assertTrue(any(shade > 200 for shade in shades) and any(shade < 120 for shade in shades), shades)
 
     def test_review_sheet_has_every_requested_frame(self) -> None:
         self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 3})
