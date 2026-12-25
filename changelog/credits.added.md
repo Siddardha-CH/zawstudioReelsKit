@@ -1,0 +1,1 @@
+`reels credits <project>` finds the pictures, videos, sounds and fonts that a film uses, and writes a credit line for the post and a full list with their licenses. It stops when a license or its author is missing, and warns about licenses that do not allow commercial use or changes.

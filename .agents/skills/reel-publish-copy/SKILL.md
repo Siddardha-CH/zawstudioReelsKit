@@ -12,7 +12,8 @@ description: >-
 - **Never publish or send anything yourself.** Publishing needs the user's explicit consent in this conversation.
 - **Never invent numbers, quotes, client reviews or results.** Use only facts from the brief.
 - **Write in the tone from the brief** and in the language of the audience. Keep the author's voice.
-- **Attribution:** when the reel uses someone's material, music or photos, credit the author.
+- **Attribution:** when the reel uses someone's material, music or photos, credit the author. Run `reels credits work/projects/<slug>`,
+  copy its line to the caption and show the user every `[WARN]`. Add `--own` only when the user confirms that they made the files it names.
 - **Accessibility:** add a short text description of what can be seen and heard.
 
 ## Contents

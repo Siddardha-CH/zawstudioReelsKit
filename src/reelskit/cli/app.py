@@ -21,6 +21,7 @@ from reelskit.cli import (
     versions,
     wave,
 )
+from reelskit.cli import credits as film_credits
 
 COMMAND_GROUPS = (
     project,
@@ -35,6 +36,7 @@ COMMAND_GROUPS = (
     agents,
     assets,
     theme,
+    film_credits,
     integrations,
     quality,
 )

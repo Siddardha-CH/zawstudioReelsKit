@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import unicodedata
 from collections.abc import Container, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, fields, replace
 from itertools import chain, count
@@ -126,14 +127,25 @@ def load_manifest(root: Path) -> list[AssetRecord]:
     return records
 
 
-def has_license(root: Path, file: Path) -> bool:
+def _composed(name: str) -> str:
+    """Return one form of letters such as "ż". macOS can save them as a letter and a separate mark."""
+    return unicodedata.normalize("NFC", name)
+
+
+def find_record(root: Path, file: Path) -> tuple[Path, AssetRecord] | None:
     """Look the file up in the nearest manifest above it, but never outside the repository root."""
     root, file = root.resolve(), (root / file).resolve()
     for folder in file.parents:
         if folder.is_relative_to(root) and (folder / MANIFEST_NAME).is_file():
-            path = file.relative_to(folder).as_posix()
-            return any(record.path == path and record.license.strip() for record in load_manifest(folder))
-    return False
+            path, manifest = _composed(file.relative_to(folder).as_posix()), folder.relative_to(root) / MANIFEST_NAME
+            records = load_manifest(folder)
+            return next(((manifest, record) for record in records if _composed(record.path) == path), None)
+    return None
+
+
+def has_license(root: Path, file: Path) -> bool:
+    found = find_record(root, file)
+    return found is not None and bool(found[1].license.strip())
 
 
 def save_manifest(root: Path, records: list[AssetRecord]) -> None:
