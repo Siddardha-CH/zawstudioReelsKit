@@ -29,7 +29,9 @@ motion = ["numpy>=2.3", "scipy>=1.17", "playwright>=1.55"]
 reels = "reelskit.cli.app:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/reelskit"]
+only-include = ["src/reelskit", "templates/project"]
+dev-mode-dirs = ["src"]
+sources = { "src" = "", "templates/project" = "reelskit/project/sample" }
 
 [tool.ruff]
 line-length = 120

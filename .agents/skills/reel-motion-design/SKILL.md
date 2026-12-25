@@ -19,7 +19,7 @@ Goal: a film where everything has weight, depth and a reason to move.
 | `film/scenes/*.js` | scenes: `{ root, from, to, update(local, t) }` |
 | `film/score.py` | music with a `compose()` function |
 
-A working example is in `templates/project/`. Copy `film/` and `data/motion.json` to the project and correct `page`. For a finished film with five scenes, music and captions, see `examples/animated-film/`.
+`reels init <slug>` creates these files with a working sample film (without `score.py`). Replace its scene with your own. For a finished film with five scenes, music and captions, see `examples/animated-film/`.
 
 ## Steps
 

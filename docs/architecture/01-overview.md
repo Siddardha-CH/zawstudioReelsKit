@@ -65,7 +65,7 @@ docs/            documentation
 examples/        two finished films, one for each main engine
 site/            project page
 src/             the package
-templates/       sample project with a working animation
+templates/       sample project with a working animation, copied by reels init
 tests/           unit tests, one file per module
 work/            private projects, assets, films and events, ignored by git
 ```

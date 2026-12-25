@@ -146,6 +146,9 @@ class CommandTests(unittest.TestCase):
         main(["init", "reel"])
         self.project = Path("work/projects/reel")
         self.target = self.project / "data" / "captions.json"
+        for name, field in (("motion.json", "duration"), ("reel.json", "duration_s")):
+            path = self.project / "data" / name
+            path.write_text(json.dumps(json.loads(path.read_text(encoding="utf-8")) | {field: 30}), encoding="utf-8")
 
     def captions(self, text: str | None = None, *options: str) -> int:
         if text is None:

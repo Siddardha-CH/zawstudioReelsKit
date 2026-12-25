@@ -1,18 +1,21 @@
 import contextlib
 import json
 import tempfile
+import tomllib
 import unittest
 from codecs import BOM_UTF8
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 from reelskit.delivery.profiles import AUTO, CONTENT, PLATFORMS
 from reelskit.project import captions
+from reelskit.project import scaffold as scaffolding
 from reelskit.project.assets import AssetRecord, load_manifest, save_manifest
 from reelskit.project.config import check_project, default_config, validate_config, warnings
 from reelskit.project.margins import Element, covered, violations
-from reelskit.project.scaffold import FOLDERS, scaffold
+from reelskit.project.scaffold import CLONED_SAMPLE, FOLDERS, PACKED_SAMPLE, run_folder, sample_folder, scaffold
 from support import ROOT, scene, tiny_font, touch
 
 
@@ -35,10 +38,58 @@ class ScaffoldTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             scaffold(self.root, "reel")
 
+    def test_existing_files_stay_as_they_are(self) -> None:
+        files = [touch(self.root / "reel" / name, b"mine") for name in ("brief.md", "film/film.js", "data/motion.json")]
+        with self.assertRaises(FileExistsError):
+            scaffold(self.root, "reel")
+        self.assertCountEqual([path for path in self.root.rglob("*") if path.is_file()], files)
+        self.assertEqual({file.read_bytes() for file in files}, {b"mine"})
+
+    def test_sample_film_is_ready_to_render(self) -> None:
+        self.enterContext(contextlib.chdir(self.root))
+        for projects in ("work/projects", "my films", "."):
+            with self.subTest(projects=projects):
+                target = scaffold(Path(projects), "reel")
+                film = json.loads((target / "data" / "motion.json").read_text(encoding="utf-8"))
+                self.assertEqual(film["page"], (target / "film" / "index.html").as_posix())
+                self.assertEqual((check_project(target), warnings(target)), ([], []))
+                for file in (ROOT / CLONED_SAMPLE / "film").iterdir():
+                    self.assertEqual((target / "film" / file.name).read_bytes(), file.read_bytes())
+
+    def test_project_outside_the_current_folder_runs_from_its_parent(self) -> None:
+        (self.root / "here").mkdir()
+        self.enterContext(contextlib.chdir(self.root / "here"))
+        target = scaffold(Path("../there"), "reel")
+        folder = run_folder(target)
+        self.assertTrue(folder.samefile(self.root / "there"))
+        with contextlib.chdir(folder):
+            self.assertEqual((check_project(Path("reel")), warnings(Path("reel"))), ([], []))
+
+    def test_sample_film_has_one_length(self) -> None:
+        target = scaffold(self.root, "reel")
+        reel, film = (json.loads((target / "data" / name).read_text("utf-8")) for name in ("reel.json", "motion.json"))
+        self.assertEqual(reel["duration_s"], film["duration"])
+        self.assertIn(f"const DURATION = {film['duration']};", (target / "film" / "film.js").read_text("utf-8"))
+
+    def test_sample_comes_from_the_package_or_the_clone(self) -> None:
+        self.assertEqual(sample_folder(), ROOT / CLONED_SAMPLE)
+        packed = self.root / "reelskit" / PACKED_SAMPLE
+        packed.mkdir(parents=True)
+        with mock.patch.object(scaffolding, "__file__", str(self.root / "reelskit" / "project" / "scaffold.py")):
+            self.assertTrue(sample_folder().samefile(packed))
+
+    def test_build_packs_the_sample_where_the_code_looks_for_it(self) -> None:
+        settings = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+        wheel = settings["tool"]["hatch"]["build"]["targets"]["wheel"]
+        self.assertIn(CLONED_SAMPLE.as_posix(), wheel["only-include"])
+        self.assertEqual(wheel["sources"][CLONED_SAMPLE.as_posix()], ("reelskit" / PACKED_SAMPLE).as_posix())
+
 
 class ConfigTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.project = scaffold(Path(self.enterContext(tempfile.TemporaryDirectory())), "reel")
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(contextlib.chdir(root))
+        self.project = scaffold(root, "reel")
 
     def configure(self, **changes: Any) -> None:
         path = self.project / "data" / "reel.json"
@@ -46,6 +97,20 @@ class ConfigTests(unittest.TestCase):
 
     def test_fresh_project_passes(self) -> None:
         self.assertEqual(check_project(self.project), [])
+
+    def test_missing_and_unused_film_files_give_a_warning(self) -> None:
+        text, animation = (self.project / "data" / name for name in ("film.json", "motion.json"))
+        film = {"duration_s": 15, "size": [1080, 1920], "background": "#000000", "font": "Main.ttf"}
+        text.write_text(json.dumps(film | {"scenes": [scene()]}), encoding="utf-8")
+        self.assertEqual(
+            warnings(self.project),
+            ["motion.json is rendered and film.json is not: delete data/motion.json to render film.json"],
+        )
+        animation.unlink()
+        self.assertEqual(warnings(self.project), [])
+        text.unlink()
+        self.assertEqual(check_project(self.project), [])
+        self.assertRegex(warnings(self.project)[0], r"^no film to render yet: .*motion\.json .*film\.json")
 
     def test_settings_written_by_older_versions_still_pass(self) -> None:
         self.configure(resolution=[1080, 1920], fps=60, loudness_lufs=-14)
@@ -162,7 +227,10 @@ class ConfigTests(unittest.TestCase):
                 for name, content in files.items():
                     Path(name).write_text(json.dumps(content), encoding=encoding)
                 self.assertEqual(check_project(self.project), [])
-                self.assertEqual(warnings(self.project), [])
+                self.assertEqual(
+                    warnings(self.project),
+                    ["motion.json is rendered and film.json is not: delete data/motion.json to render film.json"],
+                )
 
     def test_files_saved_by_the_kit_have_no_bom(self) -> None:
         texts, manifest = self.project / "data" / "captions.json", self.project / "manifest.json"
@@ -173,10 +241,11 @@ class ConfigTests(unittest.TestCase):
         captions.save(texts, captions.load(texts))
         save_manifest(self.project, load_manifest(self.project))
         saved = [path for path in self.project.rglob("*") if path.is_file()]
-        self.assertEqual(len(saved), 4)
+        self.assertEqual(len(saved), 8)
         self.assertEqual([path.name for path in saved if path.read_bytes().startswith(BOM_UTF8)], [])
 
     def film_problems(self, content: object) -> list[str]:
+        (self.project / "data" / "motion.json").unlink(missing_ok=True)
         text = content if isinstance(content, str) else json.dumps(content)
         (self.project / "data" / "film.json").write_text(text, encoding="utf-8")
         return check_project(self.project)

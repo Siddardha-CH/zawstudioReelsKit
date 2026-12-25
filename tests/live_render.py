@@ -209,6 +209,7 @@ class HyperframesTests(PaletteTestCase):
         super().setUp()
         self.reels("init", "page")
         self.project = self.root / "work/projects/page"
+        (self.project / "data/motion.json").unlink()
         self.film = {"duration_s": 3, "composition": "work/projects/page/film/index.html"}
         self.page = self.write("work/projects/page/film/index.html", COMPOSITION.replace("SOUND", ""))
         self.write("work/projects/page/data/film.json", self.film)
@@ -271,6 +272,7 @@ class TextFilmTests(PaletteTestCase):
         super().setUp()
         self.reels("init", "text")
         self.project = self.root / "work/projects/text"
+        (self.project / "data/motion.json").unlink()
         self.film = {
             "duration_s": 4,
             "fps": 30,
@@ -497,8 +499,14 @@ class MotionFilmTests(LiveTestCase):
         super().setUp()
         self.reels("init", "motion")
         self.project = self.root / "work/projects/motion"
-        shutil.copytree(ROOT / "templates/project/film", self.project / "film", dirs_exist_ok=True)
         self.page = "work/projects/motion/film/index.html"
+
+    def test_new_project_renders_without_any_change(self) -> None:
+        self.assertNotIn("[WARN]", self.reels("check", self.project))
+        self.reels("render", self.project, "--quality", "draft", "--size", "720p", "--workers", "2")
+        out = self.project / "out/motion.mp4"
+        self.assertEqual((probe(out)["video"]["width"], probe(out)["video"]["nb_frames"]), (720, "120"))
+        self.assertGreater(picture_distance((out, 0), (out, 2)), 2)
 
     def test_animated_film_moves_and_plays_its_score(self) -> None:
         score = "work/projects/motion/film/score.py"

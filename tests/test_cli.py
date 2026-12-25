@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
+from reelskit import doctor
 from reelskit.cli import console
 from reelskit.cli.app import main
 from reelskit.delivery.profiles import PLATFORMS
@@ -36,6 +37,44 @@ class CommandTests(unittest.TestCase):
     def test_init_accepts_another_projects_folder(self) -> None:
         self.assertEqual(main(["init", "test-reel", "--projects-root", "elsewhere"]), 0)
         self.assertEqual([path.name for path in Path().iterdir()], ["elsewhere"])
+
+    def init_steps(self, *options: str, packages: bool = True) -> list[str]:
+        """Create a project and return the steps that the message names, without their numbers."""
+        finding = doctor.Finding("packages", packages, "")
+        with mock.patch.object(doctor, "check_packages", return_value=finding):
+            self.assertEqual(main(["init", "reel", *options]), 0)
+        lines = self.output.getvalue().partition("Next steps:\n")[2].splitlines()
+        return [line.removeprefix(f"  {number}. ") for number, line in enumerate(lines, 1)]
+
+    def test_init_names_the_steps_to_a_film(self) -> None:
+        self.assertEqual(
+            self.init_steps(),
+            [
+                "run `reels render work/projects/reel`",
+                "fill in brief.md and change the animation in film/",
+                "run `reels check work/projects/reel` before the next render",
+            ],
+        )
+
+    def test_init_starts_with_the_doctor_without_the_motion_packages(self) -> None:
+        steps = self.init_steps("--projects-root", "my films", packages=False)
+        self.assertIn("run `reels doctor`", steps[0])
+        self.assertEqual(steps[1], 'run `reels render "my films/reel"`')
+
+    def test_init_outside_the_current_folder_says_where_to_run_reels(self) -> None:
+        Path("here").mkdir()
+        with contextlib.chdir("here"):
+            steps = self.init_steps("--projects-root", "../there")
+        folder = steps[0].removeprefix("open a terminal in ").partition(", because")[0]
+        self.assertEqual(steps[1], "run `reels render reel`")
+        with contextlib.chdir(folder):
+            self.assertEqual(main(["check", "reel"]), 0)
+
+    def test_check_warns_and_passes_without_a_film_file(self) -> None:
+        self.init_steps()
+        (workspace.PROJECTS / "reel" / "data" / "motion.json").unlink()
+        self.assertEqual(main(["check", str(workspace.PROJECTS / "reel")]), 0)
+        self.assertIn("[WARN] no film to render yet", self.output.getvalue() + self.errors.getvalue())
 
     def test_check_fails_for_a_missing_project(self) -> None:
         self.assertEqual(main(["check", "missing"]), 1)
@@ -385,6 +424,7 @@ class RenderEventTests(unittest.TestCase):
         self.enterContext(contextlib.redirect_stdout(io.StringIO()))
         self.enterContext(contextlib.redirect_stderr(io.StringIO()))
         main(["init", "reel"])
+        (workspace.PROJECTS / "reel" / "data" / "motion.json").unlink()
         touch(Path("Main.ttf"))
         film = {"duration_s": 5, "size": [1080, 1920], "background": "#000000", "font": "Main.ttf"}
         path = workspace.PROJECTS / "reel" / "data" / "film.json"

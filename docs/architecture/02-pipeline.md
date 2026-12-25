@@ -14,8 +14,8 @@ flowchart LR
 | Command | Stage | Purpose |
 |---|---|---|
 | `reels doctor` | start | checks Python, ffmpeg, the motion packages, Chromium and write access, and names the ready engines |
-| `reels init <slug> --content brand` | start | creates `brief.md`, `data/reel.json` and the project folders |
-| `reels check <folder>` | configuration | checks format, fps, length and margins, and `motion.json` and `film.json` when they exist |
+| `reels init <slug> --content brand` | start | creates `brief.md`, the project folders and a sample film (`film/`, `data/motion.json`) that renders at once, with its length in `data/reel.json` |
+| `reels check <folder>` | configuration | checks format, fps, length and margins, and `motion.json` and `film.json` when they exist; warns when there is no film file or one of the two is not used |
 | `reels profiles` | settings | lists the content, size, quality and platform choices |
 | `reels recommend <folder>` | settings | recommends fps and size with reasons |
 | `reels captions <folder> file.srt` | captions | imports an SRT file to `data/captions.json` and checks its timing; without a file it checks the saved captions |
@@ -72,7 +72,7 @@ The loudness target of a film is `audio_lufs` in `motion.json` or `film.json`.
 
 | Field | Required | Rule |
 |---|---|---|
-| `page` | yes | film page, path from the repository root |
+| `page` | yes | film page, path from the folder where you run `reels`; `reels init` writes it |
 | `duration` | yes | length in seconds |
 | `score` | no | Python file with a `compose()` function that returns 48 kHz sound as a NumPy array of shape `(samples,)` or `(samples, 1)` for mono, or `(samples, 2)` for stereo |
 | `fps` | no | 24, 25, 30, 50 or 60, default from `reel.json` or the recommendation |
@@ -82,6 +82,7 @@ The loudness target of a film is `audio_lufs` in `motion.json` or `film.json`.
 | `audio_lufs` | no | default −14 |
 
 When a project has both files, `reels render` uses `motion.json`. `reels cover` and `reels frames` do the same.
+A new project has it, so delete `data/motion.json` to make a film from `film.json`.
 
 These three commands check the project before they draw: `reel.json`, the rules of the film file, and every file that it names.
 `reels frames` needs `motion.json`. For a project with only `film.json` it stops and names the commands to use instead.

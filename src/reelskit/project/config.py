@@ -124,11 +124,21 @@ def caption_notes(project_dir: Path, items: list[captions.Caption]) -> list[str]
     return captions.reading_problems(items) + captions.font_problems(items, root, files)
 
 
+def _film_file_notes(project_dir: Path) -> list[str]:
+    found = [name for name in ENGINES if (project_dir / "data" / name).is_file()]
+    if not found:
+        return ["no film to render yet: data/ needs motion.json for an animation or film.json for a text film"]
+    if len(found) > 1:
+        return ["motion.json is rendered and film.json is not: delete data/motion.json to render film.json"]
+    return []
+
+
 def warnings(project_dir: Path) -> list[str]:
     """Return what a person should look at in a project without problems. It does not stop a render."""
     texts, path = (project_dir / "data" / name for name in (captions.FILE_NAME, "film.json"))
     items = captions.load(texts) if texts.is_file() else []
     notes = [f"{texts.name}: {note}" for note in caption_notes(project_dir, items)]
+    notes += _film_file_notes(project_dir)
     spec = film.load_spec(path) if path.is_file() else None
     notes += [f"film.json: {note}" for note in font_notes(spec, Path.cwd()) + overlapping_texts(spec)] if spec else []
     audio = spec.audio if spec else None
