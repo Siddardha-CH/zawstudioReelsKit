@@ -14,7 +14,7 @@ KINDS = frozenset({"brand", "font", "music", "photo", "video", "copy"})
 LICENSE_REQUIRED = frozenset({"font", "music", "photo", "video"})
 FOLDERS = {"font": "fonts", "photo": "photos"}
 MANIFEST_NAME = "manifest.json"
-IGNORED_FILES = frozenset({"thumbs.db", "desktop.ini"})
+IGNORED_FILES = frozenset({"thumbs.db", "desktop.ini", "theme.json"})
 FILE_TYPES = {
     ("fonts",): frozenset({".otf", ".ttf", ".woff", ".woff2"}),
     ("music",): frozenset({".aac", ".flac", ".m4a", ".mp3", ".ogg", ".wav"}),

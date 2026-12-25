@@ -5,6 +5,7 @@ from pathlib import Path
 
 from reelskit.motion import access
 from reelskit.motion.network import address_problems
+from reelskit.project import theme
 from reelskit.schema import SpecError, build, read_object
 from reelskit.standards import FRAME_RATES, LAYOUT_SIZE, MAX_DURATION_S, MAX_LUFS, MIN_DURATION_S, MIN_LUFS, TARGET_LUFS
 
@@ -53,7 +54,7 @@ def load_spec(path: Path) -> MotionSpec:
 
 
 def problems(spec: MotionSpec, root: Path) -> list[str]:
-    found: list[str] = []
+    found = theme.problems(root)
     if (spec.width, spec.height) != LAYOUT_SIZE:
         found.append("motion.json: width and height must be 1080 x 1920, choose the output with --size")
     if spec.fps not in FRAME_RATES:

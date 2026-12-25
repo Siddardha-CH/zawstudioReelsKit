@@ -13,7 +13,7 @@ from reelskit.film.providers import get_provider
 from reelskit.film.validation import font_notes, overlapping_texts, validate_film
 from reelskit.motion import spec as motion
 from reelskit.motion.page import font_files
-from reelskit.project import captions
+from reelskit.project import captions, theme
 from reelskit.project.assets import has_license
 from reelskit.project.margins import Element, covered, violations
 from reelskit.schema import OBSOLETE, SpecError, build, read_object
@@ -161,10 +161,12 @@ def caption_notes(project_dir: Path, items: list[captions.Caption]) -> list[str]
     """Return captions that are too short to read, and characters that the fonts of the film do not have."""
     root, path = Path.cwd(), settings.engine_file(project_dir)
     spec = settings.read_json(path) if path else {}
-    page, font = (str(spec.get(key, "")) for key in ("page", "font"))
-    if isinstance(style := spec.get("captions"), dict):
-        font = str(style.get("font") or font)
+    style = spec.get("captions")
+    own = style.get("font") if isinstance(style, dict) else None
+    named = {"page": spec.get("page", ""), "font": own or spec.get("font", "")}
+    page, font = map(str, theme.apply(named, root).values())
     files = font_files(page, root) if page else [font] if (root / font).is_file() else []
+    files += theme.font_files(root) if page and files else []
     return captions.reading_problems(items) + captions.font_problems(items, root, files)
 
 
@@ -193,7 +195,7 @@ def warnings(project_dir: Path) -> list[str]:
         texts = Path(spec.captions.file)
     items = captions.load(texts) if texts.is_file() else []
     notes = [f"{texts.name}: {note}" for note in caption_notes(project_dir, items)]
-    notes += _film_file_notes(project_dir)
+    notes += _film_file_notes(project_dir) + theme.notes(project_dir, Path.cwd())
     if spec:
         notes += [f"film.json: {note}" for note in _film_notes(spec)]
     return notes + length_notes(project_dir, _written_fps(project_dir))

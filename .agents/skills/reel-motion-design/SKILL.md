@@ -24,6 +24,7 @@ Goal: a film where everything has weight, depth and a reason to move.
 ## Steps
 
 1. Take the time grid from `reel-hook-pacing`, and the colors and fonts from the brand. Do not choose your own.
+   With `work/assets/brand/theme.json` write its variables, such as `var(--brand-accent)`, instead of the values.
 2. Name one main movement per scene. Everything else supports it and is smaller.
 3. Write each scene as a **pure function of time**. Forbidden: `Date.now`, `Math.random`, `requestAnimationFrame`, CSS transitions
    and CSS animations. Use `random(seed)` for randomness and `wobble(t, seed)` for camera drift.

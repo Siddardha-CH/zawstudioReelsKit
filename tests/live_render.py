@@ -146,6 +146,30 @@ body { margin: 0; background: #1E7F4F; }
 <script>window.film = { duration: 3, ready: Promise.resolve(), seek() {} };</script>
 </body></html>
 """
+BRAND_COLORS = (
+    {"paper": "#F3EAD7", "accent": "#FF3B30", "logo": "#2563EB", "own": "#000000"},
+    {"paper": "#101418", "accent": "#00C853", "logo": "#FF0055", "own": "#FFFFFF"},
+)
+BRAND_POINTS = {"paper": (60, 60), "accent": (540, 1500), "logo": (280, 300)}
+BRAND_PAGE = """<!doctype html>
+<html><head><meta charset="utf-8"><style>
+:root { --brand-own: #1E7F4F; }
+body { margin: 0; background: var(--brand-paper); }
+div { position: absolute; left: 130px; width: 820px; height: 200px; }
+h1 { margin: 700px 0 0; text-align: center; color: var(--brand-accent);
+  font: var(--brand-size-title)/1 var(--brand-font-title); }
+</style></head><body>
+<h1>Zażółć</h1>
+<div style="top: 1400px; background: var(--brand-accent)"></div>
+<div style="top: 1700px; background: var(--brand-own)"></div>
+<div style="top: 200px; width: 300px; background: var(--brand-logo) center / contain no-repeat"></div>
+<script>
+const loaded = () => {
+  if (![...document.fonts].some((font) => font.status === "loaded")) throw new Error("no font of the brand");
+};
+window.film = { duration: 3, ready: document.fonts.ready.then(loaded), seek() {} };
+</script></body></html>
+"""
 SHORT_WAIT = """
 from reelskit.cli.app import main
 from reelskit.motion import camera
@@ -666,6 +690,58 @@ class TextFilmTests(PaletteTestCase):
         for name, first, second in zip(PALETTE, *shown, strict=True):
             with self.subTest(part=name, text=first, motion=second):
                 self.assertLessEqual(max(abs(a - b) for a, b in zip(first, second, strict=True)), self.TOLERANCE)
+
+    def write_theme(self, colors: dict[str, str]) -> None:
+        logo = self.write("work/assets/brand/logo.png", "")
+        source = f"color=c={colors['logo'].replace('#', '0x')}:s=300x200"
+        run("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", source, "-frames:v", "1", logo)
+        font, picture = (
+            {"$extensions": {"dev.zawstudio.reelskit": {"file": file}}}
+            for file in (self.font(), logo.relative_to(self.root).as_posix())
+        )
+        theme = {
+            "color": {name: {"$type": "color", "$value": colors[name]} for name in ("paper", "accent", "own")},
+            "font": {"title": {"$type": "fontFamily", "$value": "Test"} | font},
+            "size": {"title": {"$type": "dimension", "$value": {"value": 200, "unit": "px"}}},
+            "motion": {"enter": {"$type": "duration", "$value": {"value": 100, "unit": "ms"}}},
+            "logo": picture,
+        }
+        self.write("work/assets/brand/theme.json", theme)
+
+    def write_brand_films(self) -> None:
+        """Write a text film and an animated film that take their whole look from the theme."""
+        self.reels("init", "motion")
+        page = "work/projects/motion/film/index.html"
+        self.write(page, BRAND_PAGE)
+        self.write("work/projects/motion/data/motion.json", {"page": page, "duration": 3})
+        boxes = [{"x": 130, "y": 1400, "w": 820, "h": 200, "color": "brand.accent"}]
+        scene = {"start": 0, "end": 4, "text": "Zażółć", "size": "brand.title", "y": 700, "color": "brand.accent"}
+        scene |= {"fade_s": "brand.enter", "boxes": boxes, "logo": {"x": 130, "y": 200, "w": 300}}
+        brand = {"background": "brand.paper", "font": "brand.title", "logo": "brand.logo", "scenes": [scene]}
+        self.write("work/projects/text/data/film.json", self.film | brand)
+
+    def assert_color(self, file: Path, point: tuple[int, int], expected: str) -> None:
+        shown = shown_colors(file, 0.3, [point])[0]
+        with self.subTest(file=file.name, point=point, expected=expected, shown=shown):
+            distance = max(abs(a - b) for a, b in zip(shown, bytes.fromhex(expected[1:]), strict=True))
+            self.assertLessEqual(distance, self.TOLERANCE)
+
+    def test_one_change_in_the_theme_changes_two_projects(self) -> None:
+        self.write_brand_films()
+        films: dict[str, list[Path]] = {"text": [], "motion": []}
+        for version, colors in enumerate(BRAND_COLORS):
+            self.write_theme(colors)
+            for name, made in films.items():
+                made.append(self.root / f"{name}-{version}.mp4")
+                self.reels("render", f"work/projects/{name}", *self.SHORT, "--out", made[-1])
+                for part, point in BRAND_POINTS.items():
+                    self.assert_color(made[-1], point, colors[part])
+                letters = raw_picture(made[-1], 0.3, (108, 30), "iw:ih*200/1920:0:ih*700/1920")
+                self.assertGreater(max(letters) - min(letters), 60, "no text")
+            self.assert_color(films["motion"][-1], (540, 1800), "#1E7F4F")
+        for name, (before, after) in films.items():
+            with self.subTest(film=name):
+                self.assertGreater(picture_distance((before, 0.3), (after, 0.3)), 40)
 
     def test_cover_has_the_exact_hex_values(self) -> None:
         self.write_palette_film()

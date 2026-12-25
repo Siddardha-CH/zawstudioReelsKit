@@ -16,6 +16,7 @@ work/
   assets/              files shared by all reels
     manifest.json      list with licenses and sums
     brand/ fonts/ music/ photos/ video/ copy/
+    brand/theme.json   colors, fonts, sizes and logos of the brand
   analytics/           events.jsonl
 ```
 
@@ -78,6 +79,98 @@ where `reels` runs, so for a folder outside of it the message after `init` names
 
 An entry that you filled in stays because the file can be somewhere else: files are often not copied to another computer together with the manifest.
 `reels ci` accepts such an entry, and `reels assets verify` reports the missing file until you put it back or delete the entry.
+
+## Brand theme
+
+`work/assets/brand/theme.json` holds the look of the brand: colors, fonts, sizes, the radius of corners, logo files and the speed of motion.
+Every project in the folder where `reels` runs reads it, so one change there changes all films. A film that uses no name of the brand does not need the file.
+
+```json
+{
+  "color": {
+    "$type": "color",
+    "accent": { "$value": "#FF3B30" },
+    "paper": { "$value": { "colorSpace": "srgb", "components": [0.953, 0.918, 0.843] } },
+    "title": { "$value": "{color.accent}" }
+  },
+  "font": {
+    "title": {
+      "$type": "fontFamily",
+      "$value": ["Archivo Black", "sans-serif"],
+      "$extensions": { "dev.zawstudio.reelskit": { "file": "work/assets/fonts/ArchivoBlack-Regular.ttf" } }
+    }
+  },
+  "size": {
+    "$type": "dimension",
+    "title": { "$value": { "value": 120, "unit": "px" } },
+    "radius": { "$value": { "value": 24, "unit": "px" } }
+  },
+  "motion": { "enter": { "$type": "duration", "$value": { "value": 300, "unit": "ms" } } },
+  "logo": { "$extensions": { "dev.zawstudio.reelskit": { "file": "work/assets/brand/logo.png" } } }
+}
+```
+
+The file has the [Design Tokens format, version 2025.10](https://www.designtokens.org/tr/2025.10/) (read on 2026-12-25), so a design tool can export it.
+`reels theme import <file>` checks an export, shows every value with its names and saves the file as the theme. It replaces another theme only with `--replace`.
+
+The format has no type for files. The path of a font or a logo is therefore in `$extensions`, relative to the folder where `reels` runs.
+A path in `$value` with the type `file` is refused, and the message shows the right form.
+A design tool does not know this path, so the import names each font without a file, and you add the path by hand. Keep it when you import a new export.
+Keep these files in `work/assets/`. A film page cannot read them from another folder that is not in its `allow_folders`.
+
+### Names in a film
+
+| Token | In `film.json` | In a film page of the motion engine |
+|---|---|---|
+| `color.accent` | `"color": "brand.accent"` | `var(--brand-accent)` |
+| `font.title` | `"font": "brand.title"` | `font-family: var(--brand-font-title)` |
+| `size.title`, a dimension or a number | `"size": "brand.title"` | `font-size: var(--brand-size-title)` |
+| `size.radius` | | `border-radius: var(--brand-size-radius)` |
+| `motion.enter` | `"fade_s": "brand.enter"` | `var(--brand-motion-enter)`, here `0.3s` |
+| `logo` | `"logo": "brand.logo"` | `background: var(--brand-logo) center / contain no-repeat` |
+
+- **In `film.json`** a name is `brand.` and the full name of the token, such as `brand.color.accent`. The first group can be left out when only one token
+  of the type that fits the field has the rest of the name, so `brand.title` is a color in `color` and a font in `font`.
+  Names work in `background`, `font`, `logo` and `fade_s`, and in every `color` and `size` that takes one value.
+- **An unknown name** stops the film, and the message has the closest name. The path of a file that exists, such as `brand.ttf`, stays a path.
+- **A size** in `film.json` is a whole number, so `6.4rem` (102.4 px) becomes 102 there. A film page gets `102.4px`.
+- **In a film page** a variable is `--brand-` and the full name with hyphens instead of dots and spaces. A color also has the short form
+  when no other token has that variable: next to the logo above, a color `color.logo` is only `--brand-color-logo`. The import shows the variable of each token.
+  When two full names become one variable, such as `color.a b` and `color.a-b`, the import and `reels check` print a `[WARN]`.
+  The variables are there before the page runs. A page can replace one with its own rule, such as `:root { --brand-accent: #00C853; }`.
+- **Fonts** need no `@font-face` in the page, because the variable of a font already loads its file. Use a TTF or OTF file, which both engines read.
+- **In JavaScript** read a value with `getComputedStyle(document.documentElement).getPropertyValue("--brand-motion-enter")`. `parseFloat` turns it into pixels or seconds.
+- Only `reels` sets the variables. For a page that you also open by hand, write a second value: `var(--brand-accent, #FF3B30)`.
+  A HyperFrames composition does not get them.
+
+### What is read
+
+| Type | Value | Older drafts |
+|---|---|---|
+| `color` | `srgb` with `alpha`, or another color space with `hex` | `"#FF3B30"`, also with 3, 4 or 8 digits |
+| `dimension` | `px` or `rem`, 1 rem is 16 px | `"16px"`, `"1.5rem"` |
+| `duration` | `ms` or `s` | `"300ms"` |
+| `fontFamily` | one name or a list | |
+| `number` | a number | |
+
+Groups, a `$type` of a group, `$root` and aliases such as `{color.accent}` work. Aliases that form a loop give an error with their names.
+Other types, such as `shadow` or `typography`, and `$extends` or `$ref` are left out with a `[WARN]` during the import.
+When nothing else is in the file, the import stops and names them. Resolver files are not supported.
+A mistake in the theme stops `reels check` and every render with `[FAIL] theme.json: ...`.
+`reels assets scan` leaves out `theme.json`, so you can edit it at any time.
+
+### Colors that are almost right
+
+With a theme `reels check` reads the hex colors in `film.json` and in the CSS, HTML and JavaScript files of the project. It prints `[WARN]` for a color that is close
+to a color of the brand but not equal, for example `#FF3A30 is almost the brand color #FF3B30 (brand.accent), use that color`.
+The difference is measured in [OKLab](https://bottosson.github.io/posts/oklab/), where equal distances look equally large. The limit is 0.02, the smallest
+difference that people notice according to [CSS Color 4](https://www.w3.org/TR/css-color-4/) (read on 2026-12-25). Next to black this distance is large even
+for one step, so a color is also close when red, green and blue each differ by at most 3 of 255, such as `#010101` and `#000000`.
+Transparency does not count, and colors written as `rgb()` or by name are not read.
+
+The check also warns about a missing font or logo file, and about a `--brand-` variable without a value, because CSS ignores such a rule without an error.
+This works without `theme.json` too, for example in a project that was copied without it. A variable that the page sets itself or uses with a second value
+gives no warning. The check reads only the files of the project, not a stylesheet from another folder.
 
 ## Protection
 

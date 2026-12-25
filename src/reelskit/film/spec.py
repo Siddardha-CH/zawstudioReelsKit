@@ -10,6 +10,7 @@ from reelskit.delivery.profiles import PLATFORMS, Platform
 from reelskit.delivery.settings import read_json
 from reelskit.delivery.timing import first_frame
 from reelskit.film.layout import TextBlock, grown, place_problem, placed
+from reelskit.project import theme
 from reelskit.schema import SpecError, build, read_object
 from reelskit.standards import LAYOUT_SIZE, TARGET_LUFS
 
@@ -253,4 +254,4 @@ def load_spec(path: Path) -> FilmSpec:
     A wrong platform counts as all of them, because every command reports it anyway.
     """
     name = str(read_json(path.with_name("reel.json")).get("platform"))
-    return FilmSpec.from_dict(read_object(path), PLATFORMS.get(name, PLATFORMS["all"]))
+    return FilmSpec.from_dict(theme.apply(read_object(path), Path.cwd()), PLATFORMS.get(name, PLATFORMS["all"]))

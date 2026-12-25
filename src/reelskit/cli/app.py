@@ -4,9 +4,21 @@ import argparse
 import sys
 
 from reelskit import __version__
-from reelskit.cli import agents, assets, captions, console, cover, delivery, integrations, project, quality, render
+from reelskit.cli import (
+    agents,
+    assets,
+    captions,
+    console,
+    cover,
+    delivery,
+    integrations,
+    project,
+    quality,
+    render,
+    theme,
+)
 
-COMMAND_GROUPS = (project, delivery, captions, render, cover, agents, assets, integrations, quality)
+COMMAND_GROUPS = (project, delivery, captions, render, cover, agents, assets, theme, integrations, quality)
 
 
 def _version(_: argparse.Namespace) -> int:

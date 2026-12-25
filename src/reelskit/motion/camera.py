@@ -5,12 +5,14 @@ import posixpath
 import sys
 from collections.abc import Sequence
 from http import HTTPStatus
+from pathlib import Path
 from time import monotonic
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
 from reelskit.motion.network import NetworkGuard
 from reelskit.motion.spec import MotionSpec
+from reelskit.project import theme
 
 CHROMIUM_FIX = {"linux": "playwright install --with-deps chromium"}
 CHROMIUM_FIX |= dict.fromkeys(("win32", "darwin"), "playwright install chromium")
@@ -116,6 +118,8 @@ class Camera:
         self._page.on("pageerror", lambda error: self.errors.append(str(error)))
         self._page.on("requestfailed", lambda request: self.errors.append(f"{request.url}: {request.failure}"))
         self._page.add_init_script(_WATCH_ERRORS)
+        if brand := theme.page_script(Path.cwd()):
+            self._page.add_init_script(brand)
         self._open_requests: set[Any] = set()
         self._page.on("request", self._open_requests.add)
         self._page.on("requestfinished", self._open_requests.discard)

@@ -9,6 +9,7 @@ from reelskit.project.assets import FOLDERS, KINDS
 WORK = Path("work")
 PROJECTS = WORK / "projects"
 ASSETS = WORK / "assets"
+THEME = ASSETS / "brand" / "theme.json"
 EVENTS = WORK / "analytics" / "events.jsonl"
 
 
