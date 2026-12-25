@@ -164,6 +164,29 @@ class PlaceTests(unittest.TestCase):
             caught.exception.problems, [f"film.json: scene 1: {problem}", f"film.json: scene 2, text 2: {problem}"]
         )
 
+    def test_volume_lowers_the_film_only_when_it_has_one_sound(self) -> None:
+        quiet, full = {"file": "a.wav", "volume": 0.5}, {"file": "b.wav"}
+        for sounds, expected in (
+            ({}, -14),
+            ({"audio": quiet}, -20.02),
+            ({"voice": quiet}, -20.02),
+            ({"music": quiet}, -20.02),
+            ({"voice": full, "music": quiet}, -14),
+            ({"voice": quiet, "music": full}, -14),
+        ):
+            with self.subTest(sounds=sounds):
+                spec = film_spec(**sounds)
+                self.assertEqual(spec.sounds.keys(), sounds.keys())
+                self.assertAlmostEqual(spec.expected_lufs, expected, places=2)
+                quieter = scene(clip={"file": "clip.mp4", "volume": 0.2})
+                with_clip = film_spec(scenes=[quieter], **sounds).expected_lufs
+                self.assertAlmostEqual(with_clip, expected if sounds else -27.98, places=2)
+
+    def test_recordings_are_the_clips_and_every_sound(self) -> None:
+        sounds = {name: {"file": f"{name}.mp4"} for name in ("audio", "voice", "music")}
+        spec = film_spec(scenes=[scene(), scene(clip={"file": "clip.mp4"})], **sounds)
+        self.assertEqual(spec.recordings, ["clip.mp4", "audio.mp4", "voice.mp4", "music.mp4"])
+
 
 if __name__ == "__main__":
     unittest.main()

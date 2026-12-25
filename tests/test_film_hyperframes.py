@@ -43,6 +43,7 @@ class SpecTests(unittest.TestCase):
             ({"composition": "film/none.html"}, "missing composition: film/none.html"),
             ({"composition": "film"}, "missing composition: film"),
             ({"scenes": [scene], "logo": "logo.png"}, "scenes, logo: not used with a composition"),
+            ({"voice": {"file": "a.wav"}, "music": {"file": "b.wav"}}, "voice, music: not used with a composition"),
             ({"duration_s": 1}, "film length must be from 3"),
             ({"composition": None, "provider": "hyperframes", **text}, "'hyperframes' needs a composition"),
         ):

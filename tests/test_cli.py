@@ -517,6 +517,34 @@ class RenderEventTests(unittest.TestCase):
         message = "characters missing in Main.ttf, use another font or change the text: A (U+0041)"
         self.assertEqual(errors.getvalue(), f"[FAIL] scene 1: {message}\n")
 
+    def test_render_says_how_clear_the_voice_is(self) -> None:
+        advice = "it needs at least 10 dB to be clear: lower the volume of music or raise duck_db in film.json"
+        for difference, expected in (
+            (None, ""),
+            (13.6, "[OK] voice is 14 dB above the music\n"),
+            (9.6, "[OK] voice is 10 dB above the music\n"),
+            (6.4, f"[WARN] voice is 6 dB above the music, {advice}\n"),
+            (-2.6, f"[WARN] voice is 3 dB below the music, {advice}\n"),
+        ):
+            shown = io.StringIO()
+            with (
+                self.subTest(difference=difference),
+                contextlib.redirect_stdout(shown),
+                contextlib.redirect_stderr(shown),
+                mock.patch("reelskit.cli.render.voice_over_music", return_value=difference),
+            ):
+                self.render(lambda *arguments: arguments[2], "--from", "1", "--to", "3")
+                self.assertEqual(self.code, 0)
+                self.assertEqual(
+                    "".join(line for line in shown.getvalue().splitlines(True) if "music" in line), expected
+                )
+
+    def test_unusable_voice_stops_the_render(self) -> None:
+        with mock.patch("reelskit.cli.render.voice_over_music", side_effect=ValueError("voice.wav is silent")):
+            events = self.render(None)
+        self.assertEqual((self.code, events[-1]["event"]), (2, "render_failed"))
+        self.job.assert_not_called()
+
     def test_another_planned_length_gives_a_warning_and_the_render_goes_on(self) -> None:
         out = touch(workspace.PROJECTS / "reel" / "out" / "reel.mp4")
         for seconds, expected in ((5, 0), (30, 1)):

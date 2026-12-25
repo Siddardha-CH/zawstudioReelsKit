@@ -4,7 +4,8 @@ import os
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 
 from reelskit.delivery.encoding import video_arguments, video_filter
@@ -14,7 +15,8 @@ from reelskit.delivery.timing import Span
 from reelskit.film import clips
 from reelskit.film.captions import CaptionScene, caption_layers, with_captions
 from reelskit.film.clips import Part
-from reelskit.film.soundtrack import Track, mix, prepare, tone
+from reelskit.film.ducking import film_sound
+from reelskit.film.soundtrack import Track, mix, tone
 from reelskit.film.spec import FilmSpec, Scene
 
 LOGO_FILE = "logo.png"
@@ -159,19 +161,22 @@ def _collect_inputs(spec: FilmSpec, root: Path, folder: Path) -> None:
             (folder / _line_file(scene_index, line_index)).write_text(line, encoding="utf-8")
 
 
-def _soundtrack(spec: FilmSpec, root: Path, parts: Sequence[Part], folder: Path) -> Track | None:
-    """Mix the own audio with the sound of the clips. A film without both gets the plain tone."""
-    own = [prepare(spec.audio, root, spec.duration_s, spec.audio_lufs)] if spec.audio else []
-    if videos := clips.sound_tracks(parts, spec.fps, spec.audio_lufs, folder):
-        return mix([*own, *videos], spec.duration_s, spec.expected_lufs, folder / "mix.wav")
-    return own[0] if own else None
+@contextmanager
+def _soundtrack(spec: FilmSpec, root: Path, parts: Sequence[Part]) -> Iterator[Track | None]:
+    """Yield the own sound of the film mixed with the sound of the clips. A film without both gets the plain tone."""
+    with film_sound(spec, root) as own, tempfile.TemporaryDirectory(prefix="reels-sound-") as temporary:
+        folder = Path(temporary)
+        if videos := clips.sound_tracks(parts, spec.fps, spec.audio_lufs, folder):
+            tracks = [own, *videos] if own else videos
+            yield mix(tracks, spec.duration_s, spec.expected_lufs, folder / "mix.wav")
+        else:
+            yield own
 
 
 def render(spec: FilmSpec, root: Path, out: Path, size: Size, quality: Quality, span: Span | None = None) -> Path:
     spec = with_captions(spec, root)
     parts = clips.read_parts(spec, root)
-    with replacing(out) as target, tempfile.TemporaryDirectory(prefix="reels-sound-") as folder:
-        track = _soundtrack(spec, root, parts, Path(folder))
+    with _soundtrack(spec, root, parts) as track, replacing(out) as target:
         _run(spec, root, build_command(spec, target, size, quality, span, track, parts), target)
     return out.resolve()
 

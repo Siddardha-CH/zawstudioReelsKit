@@ -17,6 +17,7 @@ from reelskit.delivery.profiles import QUALITIES, SIZES, Platform
 from reelskit.delivery.settings import Choice, Settings, read_json, resolve
 from reelskit.delivery.timing import Span, choose_span, require_moment
 from reelskit.film import spec as film
+from reelskit.film.ducking import voice_over_music
 from reelskit.film.providers import require_provider
 from reelskit.film.soundtrack import has_sound
 from reelskit.integrations.events import Event, EventLog
@@ -24,7 +25,7 @@ from reelskit.motion import render as motion_render
 from reelskit.motion import spec as motion
 from reelskit.project import workspace
 from reelskit.project.config import length_notes
-from reelskit.standards import FRAME_RATES, TARGET_LUFS
+from reelskit.standards import FRAME_RATES, MIN_VOICE_OVER_MUSIC_DB, TARGET_LUFS
 
 REVIEW_FRAMES = 24
 DEFAULT_WORKERS = 6
@@ -122,6 +123,20 @@ def _render_motion(args: argparse.Namespace, path: Path, out: Path, settings: Se
     return spec.audio_lufs if spec.score is not None and _measures_loudness(args) else None
 
 
+def _report_voice(spec: film.FilmSpec, root: Path) -> None:
+    """Say how clear the voice is over the music, before the long part of a render."""
+    difference = voice_over_music(spec, root)
+    if difference is None:
+        return
+    decibels = round(difference)
+    message = f"voice is {abs(decibels)} dB {'above' if decibels >= 0 else 'below'} the music"
+    if decibels >= MIN_VOICE_OVER_MUSIC_DB:
+        console.success(message)
+    else:
+        advice = "lower the volume of music or raise duck_db in film.json"
+        console.warning(f"{message}, it needs at least {MIN_VOICE_OVER_MUSIC_DB:g} dB to be clear: {advice}")
+
+
 def _render_film(args: argparse.Namespace, path: Path, out: Path, settings: Settings) -> float | None:
     root = Path.cwd()
     spec = film.load_spec(path)
@@ -133,6 +148,7 @@ def _render_film(args: argparse.Namespace, path: Path, out: Path, settings: Sett
     _warn_about_length(args.project_dir, spec.fps)
 
     def job() -> Path:
+        _report_voice(spec, root)
         return provider.render(spec, root, out, settings.size, settings.quality, span)
 
     _logged(_project_name(args), provider.name, settings, span, job)

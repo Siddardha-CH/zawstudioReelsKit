@@ -1,0 +1,1 @@
+A text film takes a voice and music as two files, with `voice` and `music` in `film.json`. The music goes down while the voice speaks and returns in the pauses, `duck_db` sets how much, and `reels render` prints how far the voice is above the music.

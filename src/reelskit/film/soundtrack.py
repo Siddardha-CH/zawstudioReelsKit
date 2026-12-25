@@ -74,15 +74,24 @@ def cut(audio: Audio, length: float, duration: float) -> list[str]:
     return [*filters, "aformat=channel_layouts=stereo"]
 
 
-def prepare(audio: Audio, root: Path, duration: float, lufs: float) -> Track:
-    """Measure the chosen part of a track, then bring it to the target loudness. The volume lowers it afterwards."""
+def chosen_part(audio: Audio, root: Path, duration: float) -> tuple[Path, list[str]]:
+    """Return the file of a track with the filters of ``cut``."""
     file = (root / audio.file).resolve()
-    filters = cut(audio, _length(file), duration)
+    return file, cut(audio, _length(file), duration)
+
+
+def prepare(audio: Audio, root: Path, duration: float, lufs: float) -> Track:
+    """Bring the chosen part of a track to the target loudness. The volume lowers it afterwards."""
+    return to_target(*chosen_part(audio, root, duration), duration, lufs, audio.volume)
+
+
+def to_target(file: Path, filters: list[str], duration: float, lufs: float, volume: float = 1) -> Track:
+    """Measure a track after its filters, then level it."""
     measured = analyse(file, *filters, target=lufs)
     if isinf(measured.integrated):
         raise ValueError(f"the chosen part of {file.name} is silent")
-    filters += [loudnorm_after(measured, lufs), "aresample=48000", f"volume={audio.volume:g}"]
-    return Track(file, ",".join([*filters, f"apad=whole_dur={duration:g}"]))
+    levelled = [*filters, loudnorm_after(measured, lufs), "aresample=48000", f"volume={volume:g}"]
+    return Track(file, ",".join([*levelled, f"apad=whole_dur={duration:g}"]))
 
 
 def save_sound(arguments: list[str], out: Path) -> None:

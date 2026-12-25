@@ -358,6 +358,12 @@ class ConfigTests(unittest.TestCase):
                 notes = warnings(self.project)
                 self.assertEqual(len(notes), expected)
                 self.assertTrue(all("song.mp3 has no license" in note for note in notes))
+        voice = touch(Path("work/assets/music/voice.wav"))
+        sounds = {"voice": {"file": voice.as_posix()}, "music": {"file": track.as_posix()}}
+        self.film_problems(film | {"scenes": [scene()]} | sounds)
+        self.assertEqual([note.split()[1] for note in warnings(self.project)], [voice.as_posix()])
+        save_manifest(assets, [])
+        self.assertEqual([note.split()[1] for note in warnings(self.project)], [voice.as_posix(), track.as_posix()])
 
     def test_clip_without_a_license_gives_one_warning(self) -> None:
         self.enterContext(contextlib.chdir(self.project))

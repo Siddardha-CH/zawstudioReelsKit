@@ -40,7 +40,7 @@ In PowerShell 5.1 use `Set-Content -Encoding utf8`, because `>` saves UTF-16, wh
 Another name or a folder stops the command before any work starts.
 
 `reels render` writes the new film to a hidden file next to the old one, for example `.my-film-1a2b3c4d.mp4`, and replaces the old film only when the new one is complete.
-A clip or the sound of the film cannot be replaced: when `--out` names a file that the film uses, the render stops before it starts.
+A clip, the sound, the voice and the music of a text film cannot be replaced: when `--out` names a file that the film uses, the render stops before it starts.
 After an error or Ctrl+C the hidden file is removed and the old film stays as it was, also with `--out`. A program that is ended by force or a power cut can leave the hidden file behind, and you can delete it.
 A write-protected film is refused before the render starts. The same happens on Windows when another program has the film open, but some players allow the render to start, and then the command reports the open film at the end and keeps it.
 
@@ -101,7 +101,9 @@ These three commands check the project before they draw: `reel.json`, the rules 
 | `logo` | no | relative path to a picture, best a PNG; an animation shows its first frame |
 | `provider` | no | default `ffmpeg` |
 | `audio_lufs` | no | from −70 to −5, default −14 |
-| `audio` | no | your own music or voice, see below; without it and without the sound of a clip the film gets a plain tone |
+| `audio` | no | your own music or voice, see below; a film without any own sound and without the sound of a clip gets a plain tone |
+| `voice`, `music` | no | a voice with music under it, instead of `audio`, see [below](#a-voice-with-music) |
+| `duck_db` | no | how much the music is lowered while the voice speaks, from 0 to 40 dB, default 12 |
 | `captions` | no | the lines of a `captions.json` shown over the film, see [captions of a text film](#captions-of-a-text-film) |
 | `composition` | no | path to the `index.html` of a HyperFrames project, see [03-providers.md](03-providers.md#hyperframes-optional-tested) |
 
@@ -203,6 +205,31 @@ The checks look at each text and name it, for example `scene 1, text 2`.
 The track is cut to the film, measured with the same `ebur128` filter as the finished film, and brought to `audio_lufs` with one constant gain when its peaks allow it. A shorter track ends in silence.
 `reels check` reports a missing file and prints `[WARN]` when the track has no license in the nearest `manifest.json`.
 
+### A voice with music
+
+```json
+{
+  "voice": { "file": "work/assets/music/voice.wav" },
+  "music": { "file": "work/assets/music/theme.mp3", "fade_out_s": 1.5 },
+  "duck_db": 12
+}
+```
+
+Give the two files separately, and the music goes down while the voice speaks. Both have the same fields as `audio` above, and `audio` cannot be used next to them.
+A film with only one of the two treats it exactly like `audio`.
+
+- **Balance:** both files are measured and brought to a known loudness, so it does not matter how loud they were saved. In a pause the music is 2 dB below the voice,
+  and under the voice `duck_db` lower. `volume` of either file changes only the balance, because the finished mix is brought to `audio_lufs`.
+- **Timing:** the music goes down within 0.1 s and is already low when the voice starts. It returns within 0.5 s, and only in a pause of at least 1 s, so it does not pump between words.
+- **Noise:** a pause is a part of the recording whose peaks stay 14 dB below the loudness of the voice. Loud noise in the pauses keeps the music down, so clean such a recording first.
+- **Peaks** of the mix are limited before it is brought to `audio_lufs`. The whole film can then get one constant gain, and the music keeps the same level in every pause.
+
+`reels render` measures both files where the voice speaks and prints `[OK] voice is 14 dB above the music`. Below 10 dB it prints `[WARN]` and says what to change.
+The limit comes from a listening test with commentary in TV films, whose authors recommend a difference of at least 10 LU to music
+([Torcoli and others, 2019](https://cris.fau.de/publications/234640600)). People differed a lot in that test, and those without training in sound wanted the music lower than experts did.
+For recordings without a picture, WCAG 2.2 asks for 20 dB at its highest level, AAA
+([success criterion 1.4.7](https://www.w3.org/WAI/WCAG22/Understanding/low-or-no-background-audio.html)). `"duck_db": 18` gives that. Both pages were checked on 2026-12-25.
+
 ### Your own video clips
 
 A scene can show a video that you recorded, behind its text, boxes and logo:
@@ -227,9 +254,10 @@ The video plays at its normal speed and changes only on the frames of the film, 
 The colors are converted to BT.709. [03-providers.md](03-providers.md#ffmpeg-ready-tested) says how this works for HDR recordings.
 
 `volume` works after the loudness target. Every clip with sound is first brought to `audio_lufs`, so recordings made at different distances are equally loud, and then lowered by its `volume`.
-The sound of the clips is mixed with your own `audio`, and the whole mix is brought to `audio_lufs` with one gain, which keeps the balance.
-A film in which every sound is quieter than 1 stays quieter, as with `audio`: the loudest `volume` counts.
-The plain tone plays only when the film has no `audio` and every clip has `volume` 0.
+The sound of the clips is mixed with your own `audio`, or with `voice` and `music`, and the whole mix is brought to `audio_lufs` with one gain, which keeps the balance.
+A film in which every sound is quieter than 1 stays quieter, as with `audio`: the loudest `volume` counts, and a voice with music counts as 1.
+Only the music goes down under the voice. A clip keeps its `volume` there, so give it a low one: 0.2 leaves its sound 14 dB below the voice with music.
+The plain tone plays only when the film has no `audio`, `voice` or `music` and every clip has `volume` 0.
 A quiet recording is raised together with its noise. The render stops when the used part of a clip with a `volume` above 0 has no sound at all.
 
 | `reels check` finds | Result |

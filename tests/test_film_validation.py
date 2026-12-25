@@ -12,6 +12,7 @@ from reelskit.standards import (
     DEFAULT_LINE_HEIGHT,
     KERNING_RESERVE,
     LAYOUT_SIZE,
+    MAX_DUCK_DB,
     MAX_TEXT_SIZE,
     MIN_TEXT_SIZE,
     SAFE_MARGIN,
@@ -203,6 +204,14 @@ class FilmValidationTests(unittest.TestCase):
         self.assert_reported(film_spec(logo="brand/missing.png"), "missing logo file: brand/missing.png")
         self.assert_reported(film_spec(scenes=[scene(font="fonts/Nope.ttf")]), "missing font file: fonts/Nope.ttf")
         self.assert_reported(film_spec(audio={"file": "music/none.mp3"}), "missing audio file: music/none.mp3")
+        both = film_spec(voice={"file": "music/me.wav"}, music={"file": "music/none.mp3"})
+        self.assertEqual(
+            validate_film(both, self.root),
+            [
+                "missing voice file: music/me.wav (put it in work/assets/music)",
+                "missing music file: music/none.mp3 (put it in work/assets/music)",
+            ],
+        )
 
     def test_characters_without_a_glyph_are_reported_for_each_scene(self) -> None:
         touch(self.root / FONT, tiny_font("Zazolcgejn "))
@@ -230,6 +239,37 @@ class FilmValidationTests(unittest.TestCase):
         self.assert_reported(
             film_spec(audio={"file": "song.wav", "fade_in_s": 6, "fade_out_s": 10}), "fades are longer"
         )
+        self.assert_reported(film_spec(music={"file": "song.wav", "fade_out_s": 16}), "music: the fades are longer")
+
+    def test_audio_with_a_voice_or_music_is_refused(self) -> None:
+        sound = {"file": touch(self.root / "song.wav").name}
+        message = (
+            "audio cannot be used together with voice or music: "
+            "use voice and music for a voice with music, or only audio for one sound file"
+        )
+        for names, problems in (
+            ("audio voice", [message]),
+            ("audio music", [message]),
+            ("audio voice music", [message]),
+            ("audio", []),
+            ("voice", []),
+            ("music", []),
+            ("voice music", []),
+        ):
+            with self.subTest(names=names):
+                film = film_spec(**dict.fromkeys(names.split(), sound))
+                self.assertEqual(validate_film(film, self.root), problems)
+
+    def test_duck_db_needs_both_sounds_and_a_fitting_value(self) -> None:
+        sound = {"file": touch(self.root / "song.wav").name}
+        both = {"voice": sound, "music": sound}
+        for value in (0, 12.5, MAX_DUCK_DB):
+            self.assertEqual(validate_film(film_spec(**both, duck_db=value), self.root), [])
+        for value in (-1, MAX_DUCK_DB + 1):
+            self.assert_reported(film_spec(**both, duck_db=value), f"duck_db must be from 0 to 40, not {value:g}")
+        for sounds in ({}, {"voice": sound}, {"music": sound}, {"audio": sound}):
+            with self.subTest(sounds=sounds):
+                self.assert_reported(film_spec(**sounds, duck_db=12), "it needs both voice and music")
 
 
 if __name__ == "__main__":

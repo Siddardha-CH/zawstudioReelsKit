@@ -1,6 +1,7 @@
 import re
 import tempfile
 import unittest
+from contextlib import nullcontext
 from itertools import pairwise
 from pathlib import Path
 from subprocess import CompletedProcess
@@ -160,20 +161,23 @@ class SoundtrackTests(unittest.TestCase):
     def test_clips_are_mixed_with_the_own_audio_and_replace_the_tone(self) -> None:
         own, beep, mixed = (Track(Path(name), "anull") for name in ("song.mp3", "clip0.wav", "mix.wav"))
         audio = {"file": "song.mp3", "volume": 0.5}
+        spoken = {"voice": audio, "music": audio}
         for changes, videos, expected, tracks in (
             ({}, [], None, None),
             ({"audio": audio}, [], own, None),
             ({}, [beep], mixed, [beep]),
             ({"audio": audio}, [beep], mixed, [own, beep]),
+            (spoken, [], own, None),
+            (spoken, [beep], mixed, [own, beep]),
         ):
             with (
                 self.subTest(changes=changes, videos=len(videos)),
-                mock.patch("reelskit.film.ffmpeg.prepare", return_value=own),
+                mock.patch("reelskit.film.ffmpeg.film_sound", return_value=nullcontext(own if changes else None)),
                 mock.patch("reelskit.film.clips.sound_tracks", return_value=videos),
                 mock.patch("reelskit.film.ffmpeg.mix", return_value=mixed) as mix,
+                ffmpeg._soundtrack(film_spec(**changes), Path(), []) as track,
             ):
-                spec = film_spec(**changes)
-                self.assertEqual(ffmpeg._soundtrack(spec, Path(), [], Path("sound")), expected)
+                self.assertEqual(track, expected)
                 self.assertEqual([call.args[0] for call in mix.call_args_list], [tracks] if tracks else [])
 
 

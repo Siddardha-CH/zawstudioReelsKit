@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import shutil
 import statistics
@@ -106,6 +107,14 @@ def sound_start(file: Path) -> float:
     samples = array("h", subprocess.run(command, capture_output=True, check=True).stdout)
     limit = max(map(abs, samples)) / 10
     return next(index for index, value in enumerate(samples) if abs(value) >= limit) / 8000
+
+
+def sound_levels(file: Path, filters: str) -> list[float]:
+    """Return the level of the filtered sound in dB for every hundredth of a second."""
+    command = ["ffmpeg", "-v", "error", "-i", str(file), "-af", filters, "-ac", "1", "-ar", "48000", "-f", "f32le", "-"]
+    samples = array("f", subprocess.run(command, capture_output=True, check=True).stdout)
+    parts = (samples[start : start + 480] for start in range(0, len(samples) - 479, 480))
+    return [10 * math.log10(statistics.fmean(value * value for value in part) + 1e-12) for part in parts]
 
 
 def probe(file: Path) -> dict[str, dict[str, Any]]:

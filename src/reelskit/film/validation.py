@@ -17,6 +17,7 @@ from reelskit.standards import (
     DEFAULT_FADE_S,
     FRAME_RATES,
     LAYOUT_SIZE,
+    MAX_DUCK_DB,
     MAX_DURATION_S,
     MAX_LUFS,
     MAX_TEXT_SIZE,
@@ -45,7 +46,8 @@ def _composition_problems(spec: FilmSpec, page: Path) -> list[str]:
         problems.append(f"composition needs the provider '{HYPERFRAMES}', not '{spec.provider}'")
     if page.suffix.lower() != ".html" or not page.is_file():
         problems.append(f"missing composition: {spec.composition} (give the path to its HTML file)")
-    if unused := [name for name in ("scenes", "logo", "audio", "captions") if getattr(spec, name)]:
+    media = ("scenes", "logo", "audio", "voice", "music", "captions")
+    if unused := [name for name in media if getattr(spec, name)]:
         problems.append(f"{', '.join(unused)}: not used with a composition, put them in its HTML file")
     return problems
 
@@ -63,11 +65,24 @@ def _text_problems(spec: FilmSpec, root: Path) -> list[str]:
             problems.append(f"missing font file: {font} (put it in work/assets/fonts)")
     if spec.logo is not None and not (root / spec.logo).is_file():
         problems.append(f"missing logo file: {spec.logo} (put it in work/assets/brand)")
-    if spec.audio is not None:
-        if not (root / spec.audio.file).is_file():
-            problems.append(f"missing audio file: {spec.audio.file} (put it in work/assets/music)")
-        if spec.audio.fade_in_s + spec.audio.fade_out_s > spec.duration_s:
-            problems.append("audio: the fades are longer than the film")
+    return problems + _sound_problems(spec, root)
+
+
+def _sound_problems(spec: FilmSpec, root: Path) -> list[str]:
+    problems: list[str] = []
+    for name, sound in spec.sounds.items():
+        if not (root / sound.file).is_file():
+            problems.append(f"missing {name} file: {sound.file} (put it in work/assets/music)")
+        if sound.fade_in_s + sound.fade_out_s > spec.duration_s:
+            problems.append(f"{name}: the fades are longer than the film")
+    if spec.audio is not None and len(spec.sounds) > 1:
+        advice = "use voice and music for a voice with music, or only audio for one sound file"
+        problems.append(f"audio cannot be used together with voice or music: {advice}")
+    if spec.duck_db is not None:
+        if not 0 <= spec.duck_db <= MAX_DUCK_DB:
+            problems.append(f"duck_db must be from 0 to {MAX_DUCK_DB:g}, not {spec.duck_db:g}")
+        if spec.voice is None or spec.music is None:
+            problems.append("duck_db lowers the music under a voice, so it needs both voice and music")
     return problems
 
 

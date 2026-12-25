@@ -177,19 +177,31 @@ class FilmSpec:
     logo: str | None = None
     audio: Audio | None = None
     captions: Captions | None = None
+    voice: Audio | None = None
+    music: Audio | None = None
+    duck_db: float | None = None
     composition: str | None = None
+
+    @property
+    def sounds(self) -> dict[str, Audio]:
+        """Return the sound files of the film by the name of their field."""
+        files = {"audio": self.audio, "voice": self.voice, "music": self.music}
+        return {name: sound for name, sound in files.items() if sound is not None}
 
     @property
     def recordings(self) -> list[str]:
         """Own video and sound files that the film shows or plays."""
-        files = [scene.clip.file for scene in self.scenes if scene.clip]
-        return [*files, self.audio.file] if self.audio else files
+        clips = [scene.clip.file for scene in self.scenes if scene.clip]
+        return [*clips, *(sound.file for sound in self.sounds.values())]
 
     @property
     def expected_lufs(self) -> float:
-        """Loudness of the finished film, lowered by the volume of the loudest of its own sounds."""
+        """Loudness of the finished film, lowered by the volume of the loudest of its sounds.
+
+        The volumes of a voice and music only set the balance between both, so their mix counts as one full sound.
+        """
         volumes = [scene.clip.volume for scene in self.scenes if scene.clip and scene.clip.volume]
-        volumes += [self.audio.volume] if self.audio else []
+        volumes += [1] if self.voice and self.music else [sound.volume for sound in self.sounds.values()]
         return self.audio_lufs + 20 * log10(max(volumes, default=1))
 
     @property

@@ -23,6 +23,7 @@ from live_support import (
     raw_pictures,
     run,
     shown_colors,
+    sound_levels,
     sound_start,
 )
 from reelskit.delivery.profiles import PLATFORMS, QUALITIES, SIZES
@@ -281,6 +282,9 @@ class HyperframesTests(PaletteTestCase):
 
 
 class TextFilmTests(PaletteTestCase):
+    ONLY_MUSIC = ",".join(["highpass=f=1500"] * 4)
+    SHORT_PART = ("--from", "4", "--to", "6.5")
+
     def setUp(self) -> None:
         super().setUp()
         self.reels("init", "text")
@@ -516,6 +520,48 @@ class TextFilmTests(PaletteTestCase):
                 self.assertRegex(output, rf"\[OK\] loudness .*target {target}")
                 self.assertAlmostEqual(sound_start(self.project / "out/text.mp4"), 1, delta=0.05)
 
+    def test_music_is_low_under_the_voice_and_returns_in_the_pauses(self) -> None:
+        self.voice_and_music()
+        out, part = self.project / "out/text.mp4", self.root / "part.mp4"
+        output = self.reels("render", self.project, "--quality", "draft", "--size", "720p")
+        self.assertIn("[OK] voice is 14 dB above the music", output)
+        self.assertAlmostEqual(analyse(out).integrated, -14, delta=0.5)
+        music = sound_levels(out, self.ONLY_MUSIC)
+        self.assertAlmostEqual(len(music), 800, delta=5)
+        for name, start, end in (("start", 0.1, 0.8), ("pause", 3.6, 5.3), ("after the voice", 7.1, 7.9)):
+            with self.subTest(part=name):
+                self.assertAlmostEqual(min(music[round(start * 100) : round(end * 100)]), music[450], delta=0.3)
+        for name, start, end in (("two words with a gap", 1.05, 2.95), ("last words", 5.55, 6.35)):
+            with self.subTest(part=name):
+                self.assertAlmostEqual(max(music[round(start * 100) : round(end * 100)]), music[450] - 12, delta=0.5)
+        self.assertLess(max(abs(second - first) for first, second in itertools.pairwise(music[5:795])), 1.6)
+        for (start, end), seconds in (((5.3, 5.6), 0.1), ((2.9, 3.6), 0.5)):
+            moving = [level for level in music[round(start * 100) : round(end * 100)] if 1 < music[450] - level < 11]
+            with self.subTest(change=seconds):
+                self.assertAlmostEqual(len(moving) / 100, seconds * 10 / 12, delta=0.03)
+        self.reels("render", self.project, "--quality", "draft", "--size", "720p", *self.SHORT_PART, "--out", part)
+        levels = sound_levels(part, self.ONLY_MUSIC)
+        for second in (0.5, 2.2):
+            self.assertAlmostEqual(levels[round(second * 100)], music[round((second + 4) * 100)], delta=0.3)
+
+    def test_covered_and_silent_voices_are_named(self) -> None:
+        self.voice_and_music(duck_db=1)
+        options = ("--quality", "draft", "--size", "720p", *self.SHORT_PART)
+        self.assertIn("[WARN] voice is 3 dB above the music", self.reels("render", self.project, *options))
+        self.track("voice.wav", "volume=0")
+        self.assertIn("voice.wav is silent", self.reels("render", self.project, code=2))
+        film = json.loads((self.project / "data/film.json").read_text(encoding="utf-8"))
+        self.write("work/projects/text/data/film.json", film | {"audio": film["music"]})
+        self.assertIn("[FAIL] film.json: audio cannot be used", self.reels("check", self.project, code=1))
+
+    def voice_and_music(self, **changes: float) -> None:
+        """Make an 8 s film. The voice is a low tone from 1 to 3 s and from 5.5 to 6.4 s, the music is a high tone."""
+        silent = "+".join(f"between(t,{start},{end})" for start, end in ((0, 1), (2.2, 2.4), (3, 5.5), (6.4, 7)))
+        self.track("voice.wav", f"volume=0:enable='{silent}',atrim=end=6.5,lowpass=f=500,lowpass=f=500")
+        self.track("music.mp3", "volume=7,aresample=22050", frequency=3000)
+        sounds = {"voice": {"file": "voice.wav"}, "music": {"file": "music.mp3"}}
+        self.write("work/projects/text/data/film.json", self.film | {"duration_s": 8} | sounds | changes)
+
     def test_short_and_silent_tracks_are_handled(self) -> None:
         self.track("song.wav", "anull", seconds=2)
         self.write("work/projects/text/data/film.json", self.film | {"audio": {"file": "song.wav"}})
@@ -581,9 +627,9 @@ class TextFilmTests(PaletteTestCase):
         self.assertIn(wide, self.reels("check", self.project, code=1))
         self.assertIn("caption 2 'Much too long", self.reels("render", self.project, code=2))
 
-    def track(self, name: str, filters: str, seconds: int = 10) -> None:
+    def track(self, name: str, filters: str, seconds: int = 10, frequency: int = 330) -> None:
         path = self.write(name, "")
-        source = f"sine=frequency=330:duration={seconds}:sample_rate=44100"
+        source = f"sine=frequency={frequency}:duration={seconds}:sample_rate=44100"
         command = ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", source, "-af", filters, str(path)]
         subprocess.run(command, check=True)
 
@@ -759,6 +805,25 @@ class ClipTests(LiveTestCase):
             ]
             self.assertEqual(heard, tones, f"from {start} s")
 
+    def test_music_goes_down_under_the_voice_and_a_clip_keeps_its_volume(self) -> None:
+        clip = self.talk("street.mp4", "sine=frequency=8000:duration=4")
+        for name, sound in (
+            ("voice.wav", "300:duration=4,volume=0:enable='lt(t,1.5)'"),
+            ("music.wav", "3000:duration=4"),
+        ):
+            run("ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"sine=frequency={sound}", self.root / name)
+        sounds = {"voice": {"file": "voice.wav"}, "music": {"file": "music.wav"}}
+        self.film({"start": 0, "end": 4, "clip": {"file": clip, "volume": 0.2}}, **sounds)
+        output, film = self.render()
+        self.assertIn("[OK] voice is 14 dB above the music", output)
+        self.assertRegex(output, r"\[OK\] loudness .*target -14")
+        for tone, lowered in ((3000, 12), (8000, 0)):
+            before, under = (
+                analyse(film, f"atrim=start={start}:duration=1", f"bandpass=f={tone}:width_type=h:w=50").integrated
+                for start in (0.3, 2.5)
+            )
+            self.assertAlmostEqual(before - under, lowered, delta=0.5, msg=f"{tone} Hz")
+
     def test_film_with_silent_clips_keeps_the_plain_tone(self) -> None:
         self.film({"start": 0, "end": 3, "clip": {"file": self.video("silent.mp4", self.NUMBERS)}})
         self.assertRegex(self.render()[0], r"\[OK\] loudness .*target -14")
@@ -787,15 +852,20 @@ class ClipTests(LiveTestCase):
                 self.assertRegex(output, "scene 6: cannot read photo.png, .* not a video")
 
     def test_render_never_replaces_a_recording_of_the_film(self) -> None:
-        clip, sound = self.root / self.video("clip.mp4", self.NUMBERS), self.root / self.video("sound.mp4", "null")
-        run("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=d=4", "-f", "mp4", sound)
-        audio = {"file": "work/assets/video/sound.mp4"}
-        self.film({"start": 0, "end": 3, "clip": {"file": "work/assets/video/clip.mp4"}}, audio=audio)
-        for file in (clip, sound):
-            content = file.read_bytes()
-            output = self.reels("render", self.project, *self.DRAFT, "--out", file, code=2)
-            self.assertIn("and the render would replace it. Choose another --out", output)
-            self.assertEqual(file.read_bytes(), content)
+        clip = self.video("clip.mp4", self.NUMBERS)
+        voice, music = "work/assets/video/voice.mp4", "work/assets/video/music.mp4"
+        for name in (voice, music):
+            run("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=d=4", "-f", "mp4", self.root / name)
+        for sounds in ({"audio": voice}, {"voice": voice, "music": music}):
+            fields = {name: {"file": file} for name, file in sounds.items()}
+            self.film({"start": 0, "end": 3, "clip": {"file": clip}}, **fields)
+            for name in (clip, *sounds.values()):
+                with self.subTest(sounds=[*sounds], out=name):
+                    file = self.root / name
+                    content = file.read_bytes()
+                    output = self.reels("render", self.project, *self.DRAFT, "--out", file, code=2)
+                    self.assertIn("and the render would replace it. Choose another --out", output)
+                    self.assertEqual(file.read_bytes(), content)
 
 
 class MotionFilmTests(LiveTestCase):
