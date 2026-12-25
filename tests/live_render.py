@@ -36,6 +36,7 @@ from live_support import (
     sound_start,
     stripe_number,
 )
+from reelskit.delivery.encoding import video_filter
 from reelskit.delivery.profiles import PLATFORMS, QUALITIES, SIZES
 from reelskit.delivery.timing import Span
 from reelskit.film import ffmpeg
@@ -2220,6 +2221,69 @@ class SoundPictureTests(LiveTestCase):
             with self.subTest(name):
                 (place,) = loud_places(measure(file, 1))
                 self.assertAlmostEqual(place.peak, 3.3, delta=0.5)
+
+
+class FlashingTests(LiveTestCase):
+    def film(self, name: str, source: str, filters: str, seconds: float = 3) -> Path:
+        """Make a small film with a tone at 30 fps. The filters know the number of the frame as ``n``."""
+        film = self.root / name
+        film.parent.mkdir(parents=True, exist_ok=True)
+        command = ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", source, "-f", "lavfi", "-i", "sine"]
+        command += ["-t", str(seconds), "-vf", f"{filters},{video_filter(360, 640)}", "-r", "30"]
+        result = run(*command, "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", film)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return film
+
+    def test_film_with_ten_flashes_in_a_second_fails_and_its_softened_copy_passes(self) -> None:
+        flash = "drawbox=color=white:thickness=fill:enable='between(n,30,59)*lt(mod(n,3),1)'"
+        film = self.film("błysk.mp4", "color=black:rate=30", flash)
+        before = film.read_bytes()
+        output = self.reels("flashing", film, code=1)
+        self.assertRegex(output, r"\[FAIL\] błysk\.mp4 from 1\.00 to 1\.9\d s: 10 flashes in one second")
+        frames = sorted((self.root / "błysk.mp4-flashing").iterdir())
+        light = [raw_picture(frame, 0, (1, 1))[0] > 127 for frame in frames]
+        self.assertIn(light, ([True, False, True, False], [False, True, False, True]))
+        self.assertIn("[OK] błysk.mp4.softened.mp4 passes", self.reels("flashing", film, "--soften", "--yes"))
+        self.assertEqual(film.read_bytes(), before)
+        copy = probe(self.root / "błysk.mp4.softened.mp4")
+        self.assertEqual((copy["video"]["width"], copy["video"]["height"]), (360, 640))
+        self.assertEqual((copy["video"]["nb_frames"], copy["video"]["color_space"]), ("90", "bt709"))
+        self.assertEqual(copy["audio"]["codec_name"], "aac")
+
+    def test_softened_copy_has_sound_that_mp4_can_hold(self) -> None:
+        flash = "drawbox=color=white:thickness=fill:enable='between(n,30,59)*lt(mod(n,3),1)'"
+        film = self.film("film.mp4", "color=black:rate=30", flash)
+        for name, codec in (("film.avi", "pcm_u8"), ("film.mkv", "vorbis")):
+            with self.subTest(sound=codec):
+                encoder = ("-c:a", codec, "-strict", "experimental", "-ac", "2")
+                result = run("ffmpeg", "-v", "error", "-i", film, "-c:v", "copy", *encoder, self.root / name)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(f"[OK] {name}.softened.mp4 passes", self.reels("flashing", name, "--soften", "--yes"))
+                copy = probe(self.root / f"{name}.softened.mp4")
+                self.assertEqual(copy["audio"]["codec_name"], "aac")
+                self.assertAlmostEqual(float(copy["audio"]["duration"]), 3, delta=0.1)
+
+    def test_red_flashes_fail_and_a_small_area_passes(self) -> None:
+        box = "drawbox=color=0xE60000:thickness=fill:enable='lt(mod(n,6),3)'"
+        red = self.film("red.mp4", "color=0x707070:rate=30", box)
+        self.assertIn("5 flashes between red and another color", self.reels("flashing", red, code=1))
+        box = "drawbox=x=120:y=250:w=110:h=120:color=white:thickness=fill:enable='lt(mod(n,4),2)'"
+        self.reels("flashing", self.film("small.mp4", "color=black:size=360x640:rate=30", box))
+
+    def test_finished_film_with_quick_cuts_passes(self) -> None:
+        shots = "hue=h=120:enable='eq(mod(floor(n/6),3),1)',negate=enable='eq(mod(floor(n/6),3),2)'"
+        film = self.film("reel/out/reel.mp4", "testsrc2=size=360x640:rate=30", shots)
+        self.assertIn("[OK] reel.mp4 passes", self.reels("flashing", self.root / "reel"))
+        self.assertEqual(list(film.parent.iterdir()), [film])
+
+    def test_film_that_cannot_be_measured_is_an_error(self) -> None:
+        film = self.film("film.mp4", "testsrc2=size=360x640:rate=30", "null", seconds=2)
+        whole, bright = self.root / "whole.mp4", self.root / "hdr.mp4"
+        run("ffmpeg", "-v", "error", "-i", film, "-c", "copy", "-movflags", "+faststart", whole)
+        film.write_bytes(whole.read_bytes()[: whole.stat().st_size * 2 // 3])
+        self.assertIn("it is damaged or not fully copied", self.reels("flashing", film, code=2))
+        run("ffmpeg", "-v", "error", "-i", whole, "-vf", "setparams=color_trc=arib-std-b67", bright)
+        self.assertIn("convert the film to SDR first", self.reels("flashing", bright, code=2))
 
 
 class FootageTests(LiveTestCase):
