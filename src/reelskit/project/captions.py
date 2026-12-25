@@ -36,8 +36,8 @@ class CaptionFile:
 
 
 def clock(second: float) -> str:
-    minutes, rest = divmod(round(second, 3), 60)
-    return f"{int(minutes)}:{rest:06.3f}"
+    minutes, rest = divmod(round(abs(second), 3), 60)
+    return f"{'-' if second < 0 else ''}{int(minutes)}:{rest:06.3f}"
 
 
 def _label(number: int, caption: Caption) -> str:
@@ -84,9 +84,15 @@ def parse_srt(text: str) -> tuple[list[Caption], list[str]]:
     return captions, problems
 
 
+def text_problems(captions: list[Caption]) -> list[str]:
+    return [f"{_label(n, caption)}: has no text" for n, caption in enumerate(captions, 1) if not caption.text.strip()]
+
+
 def timing_problems(captions: list[Caption], duration: float | None) -> list[str]:
     problems: list[str] = []
     for number, caption in enumerate(captions, start=1):
+        if caption.start < 0:
+            problems.append(f"{_label(number, caption)}: starts before the film")
         if caption.end <= caption.start:
             problems.append(f"{_label(number, caption)}: ends before it starts")
         if duration is not None and caption.end > duration:

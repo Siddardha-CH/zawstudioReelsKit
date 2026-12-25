@@ -20,6 +20,7 @@ def _captions(args: argparse.Namespace) -> int:
     problems: list[str] = []
     if source is None:
         items = captions.load(target)
+        problems = captions.text_problems(items)
     else:
         text, encoding = captions.decode(source.read_bytes())
         if encoding != "UTF-8":
