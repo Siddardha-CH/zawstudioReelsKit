@@ -1833,7 +1833,9 @@ class MotionFilmTests(LiveTestCase):
 
     def test_page_moves_a_big_video_and_shows_the_new_moment(self) -> None:
         clip = self.project / "film/big.webm"
-        encoder = ("-c:v", "libvpx", "-deadline", "realtime", "-cpu-used", "8", "-b:v", "40M")
+        # Without the limits of the quantizer, ffmpeg 6.1 makes a file of only 32 MB.
+        quality = ("-b:v", "40M", "-qmin", "0", "-qmax", "20")
+        encoder = ("-c:v", "libvpx", "-deadline", "realtime", "-cpu-used", "8", *quality)
         run("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", SEEKING_CLIP, *encoder, clip)
         self.assertGreater(clip.stat().st_size, 50_000_000)
         self.write("work/projects/motion/film/index.html", SEEKING_PAGE)
