@@ -280,9 +280,9 @@ SEEKING_PAGE = """<!doctype html>
 <script>
 const clip = document.getElementById('clip');
 window.film = {
-  duration: 2,
+  duration: 3,
   ready: new Promise((resolve) => clip.addEventListener('loadeddata', resolve, { once: true })),
-  seek(time) { clip.currentTime = time * 9; },
+  seek(time) { clip.currentTime = time * 6; },
 };
 </script></body></html>
 """
@@ -1839,10 +1839,10 @@ class MotionFilmTests(LiveTestCase):
         run("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", SEEKING_CLIP, *encoder, clip)
         self.assertGreater(clip.stat().st_size, 50_000_000)
         self.write("work/projects/motion/film/index.html", SEEKING_PAGE)
-        self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 2})
+        self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 3})
         self.reels("render", self.project, "--quality", "draft", "--size", "720p", "--workers", "1")
         out = self.project / "out/motion.mp4"
-        # The film moves 9 s of the clip per second, so the square comes and goes. On master the video stays at 0 s.
+        # The film moves 6 s of the clip per second, so the square comes and goes. On master the video stays at 0 s.
         shades = [raw_picture(out, 0.05 + step / 10, (720, 1280))[100 * 720 + 100] for step in range(20)]
         self.assertTrue(any(shade > 200 for shade in shades) and any(shade < 120 for shade in shades), shades)
 
