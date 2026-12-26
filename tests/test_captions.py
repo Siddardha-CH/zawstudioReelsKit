@@ -6,10 +6,12 @@ import unittest
 from pathlib import Path
 
 from reelskit.cli.app import main
+from reelskit.project import caption_formats
 from reelskit.project.captions import (
     Caption,
     Word,
     decode,
+    export,
     font_problems,
     parse_srt,
     reading_problems,
@@ -72,6 +74,52 @@ class ParsingTests(unittest.TestCase):
     def test_empty_captions_and_files_are_reported(self) -> None:
         self.assert_problem("1\n00:00:01,000 --> 00:00:02,000\n<b></b>", "caption 1", "has no text")
         self.assert_problem("\n\n", "the file has no captions")
+
+
+class ExportTests(unittest.TestCase):
+    def test_rounding_carries_across_minutes_and_hours(self) -> None:
+        text = export([Caption(59.9996, 3599.9996, "Hi")], webvtt=False)
+        self.assertEqual(text, "1\n00:01:00,000 --> 01:00:00,000\nHi\n")
+
+    def test_webvtt_escapes_markup_without_changing_the_words(self) -> None:
+        items = [Caption(1, 2, "A & B --> <b>")]
+        text = export(items, webvtt=True)
+        self.assertIn("A &amp; B --&gt; &lt;b&gt;", text)
+        self.assertEqual(caption_formats.parse(text, ".vtt"), (items, []))
+        with self.assertRaisesRegex(ValueError, "use WebVTT"):
+            export(items, webvtt=False)
+
+    def test_webvtt_keeps_word_times(self) -> None:
+        words = (Word("First", 0.5), Word("<b>", 0.5), Word("words", 1.25))
+        items = [Caption(0.5, 2, "First <b>\nwords", words), Caption(2, 3, "Late", (Word("Late", 2.4),))]
+        text = export(items, webvtt=True)
+        self.assertIn("\nFirst &lt;b&gt;\n<00:00:01.250>words\n", text)
+        self.assertIn("\n<00:00:02.400>Late\n", text)
+        self.assertEqual(caption_formats.parse(text, ".vtt"), (items, []))
+
+    def test_rounding_keeps_a_word_inside_its_caption(self) -> None:
+        text = export([Caption(0, 1, "a b", (Word("a", 0), Word("b", 0.9998)))], webvtt=True)
+        items, problems = caption_formats.parse(text, ".vtt")
+        self.assertEqual((problems, timing_problems(items, 1)), ([], []))
+        self.assertEqual(items[0].words[1], Word("b", 0.999))
+
+    def test_rounding_does_not_move_an_end_after_the_film(self) -> None:
+        length = 128 / 30
+        for webvtt, suffix in ((False, ".srt"), (True, ".vtt")):
+            with self.subTest(suffix=suffix):
+                text = export([Caption(1, length, "Last")], webvtt=webvtt, duration=length)
+                items, problems = caption_formats.parse(text, suffix)
+                self.assertEqual((problems, timing_problems(items, length)), ([], []))
+                self.assertEqual(items[0].end, 4.266)
+
+    def test_unusable_cues_are_refused(self) -> None:
+        for items, message in (
+            ([], "no captions"),
+            ([Caption(0, 0.0001, "Hi")], "too short"),
+            ([Caption(0, 1, "First\n \nLast")], "empty line"),
+        ):
+            with self.subTest(items=items), self.assertRaisesRegex(ValueError, message):
+                export(items, webvtt=True)
 
 
 class TimingTests(unittest.TestCase):
@@ -208,6 +256,69 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(content["captions"][0], {"start": 0.5, "end": 2, "text": "Zażółć gęślą"})
         self.assertEqual(self.captions(), 0)
         self.assertEqual(self.captions(SRT), 0)
+
+    def test_export_and_reimport_keep_caption_times_and_multiline_text(self) -> None:
+        self.assertEqual(self.captions(SRT), 0)
+        before = self.target.read_bytes()
+        for extension, name, options in (("srt", "reel.pl.srt", ["--language", "pl"]), ("vtt", "reel.vtt", [])):
+            with self.subTest(extension=extension):
+                self.assertEqual(main(["captions", str(self.project), "--export", extension, *options]), 0)
+                self.assertEqual(self.target.read_bytes(), before)
+                exported = self.project / "out" / name
+                text = exported.read_text(encoding="utf-8")
+                self.assertIn("Zażółć gęślą\n\n", text)
+                self.assertIn("jaźń\ndruga linia\n", text)
+                if extension == "srt":
+                    self.assertTrue(text.startswith("1\n00:00:00,500 --> 00:00:02,000\n"))
+                    self.assertIn("\n\n2\n00:00:02,000 --> 00:00:04,250\n", text)
+                else:
+                    self.assertTrue(text.startswith("WEBVTT\n\n00:00:00.500 --> 00:00:02.000\n"))
+                self.target.unlink()
+                self.assertEqual(main(["captions", str(self.project), str(exported)]), 0)
+                self.assertEqual(self.target.read_bytes(), before)
+
+    def test_export_creates_the_folder_and_only_replaces_other_text_on_request(self) -> None:
+        self.captions(SRT)
+        folder = self.project / "out"
+        folder.rmdir()
+        with contextlib.chdir(self.project):
+            command = ["captions", ".", "--export", "srt", "--language", "en-GB"]
+            output = Path("out/reel.en-GB.srt")
+            self.assertEqual(main(command), 0)
+            self.assertEqual(main(command), 0)
+            saved = output.read_bytes()
+            output.write_bytes(b"edited")
+            self.assertEqual(main(command), 2)
+            self.assertEqual(output.read_bytes(), b"edited")
+            self.assertEqual(main([*command, "--replace"]), 0)
+            self.assertEqual(output.read_bytes(), saved)
+
+    def test_export_refuses_invalid_options_and_bad_timing_before_writing(self) -> None:
+        self.captions(SRT)
+        command = ["captions", str(self.project)]
+        self.assertEqual(main([*command, "text.srt", "--export", "srt"]), 2)
+        self.assertEqual(main([*command, "--language", "pl"]), 2)
+        self.assertEqual(main([*command, "--export", "vtt", "--language", "../../outside"]), 2)
+        saved = self.target.read_bytes()
+        self.assertEqual(main([*command, "--export", "srt", "--shift", "0.5"]), 2)
+        self.assertIn("change the captions first", self.errors.getvalue())
+        self.assertEqual(self.target.read_bytes(), saved)
+        self.assertIn("language code", self.errors.getvalue())
+        self.target.write_text('{"captions": [{"start": 0, "end": 31, "text": "Hi"}]}', encoding="utf-8")
+        self.assertEqual(main([*command, "--export", "srt"]), 1)
+        self.assertIn("ends after the film", self.errors.getvalue())
+        self.assertEqual(list((self.project / "out").iterdir()), [])
+
+    def test_srt_export_tells_that_word_times_are_lost(self) -> None:
+        words = [{"text": "Hi", "start": 1.5}]
+        item = {"start": 1, "end": 2, "text": "Hi", "words": words}
+        self.target.write_text(json.dumps({"captions": [item]}), encoding="utf-8")
+        for kind, told in (("vtt", False), ("srt", True)):
+            with self.subTest(kind=kind):
+                output = io.StringIO()
+                with contextlib.redirect_stdout(output):
+                    self.assertEqual(main(["captions", str(self.project), "--export", kind]), 0)
+                self.assertEqual("SRT cannot hold word times" in output.getvalue(), told)
 
     def test_captions_written_by_hand_are_checked_by_both_commands(self) -> None:
         wrong = [{"start": -5, "end": 1, "text": "A"}, {"start": 1, "end": 2, "text": ""}]

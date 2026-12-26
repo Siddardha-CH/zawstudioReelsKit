@@ -130,6 +130,7 @@ reels render examples/animated-film
 | `reels profiles` | lists the content, size, quality and platform choices |
 | `reels theme import <file>` | saves the colors and fonts of your brand for all films |
 | `reels captions <project> file.srt` | imports captions from SRT, WebVTT or ASS and checks their timing |
+| `reels captions <project> --export srt` | saves the captions as an SRT or WebVTT file, for apps where viewers switch them on |
 | `reels beats <project>` | finds the beats of the music, so that scenes change on them |
 | `reels frames <project>` | saves a sheet of frames to review before the render |
 | `reels render <project>` | renders the film to MP4 |

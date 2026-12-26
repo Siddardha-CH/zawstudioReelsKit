@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import codecs
+import html
 import json
+import math
 import re
 from collections.abc import Iterator
 from dataclasses import asdict, dataclass
@@ -97,6 +99,49 @@ def parse_srt(text: str) -> tuple[list[Caption], list[str]]:
     if not captions and not problems:
         problems.append("the file has no captions")
     return captions, problems
+
+
+def _timestamp(milliseconds: int, separator: str) -> str:
+    seconds, fraction = divmod(milliseconds, 1000)
+    minutes, seconds = divmod(seconds, 60)
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours:02d}:{minutes:02d}:{seconds:02d}{separator}{fraction:03d}"
+
+
+def _cue_text(caption: Caption, start: int, end: int) -> str:
+    """Return the text for WebVTT. A word that starts later than the text before it gets a tag with its time."""
+    parts: list[str] = []
+    place, shown = 0, start
+    for word in caption.words:
+        found = caption.text.index(word.text, place)
+        parts.append(caption.text[place:found])
+        if (time := min(round(word.start * 1000), end - 1)) > shown:
+            parts.append(f"<{_timestamp(time, '.')}>")
+            shown = time
+        parts.append(html.escape(word.text, quote=False))
+        place = found + len(word.text)
+    return "".join(parts) + html.escape(caption.text[place:], quote=False)
+
+
+def export(captions: list[Caption], *, webvtt: bool, duration: float | None = None) -> str:
+    """Write captions as SRT or WebVTT. Rounding never moves an end after the film, which lasts ``duration``."""
+    if not captions:
+        raise ValueError("the file has no captions")
+    last = math.inf if duration is None else math.floor(round(duration * 1000, 6))
+    blocks = ["WEBVTT"] if webvtt else []
+    separator = "." if webvtt else ","
+    for number, caption in enumerate(captions, 1):
+        start, end = round(caption.start * 1000), int(min(round(caption.end * 1000), last))
+        if end <= start:
+            raise ValueError(f"{_label(number, caption)}: too short after rounding to milliseconds")
+        if any(not line.strip() for line in caption.text.splitlines()):
+            raise ValueError(f"{_label(number, caption)}: an empty line would split the caption")
+        if not webvtt and (_ARROW in caption.text or _STYLE.search(caption.text)):
+            raise ValueError(f"{_label(number, caption)}: use WebVTT for literal tags or arrows")
+        index = "" if webvtt else f"{number}\n"
+        times = f"{_timestamp(start, separator)} {_ARROW} {_timestamp(end, separator)}"
+        blocks.append(f"{index}{times}\n{_cue_text(caption, start, end) if webvtt else caption.text}")
+    return "\n\n".join(blocks) + "\n"
 
 
 def _words_fit(caption: Caption) -> bool:

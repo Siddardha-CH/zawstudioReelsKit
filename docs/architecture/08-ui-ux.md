@@ -322,6 +322,8 @@ A new command needs no code for this, because every message that it prints with 
 | `loudness.no_sound` | `the file has no sound track: my-film.mp4` |
 | `loudness.no_result` | `ffmpeg printed no loudnorm result` |
 | `captions.imported` | `12 captions imported to work/projects/my-film/data/captions.json` |
+| `captions.exported` | `12 captions exported to work/projects/my-film/out/my-film.pl.srt` |
+| `captions.no_word_times` | `SRT cannot hold word times. Use --export vtt to keep them.` |
 | `captions.valid` | `12 captions have correct times` |
 | `captions.encoding` | `film.srt was read as Windows-1250. Check the special characters.` |
 | `captions.not_imported` | `no work/projects/my-film/data/captions.json, import an SRT, WebVTT or ASS file first: reels captions work/projects/my-film <file>` |

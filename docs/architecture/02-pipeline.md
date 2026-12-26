@@ -22,6 +22,7 @@ flowchart LR
 | `reels recommend <folder>` | settings | recommends fps and size with reasons |
 | `reels captions <folder> <file>` | captions | imports an SRT, WebVTT or ASS file to `data/captions.json` and checks its timing; without a file it checks the saved captions |
 | `reels captions <folder> --shift -0.4 --from 12` | captions | moves the saved captions after a new cut; `--scale` stretches their times, `--merge` joins short ones, `--dry-run` only shows the result |
+| `reels captions <folder> --export srt` | captions | saves the checked captions as a separate SRT or WebVTT file in `out/` |
 | `reels beats <folder>` | rhythm | finds the tempo and the beats of the music and saves them to `data/beats.json`; `--snap` moves the scene changes of `film.json` to beats |
 | `reels frames <folder> --at 1 2 3` | review | saves a [review sheet](#review-sheet) of frames to `out/frames.png` without a render; `--zones` shades what the platform covers |
 | `reels render <folder>` | render | validates the spec, renders the MP4 to `out/`, [checks](#checks-after-a-render) its size, looks for black, frozen and silent parts and measures loudness |
@@ -721,6 +722,20 @@ A WebVTT file can hold word times, for example `First <00:00:01.250>words`. They
 
 The words together give the whole text. Each one starts during the caption and not before the previous word. When you change the text, change `words` too
 or remove the field.
+
+To offer captions that viewers can turn on and off, export a separate UTF-8 file from the saved captions.
+
+```sh
+reels captions work/projects/launch --export srt --language pl
+reels captions work/projects/launch --export vtt
+```
+
+These commands write `out/launch.pl.srt` and `out/launch.vtt` inside the project. The optional language code
+changes only the file name. Times are rounded to milliseconds, but no end moves after the film. Export stops if a
+check fails, a caption becomes too short to display or a blank line would split it. Use `--replace` to overwrite a file
+with different captions. Both exports can be imported again with `reels captions <folder> <file>`. WebVTT keeps the word
+times, SRT cannot hold them. Use WebVTT also for literal tags or arrows that would be read as SRT formatting. To move or
+join captions, do that first and export afterwards.
 
 | Problem | Result |
 |---|---|
