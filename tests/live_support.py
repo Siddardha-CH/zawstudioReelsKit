@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import shutil
 import statistics
@@ -21,6 +22,10 @@ SYSTEM_FONTS = (
     "/System/Library/Fonts/Supplemental/Arial.ttf",
     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
 )
+DASH_LIST = """<MPD profiles="urn:mpeg:dash:profile:isoff-on-demand:2011" type="static"
+mediaPresentationDuration="PT2S"><Period><AdaptationSet mimeType="video/mp4">
+<Representation id="1" bandwidth="1"><BaseURL>{}</BaseURL></Representation>
+</AdaptationSet></Period></MPD>"""
 STOPPED_COMMAND = """
 import os, signal, sys, threading, time
 from pathlib import Path
@@ -46,6 +51,10 @@ sys.exit(main(sys.argv[2:]))
 """
 
 
+STRIPES = 8
+NUMBERED = f"geq=lum='if(mod(floor(N/pow(2,floor(X*{STRIPES}/W))),2),235,16)':cb=128:cr=128"
+
+
 def run(*command: str | Path, cwd: Path = ROOT) -> subprocess.CompletedProcess[str]:
     environment = os.environ | {"PYTHONUTF8": "1"}
     return subprocess.run(
@@ -61,13 +70,28 @@ def raw_picture(file: Path, moment: float, size: tuple[int, int], crop: str = ""
     return subprocess.run(command, capture_output=True, check=True).stdout
 
 
-def raw_pictures(file: Path, size: tuple[int, int]) -> list[bytes]:
-    """Return the gray pixels of every frame of a film."""
-    filters = f"scale={size[0]}:{size[1]}:flags=area,format=gray"
+def raw_pictures(file: Path, size: tuple[int, int], pixels: str = "gray") -> list[bytes]:
+    """Return the pixels of every frame of a film."""
+    filters = f"scale={size[0]}:{size[1]}:flags=area,format={pixels}"
     command = ["ffmpeg", "-v", "error", "-i", str(file), "-vf", filters, "-fps_mode", "passthrough"]
-    pixels = subprocess.run([*command, "-f", "rawvideo", "-"], capture_output=True, check=True).stdout
-    length = size[0] * size[1]
-    return [pixels[start : start + length] for start in range(0, len(pixels), length)]
+    data = subprocess.run([*command, "-f", "rawvideo", "-"], capture_output=True, check=True).stdout
+    length = size[0] * size[1] * (3 if pixels == "rgb24" else 1)
+    return [data[start : start + length] for start in range(0, len(data), length)]
+
+
+def numbered_clip(file: Path, seconds: float) -> Path:
+    """Make a clip with 30 fps. Its frames show their number as stripes: white is 1 and the lowest bit is first."""
+    file.parent.mkdir(parents=True, exist_ok=True)
+    source = f"color=gray:s=180x320:r=30:d={seconds},{NUMBERED}"
+    run("ffmpeg", "-v", "error", "-f", "lavfi", "-i", source, "-c:v", "libx264", "-pix_fmt", "yuv420p", file)
+    return file
+
+
+def stripe_number(stripes: bytes) -> int | None:
+    """Read the number of a clip frame, or None when two frames are mixed."""
+    if any(50 < value < 205 for value in stripes):
+        return None
+    return sum((value > 128) << bit for bit, value in enumerate(stripes))
 
 
 def shown_colors(file: Path, moment: float, points: Iterable[tuple[int, int]]) -> list[tuple[int, ...]]:
@@ -82,10 +106,24 @@ def shown_colors(file: Path, moment: float, points: Iterable[tuple[int, int]]) -
     return [tuple(pixels[(y * width + x) * 3 :][:3]) for x, y in points]
 
 
+def bright_rows(file: Path, moment: float) -> dict[int, tuple[int, int]]:
+    """Return the first and the last bright column of every row of the layout that has one."""
+    width, height = LAYOUT_SIZE
+    bright = raw_picture(file, moment, LAYOUT_SIZE).translate(bytes(value > 128 for value in range(256)))
+    rows = [bright[row * width : (row + 1) * width] for row in range(height)]
+    return {number: (row.find(1), row.rfind(1)) for number, row in enumerate(rows) if 1 in row}
+
+
 def picture_distance(first: tuple[Path, float], second: tuple[Path, float]) -> float:
     """Return the mean difference between two moments of two films, from 0 to 255."""
     pictures = (raw_picture(file, moment, (90, 160)) for file, moment in (first, second))
     return statistics.fmean(abs(a - b) for a, b in zip(*pictures, strict=True))
+
+
+def picture_likeness(first: bytes, second: bytes) -> float:
+    """Return the PSNR of two raw pictures in dB. Above 30 dB they are hard to tell apart."""
+    noise = statistics.fmean((a - b) ** 2 for a, b in zip(first, second, strict=True))
+    return 10 * math.log10(255**2 / noise) if noise else math.inf
 
 
 def sound_start(file: Path) -> float:
@@ -94,6 +132,14 @@ def sound_start(file: Path) -> float:
     samples = array("h", subprocess.run(command, capture_output=True, check=True).stdout)
     limit = max(map(abs, samples)) / 10
     return next(index for index, value in enumerate(samples) if abs(value) >= limit) / 8000
+
+
+def sound_levels(file: Path, filters: str) -> list[float]:
+    """Return the level of the filtered sound in dB for every hundredth of a second."""
+    command = ["ffmpeg", "-v", "error", "-i", str(file), "-af", filters, "-ac", "1", "-ar", "48000", "-f", "f32le", "-"]
+    samples = array("f", subprocess.run(command, capture_output=True, check=True).stdout)
+    parts = (samples[start : start + 480] for start in range(0, len(samples) - 479, 480))
+    return [10 * math.log10(statistics.fmean(value * value for value in part) + 1e-12) for part in parts]
 
 
 def probe(file: Path) -> dict[str, dict[str, Any]]:
@@ -130,6 +176,13 @@ class LiveTestCase(unittest.TestCase):
         result = run(sys.executable, "-c", STOPPED_COMMAND, *arguments, cwd=self.root)
         self.assertEqual(result.returncode, 130, result.stdout + result.stderr)
         self.assert_old_film(film)
+
+    def assert_progress(self, output: str, *expected: str) -> None:
+        """Compare the last line of every stage, and check that the log has only a few lines about each of them."""
+        lines = [line.removeprefix("Render: ") for line in output.splitlines() if line.startswith("Render: ")]
+        last = {line.split()[0]: ", ".join(line.split(", ")[:2]) for line in lines}
+        self.assertEqual(list(last.values()), list(expected))
+        self.assertLessEqual(len(lines), 11 * len(expected))
 
     def write(self, name: str, content: str | dict[str, Any]) -> Path:
         path = self.root / name

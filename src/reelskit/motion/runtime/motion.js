@@ -1,3 +1,6 @@
+export * from './easing.js';
+export * from './timeline.js';
+
 export const clamp = (v, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
 export const lerp = (a, b, p) => a + (b - a) * p;
 
@@ -88,10 +91,21 @@ export function pose(node, { x = 0, y = 0, z = 0, s = 1, sx = 1, sy = 1, rx = 0,
   if (blur !== undefined) node.style.filter = blur > 0.05 ? `blur(${blur}px)` : 'none';
 }
 
+function letterDelays(count, stagger) {
+  const isList = Array.isArray(stagger);
+  const delays = Array.from({ length: count }, (_, i) => (isList ? stagger[i] : i * stagger));
+  if (isList && stagger.length < count) {
+    throw new Error(`stagger of reveal must have a delay for each of the ${count} letters, not ${stagger.length}`);
+  }
+  if (!delays.every(Number.isFinite)) throw new Error('stagger of reveal must be a number of seconds or a list of them');
+  return delays;
+}
+
 export function reveal(chars, t, { at, stagger = 0.02, duration = 0.5, from = 110, rotate = 0, out, outTo = -110 }) {
+  const delays = letterDelays(chars.length, stagger);
   chars.forEach((node, i) => {
-    const enter = tween(t, at + i * stagger, duration);
-    const leave = out === undefined ? 0 : tween(t, out + i * stagger * 0.5, 0.25, ease.in);
+    const enter = tween(t, at + delays[i], duration);
+    const leave = out === undefined ? 0 : tween(t, out + delays[i] * 0.5, 0.25, ease.in);
     node.style.transform = `translateY(${from * (1 - enter) + outTo * leave}%) rotate(${rotate * (1 - enter)}deg)`;
   });
 }
@@ -112,10 +126,22 @@ function words(node, { start, end, text }) {
   return spoken;
 }
 
+function timedWords(node, { text, words: timed }) {
+  let rest = text;
+  return timed.map(({ text: part, start }) => {
+    const at = rest.indexOf(part);
+    node.append(rest.slice(0, at));
+    rest = rest.slice(at + part.length);
+    const word = el(node, 'span.word');
+    word.textContent = part;
+    return { word, from: start };
+  });
+}
+
 export function captions(parent, list) {
   const blocks = list.map((caption) => {
     const node = el(parent, 'p.caption');
-    return { ...caption, node, words: words(node, caption) };
+    return { ...caption, node, words: (caption.words?.length ? timedWords : words)(node, caption) };
   });
   return (t) => {
     for (const block of blocks) {
@@ -125,6 +151,8 @@ export function captions(parent, list) {
     }
   };
 }
+
+export { clip } from './clip.js';
 
 export function createFilm({ duration, scenes, always, ready }) {
   window.film = {

@@ -35,4 +35,5 @@ Goal: one continuous story. The end of a scene is the beginning of the next.
 - The smallest readable text is 34 px at a width of 1080 px.
 - After the entrance, text stands still for at least 0.4 s or drifts very slowly. Do not rotate sentences meant to be read.
 - Count up only to numbers that are true and have a source. End on the full value, on the beat.
+- After a render with flashes, a strobe or very fast cuts, run `reels flashing <file>`: more than three flashes in one second can be dangerous, and a film that passes is still not medically tested.
 - Remove effects without meaning. A good cut needs no decoration.

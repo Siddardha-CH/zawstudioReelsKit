@@ -1,6 +1,7 @@
 import re
 import tempfile
 import unittest
+from contextlib import nullcontext
 from itertools import pairwise
 from pathlib import Path
 from subprocess import CompletedProcess
@@ -9,10 +10,12 @@ from unittest import mock
 from reelskit.delivery.profiles import QUALITIES, SIZES
 from reelskit.delivery.timing import Span
 from reelskit.film import ffmpeg
-from reelskit.film.ffmpeg import LINE_SPACING, build_command, build_filter_graph, build_still_command
+from reelskit.film.clips import Part, Source
+from reelskit.film.ffmpeg import build_command, build_filter_graph, build_still_command, build_stills_command
 from reelskit.film.providers import get_provider
 from reelskit.film.soundtrack import Track
-from reelskit.standards import FRAME_RATES
+from reelskit.film.spec import Clip
+from reelskit.standards import DEFAULT_LINE_HEIGHT, FRAME_RATES
 from support import film_spec, scene, touch
 
 LOGO = {"x": 340, "y": 560, "w": 400}
@@ -43,11 +46,62 @@ class FilterGraphTests(unittest.TestCase):
                 self.assertEqual(command.count("-i"), number + 1)
                 self.assertLess(command.index("song.mp3"), command.index("-filter_complex"))
 
+    def test_clips_are_painted_below_every_text(self) -> None:
+        source, clip = Source(Path("clip.mp4"), (1080, 1920), 9), {"file": "clip.mp4"}
+        scenes = [scene(clip=clip), scene(start=2, end=4, clip=clip)]
+        for logo, inputs in ((None, []), ("brand/logo.png", ["logo.png"])):
+            with self.subTest(logo=logo):
+                spec = film_spec(logo=logo, scenes=scenes)
+                parts = [Part(Clip("clip.mp4"), source, item.frames(30)) for item in spec.scenes]
+                command = build_command(spec, Path("out.mp4"), track=Track(Path("song.mp3"), "anull"), parts=parts)
+                files = [value for name, value in pairwise(command) if name == "-i"]
+                self.assertEqual(files, [*inputs, "clip.mp4", "clip.mp4", "song.mp3"])
+                graph = command[command.index("-filter_complex") + 1]
+                self.assertIn(f"[{len(inputs)}:V:0]", graph)
+                self.assertIn(f"[{len(inputs) + 2}:a:0]anull[aout]", graph)
+                self.assertRegex(graph, r"\[v0\]\[clip0\]overlay=.*;\[v1\]\[clip1\]overlay=.*;\[v2\]drawtext=")
+                still = build_still_command(spec, Span(0, 1, 30), Path("cover.png"), SIZES["4k"], parts)
+                self.assertIn("[v1][clip1]overlay=", still[still.index("-filter_complex") + 1])
+                sheet = build_stills_command(spec, [12, 75], Path("sheet"), parts)
+                self.assertEqual([value for name, value in pairwise(sheet) if name == "-i"], files[:-1])
+                self.assertIn("[v1][clip1]overlay=", sheet[sheet.index("-filter_complex") + 1])
+
     def test_every_text_line_becomes_its_own_filter(self) -> None:
         graph = build_filter_graph(film_spec(scenes=[scene(text="A\nB", size=80, y=800)]))
         self.assertIn("textfile=scene0_line0.txt", graph)
         self.assertIn("textfile=scene0_line1.txt", graph)
-        self.assertIn(f"y={800 + round(80 * LINE_SPACING)}", graph)
+        self.assertIn(f"y={800 + round(80 * DEFAULT_LINE_HEIGHT)}", graph)
+
+    def test_line_height_and_alignment_reach_every_line(self) -> None:
+        text = scene(text="A\nB\nC", size=80, y=800, line_height=1.5)
+        for align, left in (("left", "130"), ("center", "(w-text_w)/2"), ("right", "w-text_w-130")):
+            with self.subTest(align=align):
+                graph = build_filter_graph(film_spec(scenes=[text | {"align": align}]))
+                self.assertEqual(
+                    re.findall(r":x=([^:]*):y=(\d+)", graph), [(left, "800"), (left, "920"), (left, "1040")]
+                )
+
+    def test_every_text_of_a_scene_has_its_own_style_and_time(self) -> None:
+        texts = [
+            {"text": "A\nB", "size": 80, "y": 300, "color": "#2563EB", "fade_s": 0},
+            {"text": "C", "size": 40, "y": 700, "start": 1.5, "font": "fonts/Bold.ttf", "align": "right"},
+        ]
+        graph = build_filter_graph(film_spec(scenes=[scene(), {"start": 1, "end": 3, "texts": texts}]))
+        drawn = [part for part in graph.split(";") if "scene1_" in part]
+        self.assertEqual(
+            [re.findall(r"textfile=(\w+)", part)[0] for part in drawn], [f"scene1_line{n}" for n in range(3)]
+        )
+        for part in drawn[:2]:
+            for option in ("fontfile=font0.ttf", "fontsize=80", "fontcolor=0x2563EB", "enable=gte(n\\,30)*lt(n\\,90)"):
+                self.assertIn(option, part)
+        for option in (
+            "font1.ttf",
+            "fontsize=40",
+            "alpha=clip((t-1.5)/0.4",
+            "enable=gte(n\\,45)*lt(n\\,90)",
+            "x=w-text_w-130",
+        ):
+            self.assertIn(option, drawn[2])
 
     def test_text_is_drawn_without_expansion(self) -> None:
         graph = build_filter_graph(film_spec(scenes=[scene(text="Sale 50% off")]))
@@ -62,6 +116,15 @@ class FilterGraphTests(unittest.TestCase):
         box = {"x": 130, "y": 620, "w": 140, "h": 8, "color": "#2563EB"}
         graph = build_filter_graph(film_spec(scenes=[scene(start=1, end=3, boxes=[box])]))
         self.assertIn("drawbox=x=130:y=620:w=140:h=8:color=0x2563EB:t=fill:enable=gte(n\\,30)*lt(n\\,90)", graph)
+
+    def test_large_boxes_count_as_work_for_the_time_left(self) -> None:
+        box = {"x": 0, "y": 0, "w": 1080, "h": 1920, "color": "#2563EB"}
+        boxes = [box, box | {"h": 960}]
+        scenes = [scene(end=1), scene(start=1, end=2, boxes=[box]), scene(start=2, end=3, boxes=boxes)]
+        spec = film_spec(duration_s=4, scenes=scenes)
+        work = ffmpeg._work(spec, range(120))
+        self.assertEqual([work[frames] for frames in (0, 30, 60, 90, 120)], [0, 30, 120, 240, 270])
+        self.assertEqual(ffmpeg._work(spec, range(59, 62)), [0, 3, 7, 11])
 
     def test_every_frame_shows_exactly_one_of_the_scenes_that_touch(self) -> None:
         for cuts in ((0, 0.1, 0.7, 1.1, 1.5, 3), (0, 1 / 3, 2 / 3, 4 / 3, 11 / 3), (0, 0.333, 2.9999, 100 / 3, 177.7)):
@@ -106,6 +169,30 @@ class FilterGraphTests(unittest.TestCase):
             build_filter_graph(film_spec(scenes=[scene(logo=LOGO)]))
 
 
+class SoundtrackTests(unittest.TestCase):
+    def test_clips_are_mixed_with_the_own_audio_and_replace_the_tone(self) -> None:
+        own, beep, mixed = (Track(Path(name), "anull") for name in ("song.mp3", "clip0.wav", "mix.wav"))
+        audio = {"file": "song.mp3", "volume": 0.5}
+        spoken = {"voice": audio, "music": audio}
+        for changes, videos, expected, tracks in (
+            ({}, [], None, None),
+            ({"audio": audio}, [], own, None),
+            ({}, [beep], mixed, [beep]),
+            ({"audio": audio}, [beep], mixed, [own, beep]),
+            (spoken, [], own, None),
+            (spoken, [beep], mixed, [own, beep]),
+        ):
+            with (
+                self.subTest(changes=changes, videos=len(videos)),
+                mock.patch("reelskit.film.ffmpeg.film_sound", return_value=nullcontext(own if changes else None)),
+                mock.patch("reelskit.film.clips.sound_tracks", return_value=videos),
+                mock.patch("reelskit.film.ffmpeg.mix", return_value=mixed) as mix,
+                ffmpeg.soundtrack(film_spec(**changes), Path(), []) as track,
+            ):
+                self.assertEqual(track, expected)
+                self.assertEqual([call.args[0] for call in mix.call_args_list], [tracks] if tracks else [])
+
+
 class CommandTests(unittest.TestCase):
     def test_encoding_settings_are_social_ready(self) -> None:
         command = " ".join(build_command(film_spec(), Path("out.mp4")))
@@ -118,6 +205,8 @@ class CommandTests(unittest.TestCase):
         command = " ".join(build_command(spec, Path("out.mp4"), SIZES["4k"], QUALITIES["master"]))
         for part in ("s=2160x3840", "drawbox=x=260:y=1240:w=280:h=16", "fontsize=180", "-crf 12", "-maxrate 68M"):
             self.assertIn(part, command)
+        spec = film_spec(scenes=[scene(size=90, place="top", align="left")])
+        self.assertIn(":x=260:y=576:", " ".join(build_command(spec, Path("out.mp4"), SIZES["4k"])))
 
     def test_span_is_cut_after_the_filters(self) -> None:
         command = build_command(film_spec(), Path("out.mp4"), span=Span(120, 240, 30))
@@ -133,6 +222,13 @@ class CommandTests(unittest.TestCase):
             self.assertIn(part, joined)
         for part in ("libx264", "aout", "yuv420p", "bt709"):
             self.assertNotIn(part, joined)
+
+    def test_stills_are_chosen_by_number_after_the_last_layer(self) -> None:
+        command = build_stills_command(film_spec(), [12, 75], Path("50% off"))
+        graph = command[command.index("-filter_complex") + 1]
+        self.assertTrue(graph.endswith(r"[v2]select=eq(n\,12)+eq(n\,75),format=rgb24[vout]"), graph)
+        self.assertEqual(command[command.index("-frames:v") + 1], "2")
+        self.assertEqual(command[-1], "50%% off/%06d.png")
 
     def test_logo_input_is_added_only_when_needed(self) -> None:
         self.assertNotIn("-loop", build_command(film_spec(), Path("out.mp4")))

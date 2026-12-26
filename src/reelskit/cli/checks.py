@@ -2,10 +2,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from reelskit.cli import console
 from reelskit.delivery.settings import engine_file
 from reelskit.film.spec import FilmSpec
 from reelskit.film.validation import validate_film
 from reelskit.motion import spec as motion
+from reelskit.schema import SpecError
 
 
 def require_engine_file(project: Path) -> Path:
@@ -20,4 +22,14 @@ def require_renderable(spec: motion.MotionSpec | FilmSpec) -> None:
     root = Path.cwd()
     problems = validate_film(spec, root) if isinstance(spec, FilmSpec) else motion.problems(spec, root)
     if problems:
-        raise ValueError("; ".join(problems))
+        raise SpecError(problems)
+    if isinstance(spec, motion.MotionSpec):
+        name_access(spec)
+
+
+def name_access(spec: motion.MotionSpec) -> None:
+    """Print what the page may use outside the film, because these lists can come with a foreign project."""
+    if spec.allow_network:
+        console.warning(f"motion.json allows the film page to use {', '.join(spec.allow_network)}")
+    if spec.allow_folders:
+        console.show(f"The film page may also read: {', '.join(spec.allow_folders)}")

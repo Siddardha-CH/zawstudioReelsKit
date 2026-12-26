@@ -4,6 +4,51 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-25
+
+### Added
+
+- `clip()` in `motion.js` plays a video inside an animated film. Every film frame shows the exact picture of the clip, also with slow motion, phone rotation, a variable frame rate and HDR.
+- `reels assets report` lists equal files, pictures that look the same and assets that no project uses, with their sizes. It deletes nothing.
+- The look of a brand has one file, `work/assets/brand/theme.json`, in the Design Tokens format: text films use names such as `brand.accent`, film pages use CSS variables such as `--brand-accent`, and `reels theme import` checks an export of a design tool. `reels check` warns about colors that are almost, but not exactly, a color of the brand.
+- `reels captions` imports WebVTT and ASS files as well as SRT, also when the times have no hours. Word times from a WebVTT file are kept, and `captions()` highlights each word at its own time.
+- `reels captions` changes saved captions: `--shift` and `--scale` move their times, also only `--from` a moment on, and `--merge` joins short ones. `--dry-run` shows the result, and every change keeps a backup of the old file.
+- Text films show captions: add `captions` with the path of a `captions.json` to `film.json` and choose the size, color, place, font and box. `reels check` names a caption that is too wide or that the apps would cover.
+- `reels credits <project>` finds the pictures, videos, sounds and fonts that a film uses, and writes a credit line for the post and a full list with their licenses. It stops when a license or its author is missing, and warns about licenses that do not allow commercial use or changes.
+- Animated films have new curves in `motion.js`: `bezier()`, `steps()` and `linear()` give the same movement as in CSS, and the springs `soft`, `snappy`, `bouncy` and `heavy` settle in a known time. `docs/architecture/03-providers.md` shows all of them in one picture.
+- `reels render --keep`, or `"keep_versions": true` in `reel.json`, also saves the film as `<name>-v01.mp4`, `<name>-v02.mp4` and so on, with a description of its settings and sources. `reels versions` lists them, shows which files changed since, saves notes and removes old versions after a question.
+- `reels beats` finds the tempo and the beats of the music of a film and saves them to `data/beats.json`. `reels check --beats` shows how far each scene change is from a beat, and `reels beats --snap` moves the scene changes of `film.json` to the beats.
+- `reels flashing <file or project>` searches a finished film for dangerous flashing by the limits of WCAG 2.2, names the moments, saves frames of them and, with `--soften`, offers a copy with weaker flashes. It is help for the author and not a medical test.
+- The new skill `reel-hook-writer` writes ten opening lines of different kinds in Polish or English, compares them with the brief and prepares the first three seconds of the best three. A person chooses one, and it goes to the first row of the scene table in `brief.md`. The skill refuses numbers and quotes without a source.
+- Every command accepts `--json` and prints one JSON object with its messages, the files that it wrote and its values. Each message has a stable code such as `margin.right`, so scripts and agents no longer have to read the text.
+- `reels list` shows every project with its length, last render, last check and platform, and marks results that are older than the project. `reels check` now saves its result in the local event log for this list.
+- `reels loop <file or folder>` tells you if a film loops smoothly, for example `picture: clear jump, sound: click at the join`, and saves a preview of up to four seconds with the join in the middle. With `"loop": true` in `reel.json` the same check runs after each full render.
+- `reels loudness` also shows the true peak, the loudness range, the highest short-term loudness, and the two loudest and two quietest moments with their times. A true peak above −1.5 dB gives a warning with advice, also after `reels render`.
+- A text film takes a voice and music as two files, with `voice` and `music` in `film.json`. The music goes down while the voice speaks and returns in the pauses, `duck_db` sets how much, and `reels render` prints how far the voice is above the music.
+- `reels render` warns about black, frozen and silent parts of the finished film. List the ones that belong there in `allowed_parts` in `data/reel.json`, or leave the check out with `--skip-picture-check`.
+- `reels preview-image` saves a short looped GIF, WebP or APNG of a film for a README, an e-mail or a pull request. It chooses the frame rate, the width and the colors so that the file stays below a size limit, and says what it reduced.
+- A new skill, `reel-product-demo`, plans a demo film of an app or a website: the parts of the film with times, rules for readable screens, and a list of private data to check in screenshots and recordings.
+- `reels render` shows the current stage, the finished frames, the speed and the time left in one line. A log gets one plain line for every 10 percent instead.
+- `reels review <project>` saves one HTML page with the finished film, its scenes, the results of the checks and a field for notes, which you can send to a client without an account or a server. `reels notes <project>` prints the notes that come back.
+- `reels check <project> --deep` finds text of an animated film that stays outside the safe area for half a second, and a render warns about it. Mark decoration with `data-decor`.
+- Film pages can use `sequence()` to place named parts one after another and `stagger()` to move a group in turn, from the start, the end, the center or in a fixed random order. The score reads the same parts from `data/timeline.json`.
+- `reels wave <project>` saves one picture of the sound with scene changes, captions and beats. It marks silence, peaks above -1.5 dB and hits more than 2 frames away from a scene change, and prints the same list as text.
+- `reels frames` also works for text films from `film.json`. It shows every scene after its fade, in the middle and at its end, and takes `--at`, `--zones` and `--out` as for animated films.
+- The scenes of a text film accept `align`, `line_height` and `place`, which keeps a text between the zones that the platform covers, and `texts` for several texts with their own size, color, position and start.
+- A scene in `film.json` can show your own video behind its text with `clip`, with its sound off, quiet or full. Phone recordings with rotation, a changing frame rate or HDR are converted to the film.
+
+### Changed
+
+- `reels loudness` and the check after `reels render` measure with the `ebur128` filter of ffmpeg instead of `loudnorm`, which is less exact for short films. The loudness of the same file can therefore differ from the older number, usually by a few tenths, but by up to 4 LU in a short film with quiet and loud parts. Text films and HyperFrames films bring their sound to the target with the same filter, so such a film now really has the loudness that the check asks for. A sound shorter than 0.4 seconds is now called too short instead of silent.
+- `reels check` measures the lines of a text film with the real font instead of estimating them from the number of characters. A film with a wide font can now fail the margin check, and one with a narrow font can now pass it.
+
+### Security
+
+- A film page can read only its own project, `work/assets/` and the folders named in the new `allow_folders` list of `motion.json`. A page that uses files from another folder now stops with an error that names the file and the way to fix it.
+- A film page can no longer reach the internet or another local server during `reels render`, `reels frames` and `reels cover`: the command stops and names the address and the fix. A film that needs an address allows it in `motion.json` with `"allow_network": ["https://example.com"]`.
+- `reels recommend` opens the clips in `video/` only as videos, so a playlist with the name of a video cannot make ffmpeg read other files.
+- Every command opens sounds, films and pictures only in their own formats, so a playlist with the name of such a file cannot make ffmpeg read other files.
+
 ## [0.2.1] - 2026-12-25
 
 ### Added

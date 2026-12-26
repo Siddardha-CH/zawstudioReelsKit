@@ -22,7 +22,7 @@ The tests do not need `ffmpeg`. Type checks and sound tests need the `motion` ex
 
 - The core uses only the standard library. Justify any new dependency in an issue first.
 - Everything is in English: names, messages, tests and documentation.
-- No inline comments. Prefer clear names, small functions and types. Add a short docstring only where behaviour is not obvious.
+- No inline comments. Prefer clear names, small functions and types. Add a short docstring only where behavior is not obvious.
 - Every numeric rule, such as the 130 px margin, has a test.
 - Tests mirror modules: `src/reelskit/integrations/tokens.py` is covered by `tests/test_tokens.py`.
 - Keep your own projects and files in `work/`, which git ignores. Never add recordings, cookies or API keys.

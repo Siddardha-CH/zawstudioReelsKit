@@ -86,6 +86,11 @@ class EncodingTests(unittest.TestCase):
         for part in ("-crf 16", "-maxrate 25M -bufsize 50M", "-g 120", "-r 60"):
             self.assertIn(part, arguments)
 
+    def test_keyframes_stand_two_seconds_apart_at_a_rate_with_a_fraction_too(self) -> None:
+        arguments = " ".join(video_arguments(12.5, SIZES["1080p"], QUALITIES["draft"]))
+        for part in ("-g 25 ", "-r 12.5"):
+            self.assertIn(part, arguments)
+
     def test_picture_is_converted_to_bt709_and_tagged(self) -> None:
         for scaling, flags in (("", ""), ("lanczos", ":flags=lanczos")):
             with self.subTest(scaling=scaling):

@@ -12,7 +12,8 @@ description: >-
 - **Never publish or send anything yourself.** Publishing needs the user's explicit consent in this conversation.
 - **Never invent numbers, quotes, client reviews or results.** Use only facts from the brief.
 - **Write in the tone from the brief** and in the language of the audience. Keep the author's voice.
-- **Attribution:** when the reel uses someone's material, music or photos, credit the author.
+- **Attribution:** when the reel uses someone's material, music or photos, credit the author. Run `reels credits work/projects/<slug>`,
+  copy its line to the caption and show the user every `[WARN]`. Add `--own` only when the user confirms that they made the files it names.
 - **Accessibility:** add a short text description of what can be seen and heard.
 
 ## Contents
@@ -22,6 +23,8 @@ description: >-
 3. Alternative text for blind and low-vision people.
 4. Cover: `reels cover work/projects/<slug> --at <second> --grid` saves a frame from the film and its 3:4 crop from the
    profile grid. Choose a moment with a short text that stays readable in both.
+5. Moving preview for a README, an e-mail or a pull request, when the user asks for one:
+   `reels preview-image work/projects/<slug> --from <second> --to <second>` saves a looped GIF below 5 MB.
 
 ## Approval
 

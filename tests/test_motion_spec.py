@@ -13,6 +13,7 @@ from support import ROOT, film_spec, scene, touch
 class MotionSpecTests(unittest.TestCase):
     def setUp(self) -> None:
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        touch(self.root / "data/motion.json")
 
     def load(self, **values: Any) -> MotionSpec:
         path = self.root / "motion.json"
@@ -38,6 +39,13 @@ class MotionSpecTests(unittest.TestCase):
                 message = f"^motion.json: {field} must be {expected}$"
                 with self.subTest(field=field, value=value), self.assertRaisesRegex(ValueError, message):
                     self.load(**{"page": "a.html", "duration": 1, field: value})
+
+    def test_folders_are_a_list_of_texts(self) -> None:
+        self.assertEqual(self.load(page="a.html", duration=1).allow_folders, ())
+        self.assertEqual(self.load(page="a.html", duration=1, allow_folders=["brand"]).allow_folders, ("brand",))
+        for value, message in (("brand", "must be a list"), ([1], "item 1 must be text")):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, f"allow_folders {message}$"):
+                self.load(page="a.html", duration=1, allow_folders=value)
 
     def test_samples_stay_inside_the_open_shutter(self) -> None:
         times = MotionSpec("a.html", 1, fps=60, samples=5, shutter=0.5).sample_times(30)
@@ -65,6 +73,22 @@ class MotionSpecTests(unittest.TestCase):
                 found = problems(MotionSpec("a.html", 3, audio_lufs=lufs), self.root)
                 self.assertEqual(found, [f"motion.json: audio_lufs must be from -70 to -5, not {lufs:g}"] * expected)
 
+    def test_allowed_addresses_are_read_and_checked(self) -> None:
+        touch(self.root / "a.html")
+        self.assertEqual(self.load(page="a.html", duration=3).allow_network, ())
+        spec = self.load(page="a.html", duration=3, allow_network=["https://example.com", "https://example.com/a"])
+        self.assertEqual(spec.allow_network, ("https://example.com", "https://example.com/a"))
+        self.assertEqual(
+            problems(spec, self.root),
+            [
+                "motion.json: allow_network item 2 must be only a scheme and a host, such as https://example.com, "
+                "not https://example.com/a"
+            ],
+        )
+        for value, message in (("https://example.com", "must be a list"), ([1], "item 1 must be text")):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, f"allow_network {message}"):
+                self.load(page="a.html", duration=3, allow_network=value)
+
     def test_score_that_is_not_a_python_file_is_reported(self) -> None:
         for name in ("a.html", "song.mp3", "score.PY"):
             touch(self.root / name)
@@ -73,6 +97,12 @@ class MotionSpecTests(unittest.TestCase):
             problems(MotionSpec("a.html", 3, score="song.mp3"), self.root),
             ["motion.json: score must be a Python file with a compose() function, not song.mp3"],
         )
+
+    def test_folder_that_the_page_cannot_get_is_reported(self) -> None:
+        touch(self.root / "a.html")
+        spec = MotionSpec("a.html", 3, allow_folders=("brand",))
+        message = "motion.json: allow_folders cannot open brand: there is no such folder where reels runs"
+        self.assertEqual(problems(spec, self.root), [message])
 
     def test_template_film_is_complete(self) -> None:
         spec = load_spec(ROOT / "templates" / "project" / "data" / "motion.json")

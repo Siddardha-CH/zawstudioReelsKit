@@ -175,11 +175,11 @@ class RenderStopTests(unittest.TestCase):
 
     def test_failed_ffmpeg_keeps_its_own_message(self) -> None:
         self.use_ffmpeg(FAILED_FFMPEG)
-        self.assertEqual(str(self.outcome(self.encode)), "encoder is missing")
+        self.assertEqual(str(self.outcome(self.encode)), "ffmpeg failed: encoder is missing")
 
     def test_ffmpeg_that_fails_before_the_last_frame_keeps_its_own_message(self) -> None:
         self.use_ffmpeg(FAILED_FFMPEG)
-        self.assertEqual(str(self.outcome(self.film)), "encoder is missing")
+        self.assertEqual(str(self.outcome(self.film)), "ffmpeg failed: encoder is missing")
 
 
 if __name__ == "__main__":

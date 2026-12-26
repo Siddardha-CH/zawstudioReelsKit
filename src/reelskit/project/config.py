@@ -5,13 +5,16 @@ from pathlib import Path
 from typing import Any
 
 from reelskit.delivery import settings
+from reelskit.delivery.picture_check import Part
 from reelskit.delivery.profiles import AUTO
 from reelskit.film import spec as film
+from reelskit.film.captions import covered_captions
+from reelskit.film.clips import clip_notes
 from reelskit.film.providers import get_provider
 from reelskit.film.validation import font_notes, overlapping_texts, validate_film
 from reelskit.motion import spec as motion
 from reelskit.motion.page import font_files
-from reelskit.project import captions
+from reelskit.project import captions, theme
 from reelskit.project.assets import has_license
 from reelskit.project.margins import Element, covered, violations
 from reelskit.schema import OBSOLETE, SpecError, build, read_object
@@ -37,7 +40,10 @@ class ReelConfig:
     content: object = AUTO
     platform: object = "all"
     quality: object = "standard"
+    keep_versions: bool = False
+    loop: object = False
     lines: tuple[str, ...] = ()
+    allowed_parts: tuple[Part, ...] = ()
     loudness_lufs: float = field(default=TARGET_LUFS, metadata={OBSOLETE: True})
 
 
@@ -82,9 +88,15 @@ def _motion_problems(path: Path) -> list[str]:
     return motion.problems(motion.load_spec(path), Path.cwd())
 
 
+def _covered_captions(spec: film.FilmSpec, config: dict[str, Any]) -> list[str]:
+    """Compare captions with the interface of the platform. Wrong settings in ``reel.json`` have their own message."""
+    return [] if settings.problems(config) else covered_captions(spec, Path.cwd(), settings.target_platform(config))
+
+
 def _film_problems(path: Path) -> list[str]:
     spec = film.load_spec(path)
     problems = validate_film(spec, Path.cwd())
+    problems += _covered_captions(spec, settings.read_json(path.with_name("reel.json")))
     try:
         get_provider(spec.provider)
     except ValueError as error:
@@ -137,13 +149,15 @@ def _captions_problems(path: Path) -> list[str]:
 
 
 def _engine_problems(data: Path) -> list[str]:
+    """Check each engine and the captions. A text film already reports the captions that it shows."""
     problems: list[str] = []
     for name, find in (ENGINES | {captions.FILE_NAME: _captions_problems}).items():
         if (data / name).is_file():
             try:
-                problems += find(data / name)
+                found = find(data / name)
             except SpecError as error:
-                problems += error.problems
+                found = error.problems
+            problems += [problem for problem in found if not any(problem in earlier for earlier in problems)]
     return problems
 
 
@@ -151,8 +165,12 @@ def caption_notes(project_dir: Path, items: list[captions.Caption]) -> list[str]
     """Return captions that are too short to read, and characters that the fonts of the film do not have."""
     root, path = Path.cwd(), settings.engine_file(project_dir)
     spec = settings.read_json(path) if path else {}
-    page, font = (str(spec.get(key, "")) for key in ("page", "font"))
+    style = spec.get("captions")
+    own = style.get("font") if isinstance(style, dict) else None
+    named = {"page": spec.get("page", ""), "font": own or spec.get("font", "")}
+    page, font = map(str, theme.apply(named, root).values())
     files = font_files(page, root) if page else [font] if (root / font).is_file() else []
+    files += theme.font_files(root) if page and files else []
     return captions.reading_problems(items) + captions.font_problems(items, root, files)
 
 
@@ -165,18 +183,25 @@ def _film_file_notes(project_dir: Path) -> list[str]:
     return []
 
 
+def _film_notes(spec: film.FilmSpec) -> list[str]:
+    root = Path.cwd()
+    notes = font_notes(spec, root) + clip_notes(spec) + overlapping_texts(spec, root)
+    advice = "run `reels assets scan` and fill in its license"
+    unlicensed = [file for file in dict.fromkeys(spec.recordings) if not has_license(root, Path(file))]
+    return notes + [f"{file} has no license in an asset manifest, {advice}" for file in unlicensed]
+
+
 def warnings(project_dir: Path) -> list[str]:
     """Return what a person should look at in a project without problems. It does not stop a render."""
     texts, path = (project_dir / "data" / name for name in (captions.FILE_NAME, "film.json"))
+    spec = film.load_spec(path) if path.is_file() else None
+    if spec and spec.captions:
+        texts = Path(spec.captions.file)
     items = captions.load(texts) if texts.is_file() else []
     notes = [f"{texts.name}: {note}" for note in caption_notes(project_dir, items)]
-    notes += _film_file_notes(project_dir)
-    spec = film.load_spec(path) if path.is_file() else None
-    notes += [f"film.json: {note}" for note in font_notes(spec, Path.cwd()) + overlapping_texts(spec)] if spec else []
-    audio = spec.audio if spec else None
-    if audio is not None and not has_license(Path.cwd(), Path(audio.file)):
-        advice = "run `reels assets scan` and fill in its license"
-        notes.append(f"film.json: {audio.file} has no license in an asset manifest, {advice}")
+    notes += _film_file_notes(project_dir) + theme.notes(project_dir, Path.cwd())
+    if spec:
+        notes += [f"film.json: {note}" for note in _film_notes(spec)]
     return notes + length_notes(project_dir, _written_fps(project_dir))
 
 

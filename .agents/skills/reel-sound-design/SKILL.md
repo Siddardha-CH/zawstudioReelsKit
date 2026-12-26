@@ -11,7 +11,7 @@ Goal: music that leads the edit and effects that give the picture weight. A cons
 
 ## Steps
 
-1. Take the BPM and grid from `reel-hook-pacing`. Picture and sound share one timetable.
+1. Take the BPM and grid from `reel-hook-pacing`. Picture and sound share one timetable: when the film has `data/timeline.json`, take the times from `load_sequence()`.
 2. Write `film/score.py` with a `compose()` function that returns 48 kHz stereo. Use `reelskit.sound.synth` and `reelskit.sound.mix`.
 3. Set the harmony: a key and 4 chords, one per bar. The bass plays the root, chords fill the middle, the melody sits on top.
 4. Put the layers on separate `Bus` tracks: drums, bass, music, effects.
@@ -37,9 +37,11 @@ Goal: music that leads the edit and effects that give the picture weight. A cons
 - An effect is quieter than the music unless it marks the main hit.
 - Use only your own composition or a track with a confirmed license. Do not copy trending melodies.
 - A text film (`film.json`) takes a finished track through its `audio` field. `reels check` warns when the track has no license entry.
+- A voice and music for a text film stay two files, in the fields `voice` and `music`. The kit lowers the music by `duck_db` (default 12) while the voice speaks. Do not mix them beforehand.
+- For a finished track, `reels beats work/projects/<slug>` finds the tempo and saves the beats to `data/beats.json`. In a text film `--snap` shows how to move the scene changes to them, and `--yes` writes it.
 
 ## Checking
 
-- Loudness −14 LUFS (±1), peak below −1 dBFS, no clicks at the cuts.
+- Loudness −14 LUFS (±1), true peak at most −1.5 dB, no clicks at the cuts.
 - `reels loudness work/projects/<slug>/out/<slug>.mp4`.
 - A measurement does not replace the ear. Ask the owner to listen on a phone and in headphones.

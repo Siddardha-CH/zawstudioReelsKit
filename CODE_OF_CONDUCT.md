@@ -8,7 +8,7 @@ This project is for everyone who makes reels or is learning to. We expect:
 
 Not acceptable:
 
-- insulting or degrading behaviour towards other participants,
+- insulting or degrading behavior towards other participants,
 - publishing someone's personal data without consent,
 - using someone's recordings or music without the right to do so.
 

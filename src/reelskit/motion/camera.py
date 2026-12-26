@@ -3,12 +3,16 @@ from __future__ import annotations
 import base64
 import posixpath
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from http import HTTPStatus
+from pathlib import Path
 from time import monotonic
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
+from reelskit.motion.network import NetworkGuard
 from reelskit.motion.spec import MotionSpec
+from reelskit.project import theme
 
 CHROMIUM_FIX = {"linux": "playwright install --with-deps chromium"}
 CHROMIUM_FIX |= dict.fromkeys(("win32", "darwin"), "playwright install chromium")
@@ -30,8 +34,11 @@ _READY = """limit => Promise.race([
   Promise.resolve(window.film.ready).then(() => true),
   new Promise((resolve) => setTimeout(resolve, limit, false)),
 ])"""
+_DRAW_CLIPS = _READY.replace("window.film.ready", "window.filmClips.draw()")
 _BROWSER_ARGS = ["--ignore-gpu-blocklist", "--force-color-profile=srgb"]
 _WINDOWS_GPU_ARGS = ["--use-angle=d3d11", "--enable-gpu"]
+
+type ClipCutter = Callable[["Camera"], str]
 
 
 class MotionError(RuntimeError):
@@ -46,9 +53,15 @@ def _page_path(address: str, page: str) -> str:
     return posixpath.relpath(unquote(file.path), posixpath.dirname(unquote(film.path)))
 
 
-def _launch(playwright: Any) -> Any:
+def _refusal(response: Any) -> str:
+    """Explain why the film server keeps a file closed. The path starts where reels runs, as in ``allow_folders``."""
+    path = unquote(urlsplit(response.url).path).lstrip("/") or "/"
+    return f"cannot load {path} (status {response.status}): {response.status_text}"
+
+
+def _launch(playwright: Any, guard: NetworkGuard) -> Any:
     """Start the browser or name the command that repairs it on this system."""
-    arguments = _BROWSER_ARGS + (_WINDOWS_GPU_ARGS if sys.platform == "win32" else [])
+    arguments = _BROWSER_ARGS + (_WINDOWS_GPU_ARGS if sys.platform == "win32" else []) + guard.browser_arguments
     try:
         return playwright.chromium.launch(args=arguments)
     except Exception as error:
@@ -59,16 +72,26 @@ def _launch(playwright: Any) -> Any:
 
 
 class Camera:
-    """Headless browser tab that captures the film at arbitrary times."""
+    """Headless browser tab that captures the film at arbitrary times.
 
-    def __init__(self, playwright: Any, url: str, spec: MotionSpec, scale: float = 1.0) -> None:
+    ``cut_clips`` is called when the page plays video clips. It returns the address of the folder with their pictures.
+    """
+
+    _plays_clips = False
+
+    def __init__(
+        self, playwright: Any, url: str, spec: MotionSpec, scale: float = 1.0, cut_clips: ClipCutter | None = None
+    ) -> None:
         self.errors: list[str] = []
         self._url = url
         self._missing: set[str] = set()
         self._unanswered: set[Any] = set()
-        self._browser = _launch(playwright)
+        self._network = NetworkGuard(url, spec.allow_network)
+        self._browser = _launch(playwright, self._network)
         try:
             self._start(url, spec, scale)
+            if cut_clips is not None:
+                self._start_clips(spec.fps, cut_clips)
         except Exception:
             self._browser.close()
             raise
@@ -82,8 +105,8 @@ class Camera:
         try:
             self._page.goto(url, timeout=START_TIMEOUT_MS)
         except Exception as error:
-            reason = str(error).partition("\n")[0]
-            raise MotionError(f"the film page did not start: {reason} {self._open_files()}".rstrip()) from error
+            reason = self._network.problem() or f"{str(error).partition('\n')[0]} {self._open_files()}".rstrip()
+            raise MotionError(f"the film page did not start: {reason}") from error
 
     def _wait_until_ready(self) -> None:
         try:
@@ -100,12 +123,15 @@ class Camera:
     def _start(self, url: str, spec: MotionSpec, scale: float) -> None:
         viewport = {"width": spec.width, "height": spec.height}
         self._page = self._browser.new_page(viewport=viewport, device_scale_factor=scale)
+        self._network.watch(self._page)
         self._page.on("request", self._unanswered.add)
         self._page.on("response", self._note_response)
         self._page.on("requestfailed", self._unanswered.discard)
         self._page.on("pageerror", lambda error: self.errors.append(str(error)))
         self._page.on("requestfailed", self._note_failure)
         self._page.add_init_script(_WATCH_ERRORS)
+        if brand := theme.page_script(Path.cwd()):
+            self._page.add_init_script(brand)
         self._open_requests: set[Any] = set()
         self._page.on("request", self._open_requests.add)
         self._page.on("requestfinished", self._open_requests.discard)
@@ -127,12 +153,26 @@ class Camera:
         if (request.resource_type, request.failure) != ("media", "net::ERR_ABORTED"):
             self.errors.append(f"{request.url}: {request.failure}")
 
+    def _start_clips(self, fps: int, cut_clips: ClipCutter) -> None:
+        self._plays_clips = self._page.evaluate("fps => Boolean(window.filmClips?.start(fps))", fps)
+        if self._plays_clips:
+            self._page.evaluate("folder => window.filmClips.open(folder)", cut_clips(self))
+
+    def list_clips(self, times: Sequence[float]) -> list[dict[str, Any]]:
+        """Go through the moments without a picture, so that the page names the clip pictures that they show."""
+        for time in times:
+            self._seek(time)
+        clips: list[dict[str, Any]] = self._page.evaluate("window.filmClips.list()")
+        return clips
+
     def _note_response(self, response: Any) -> None:
         self._unanswered.discard(response.request)
         if response.status >= 400:
             self._missing.add(response.url)
             path = _page_path(response.url, self._url)
             message = f"cannot load {path} (status {response.status})"
+            if response.status == HTTPStatus.FORBIDDEN and path != response.url:
+                message = _refusal(response)
             if posixpath.basename(path) != "favicon.ico" and message not in self.errors:
                 self.errors.append(message)
 
@@ -146,12 +186,17 @@ class Camera:
             raise MotionError(f"{failure}: {errors}")
 
     def _explain(self) -> str:
-        """Join the errors. The browser reports a missing font or style twice, by its status and as a failed request."""
-        return "; ".join(error for error in self.errors if error.partition(": net::")[0] not in self._missing)
+        """Join the errors. The browser reports a missing font or style twice, by its status and as a failed request.
+
+        A blocked address is named alone, because the other errors of such a page usually follow from it.
+        """
+        errors = "; ".join(error for error in self.errors if error.partition(": net::")[0] not in self._missing)
+        return self._network.problem() or errors
 
     def _seek(self, time: float) -> None:
         """Show one moment. Only Chrome itself can stop a page that never answers, so it gets the time limit."""
-        command = {"expression": f"void window.film.seek({time})", "timeout": SEEK_TIMEOUT_MS}
+        player = "window.filmClips" if self._plays_clips else "window.film"
+        command = {"expression": f"void {player}.seek({time})", "timeout": SEEK_TIMEOUT_MS}
         try:
             failure = self._session.send("Runtime.evaluate", command).get("exceptionDetails")
         except Exception as error:
@@ -164,12 +209,25 @@ class Camera:
             reason = thrown.get("description") or thrown.get("value") or failure["text"]
             raise MotionError(f"the film page failed at {time:g} s: {reason}")
 
+    def _draw_clips(self, time: float) -> None:
+        """Wait until every clip shows the decoded picture of this moment."""
+        try:
+            drawn = self._page.evaluate(_DRAW_CLIPS, SEEK_TIMEOUT_MS)
+        except Exception as error:
+            reason = str(error).partition("\n")[0].removeprefix("Page.evaluate: Error: ")
+            raise MotionError(f"the film page failed at {time:g} s: {reason}") from error
+        if not drawn:
+            limit = f"more than {SEEK_TIMEOUT_MS // 1000} s"
+            raise MotionError(f"the film page needs {limit} to load the clip pictures of {time:g} s")
+
     def _screenshot(self, time: float, options: dict[str, Any]) -> bytes:
         """Capture one moment. Chrome ignores the device scale here, so the clip sets the output size.
 
         Chrome sometimes refuses a single screenshot, so a refused one is taken again after a short pause.
         """
         self._seek(time)
+        if self._plays_clips:
+            self._draw_clips(time)
         for attempt in range(1, CAPTURE_ATTEMPTS + 1):
             try:
                 answer = self._session.send("Page.captureScreenshot", options | {"clip": self._clip})
@@ -196,6 +254,16 @@ class Camera:
         )
         return length
 
+    def ask(self, time: float, script: str, argument: Any = None) -> Any:
+        """Show one moment and return what a script reads from the page, without taking a picture."""
+        self._seek(time)
+        try:
+            answer = self._page.evaluate(script, argument)
+        except Exception as error:
+            raise MotionError(f"the film page cannot be read at {time:g} s: {error}") from error
+        self._require_files(f"the film page failed at {time:g} s")
+        return answer
+
     def expose(self, times: Sequence[float]) -> list[bytes]:
         """Capture the samples of one frame. Equal first and last samples mean that nothing moves in between."""
         first = self.shoot(times[0])
@@ -209,5 +277,5 @@ class Camera:
     def close(self) -> None:
         """Close the browser and raise the first error reported by the page."""
         self._browser.close()
-        if self.errors:
-            raise MotionError(self.errors[0])
+        if reason := self._network.problem() or next(iter(self.errors), ""):
+            raise MotionError(reason)

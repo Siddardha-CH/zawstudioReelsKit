@@ -1,7 +1,26 @@
-import { captions, createFilm, ease, el, lerp, pose, pulse, random, reveal, split, spring, svg, tween, wobble } from 'motion';
+import {
+  captions,
+  createFilm,
+  ease,
+  el,
+  lerp,
+  pose,
+  pulse,
+  random,
+  reveal,
+  sequence,
+  split,
+  spring,
+  stagger,
+  svg,
+  tween,
+  wobble,
+} from 'motion';
 
 const BEAT = 0.5;
 const stage = document.getElementById('stage');
+const load = (file) => fetch(`../data/${file}`).then((response) => response.json());
+const { parts, end } = sequence((await load('timeline.json')).parts);
 
 const onBeat = (t, decay) => pulse(t % BEAT, 0, decay);
 
@@ -23,8 +42,8 @@ function startWithABeat() {
 
   return {
     root,
-    from: 0,
-    to: 2,
+    from: parts.beat.start,
+    to: parts.beat.end,
     update(t) {
       rings.forEach((ring, i) => {
         const age = t - i * BEAT;
@@ -49,8 +68,8 @@ function cutOnTheBar() {
 
   return {
     root,
-    from: 2,
-    to: 4,
+    from: parts.cut.start,
+    to: parts.cut.end,
     update(t) {
       const step = Math.floor(t / (BEAT / 2));
       const move = tween(t % (BEAT / 2), 0, BEAT / 2);
@@ -66,12 +85,13 @@ function cutOnTheBar() {
 function oneIdea() {
   const root = el(stage, 'section.scene.idea');
   const dots = Array.from({ length: 12 }, () => el(root, 'div.dot'));
+  const delays = stagger(dots.length, { each: 0.03 });
   const lines = title(root, ['One idea', 'per scene']);
 
   return {
     root,
-    from: 4,
-    to: 6,
+    from: parts.idea.start,
+    to: parts.idea.end,
     update(t) {
       const gather = tween(t, 0.8, 0.4, ease.expoIn);
       const hit = spring(t, 1.2, 2.6, 6);
@@ -79,7 +99,7 @@ function oneIdea() {
         const x = ((i % 4) - 1.5) * 210 + wobble(t * 3, i) * 30;
         const y = (Math.floor(i / 4) - 1) * 140 + wobble(t * 3, i + 20) * 30;
         const first = i === 0;
-        const s = spring(t, i * 0.03, 2.4, 8) * (1 - gather * 0.5) + (first ? hit * 3 : 0);
+        const s = spring(t, delays[i], 2.4, 8) * (1 - gather * 0.5) + (first ? hit * 3 : 0);
         pose(dot, { x: x * (1 - gather), y: y * (1 - gather), s: first || t < 1.2 ? s : 0 });
       });
       lines.forEach((line, i) => reveal(line, t, { at: i * 0.1 - 0.05, stagger: 0.015, duration: 0.45 }));
@@ -98,8 +118,8 @@ function keepTheEdgesFree() {
 
   return {
     root,
-    from: 6,
-    to: 9,
+    from: parts.edges.start,
+    to: parts.edges.end,
     update(t) {
       const close = tween(t, 0.5, 0.6);
       pose(top, { sy: close });
@@ -125,8 +145,8 @@ function makeYours() {
 
   return {
     root,
-    from: 9,
-    to: 12,
+    from: parts.finish.start,
+    to: parts.finish.end,
     update(t) {
       const letters = Math.max(0, Math.floor((t - 0.75) / 0.06));
       typed.textContent = text.slice(0, letters);
@@ -137,9 +157,8 @@ function makeYours() {
   };
 }
 
-const file = await fetch('../data/captions.json').then((response) => response.json());
 const scenes = [startWithABeat(), cutOnTheBar(), oneIdea(), keepTheEdgesFree(), makeYours()];
-const showCaptions = captions(stage, file.captions);
+const showCaptions = captions(stage, (await load('captions.json')).captions);
 const fonts = document.fonts.load("100px 'Archivo Black'");
 
-createFilm({ duration: 12, scenes, always: showCaptions, ready: fonts });
+createFilm({ duration: end, scenes, always: showCaptions, ready: fonts });

@@ -1,4 +1,5 @@
 import unittest
+from collections.abc import Callable
 from unittest import mock
 from urllib.parse import urljoin
 
@@ -27,7 +28,8 @@ class PageStartTests(unittest.TestCase):
         self.page = self.browser.new_page.return_value
 
     def start(self) -> None:
-        Camera(self.playwright, "http://127.0.0.1:5000/film/index.html", mock.Mock(width=1080, height=1920))
+        spec = mock.Mock(width=1080, height=1920, allow_network=())
+        Camera(self.playwright, "http://127.0.0.1:5000/film/index.html", spec)
 
     def emit(self, event: str, value: object) -> None:
         for name, listener in [call.args for call in self.page.on.call_args_list]:
@@ -165,7 +167,7 @@ class MissingFileTests(unittest.TestCase):
         return request
 
     def answer(self, request: mock.Mock, status: int) -> None:
-        self.emit("response", mock.Mock(url=request.url, status=status, request=request))
+        self.emit("response", mock.Mock(url=request.url, status=status, status_text="the reason", request=request))
 
     def test_all_missing_files_are_named_once_before_the_film_starts(self) -> None:
         def load(url: str, timeout: int) -> None:
@@ -175,8 +177,10 @@ class MissingFileTests(unittest.TestCase):
                 ("missing.png?v=2", 404),
                 ("missing.png%20(1).png", 404),
                 ("scenes/Zdj%C4%99cie%201.png", 404),
-                ("../../../assets/logo.svg", 403),
+                ("../../../brand/%C5%BC/logo.svg?v=1", 403),
+                ("/", 403),
                 ("https://example.com/css?family=None", 400),
+                ("https://example.com/logo.svg", 403),
             ):
                 self.answer(self.ask(address), status)
             font = self.ask("none.woff2")
@@ -193,8 +197,10 @@ class MissingFileTests(unittest.TestCase):
                 "cannot load missing.png (status 404)",
                 "cannot load missing.png (1).png (status 404)",
                 "cannot load scenes/Zdjęcie 1.png (status 404)",
-                "cannot load ../../../assets/logo.svg (status 403)",
+                "cannot load work/brand/ż/logo.svg (status 403): the reason",
+                "cannot load / (status 403): the reason",
                 "cannot load https://example.com/css?family=None (status 400)",
+                "cannot load https://example.com/logo.svg (status 403)",
                 "cannot load none.woff2 (status 404)",
                 "https://example.com/cut.js: net::ERR_ABORTED",
             ],
@@ -243,10 +249,75 @@ class MissingFileTests(unittest.TestCase):
         self.page.wait_for_timeout.assert_not_called()
 
 
+class BlockedAddressTests(unittest.TestCase):
+    """A blocked address causes other errors on the page, and only the address is worth reading."""
+
+    def setUp(self) -> None:
+        self.playwright = mock.Mock()
+        self.page = self.playwright.chromium.launch.return_value.new_page.return_value
+        self.page.context.new_cdp_session.return_value.send.return_value = {"data": "b2s="}
+
+    def camera(self, *allowed: str) -> Camera:
+        spec = MotionSpec("work/projects/demo/film/index.html", 3, allow_network=allowed)
+        return Camera(self.playwright, PAGE, spec)
+
+    def ask(self, *_: object, **__: object) -> None:
+        request = mock.Mock(url="https://fonts.example/a.woff2", resource_type="font", failure="net::ERR_FAILED")
+        self.page.context.on.call_args.args[1](request)
+        for name, listener in [call.args for call in self.page.on.call_args_list]:
+            if name == "requestfailed":
+                listener(request)
+
+    def ask_and_fail(self, *_: object, **__: object) -> None:
+        self.ask()
+        raise ValueError("A network error occurred.")
+
+    def assert_only_the_address(self, error: MotionError, start: str) -> None:
+        self.assertTrue(str(error).startswith(f"{start}blocked https://fonts.example/a.woff2 (download"), error)
+        self.assertNotIn("net::", str(error))
+        self.assertNotIn("network error", str(error))
+
+    def test_address_explains_every_way_a_page_fails_to_start(self) -> None:
+        for step, effect in (
+            ("goto", self.ask),
+            ("goto", self.ask_and_fail),
+            ("wait_for_function", self.ask_and_fail),
+            ("evaluate", self.ask_and_fail),
+            ("context.new_cdp_session", self.ask),
+        ):
+            with self.subTest(step=step, effect=effect.__name__):
+                self.setUp()
+                self.page.configure_mock(**{f"{step}.side_effect": effect})
+                with self.assertRaises(MotionError) as error:
+                    self.camera()
+                self.assert_only_the_address(error.exception, "the film page did not start: ")
+
+    def test_address_of_a_later_scene_stops_the_film_at_its_moment(self) -> None:
+        camera = self.camera()
+        self.assertEqual(camera.shoot(1), b"ok")
+        self.ask()
+        with self.assertRaises(MotionError) as error:
+            camera.shoot(1.5)
+        self.assert_only_the_address(error.exception, "the film page failed at 1.5 s: ")
+
+    def test_address_asked_for_at_the_very_end_is_still_an_error(self) -> None:
+        camera = self.camera()
+        self.ask()
+        with self.assertRaises(MotionError) as error:
+            camera.close()
+        self.assert_only_the_address(error.exception, "")
+
+    def test_browser_starts_with_the_block_and_the_allowed_addresses(self) -> None:
+        self.camera("https://example.com").close()
+        arguments = self.playwright.chromium.launch.call_args.kwargs["args"]
+        self.assertIn("--proxy-bypass-list=<-loopback>;127.0.0.1:5000;example.com:443", arguments)
+
+
 class RefusedScreenshotTests(unittest.TestCase):
     def setUp(self) -> None:
         self.camera = Camera.__new__(Camera)
         self.camera.errors, self.camera._unanswered = [], set()
+        self.camera._network = mock.Mock(**{"problem.return_value": ""})
         self.page, self.session = mock.Mock(), mock.Mock()
         self.camera._page, self.camera._session, self.camera._clip = self.page, self.session, {}
         self.seek = self.enterContext(mock.patch.object(self.camera, "_seek"))
@@ -314,6 +385,93 @@ class SeekTests(unittest.TestCase):
         self.session.send.side_effect = Exception("Target closed")
         with self.assertRaisesRegex(MotionError, "failed at 2 s: Target closed"):
             self.camera._seek(2)
+
+
+class ClipTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.playwright = mock.Mock()
+        self.page = self.playwright.chromium.launch.return_value.new_page.return_value
+        self.session = self.page.context.new_cdp_session.return_value
+        self.session.send.return_value = {"data": "b2s="}
+        self.page.evaluate.side_effect = self.evaluate
+        self.plays, self.drawn = True, True
+        self.calls: list[str] = []
+
+    def evaluate(self, script: str, *values: object) -> object:
+        for name, answer in (("start", self.plays), ("open", None), ("list", [{"path": "/a.mp4"}]), ("draw", None)):
+            if f"filmClips.{name}(" in script or f"filmClips?.{name}(" in script:
+                self.calls.append(" ".join(map(str, (name, *values))))
+                return self.drawn if name == "draw" else answer
+        return True
+
+    def camera(self, cut: Callable[[Camera], str] = lambda _: "/cache") -> Camera:
+        return Camera(self.playwright, PAGE, MotionSpec("work/projects/demo/film/index.html", 3), cut_clips=cut)
+
+    def test_pictures_are_drawn_between_the_seek_and_the_screenshot(self) -> None:
+        def send(name: str, _: object) -> dict[str, str]:
+            self.calls.append(name)
+            return {"data": "b2s="}
+
+        self.session.send.side_effect = send
+        self.assertEqual(self.camera().shoot(1), b"ok")
+        self.assertEqual(
+            self.calls, ["start 30", "open /cache", "Runtime.evaluate", "draw 30000", "Page.captureScreenshot"]
+        )
+        command = {"expression": "void window.filmClips.seek(1)", "timeout": SEEK_TIMEOUT_MS}
+        self.assertEqual(self.session.send.call_args_list[0].args, ("Runtime.evaluate", command))
+
+    def test_film_without_clips_is_captured_as_before(self) -> None:
+        self.plays = False
+        cut = mock.Mock()
+        self.assertEqual(self.camera(cut).shoot(1), b"ok")
+        cut.assert_not_called()
+        self.assertEqual(self.calls, ["start 30"])
+        self.assertEqual(self.session.send.call_args_list[0].args[1]["expression"], "void window.film.seek(1)")
+
+    def test_moments_are_listed_without_a_screenshot(self) -> None:
+        self.camera(lambda camera: camera.list_clips([0.5, 1.0])[0]["path"])
+        self.assertEqual(self.calls, ["start 30", "list", "open /a.mp4"])
+        self.assertEqual([call.args[0] for call in self.session.send.call_args_list], ["Runtime.evaluate"] * 2)
+
+    def test_picture_that_does_not_load_stops_the_film(self) -> None:
+        camera = self.camera()
+        self.drawn = False
+        with self.assertRaisesRegex(MotionError, r"needs more than 30 s to load the clip pictures of 1\.5 s"):
+            camera.shoot(1.5)
+        self.page.evaluate.side_effect = Exception("Page.evaluate: Error: no picture\n    at draw (clip.js:50)")
+        with self.assertRaisesRegex(MotionError, r"^the film page failed at 2 s: no picture$"):
+            camera.shoot(2)
+
+    def test_browser_is_closed_when_the_cut_fails(self) -> None:
+        self.assertRaisesRegex(
+            MotionError, "no file", self.camera, mock.Mock(side_effect=MotionError("there is no file a.mp4"))
+        )
+        self.playwright.chromium.launch.return_value.close.assert_called_once_with()
+
+
+class QuestionTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.camera = Camera.__new__(Camera)
+        self.camera.errors, self.camera._unanswered, self.camera._missing = [], set(), set()
+        self.camera._network = mock.Mock(**{"problem.return_value": ""})
+        self.camera._page = self.page = mock.Mock()
+        self.seek = self.enterContext(mock.patch.object(self.camera, "_seek"))
+
+    def test_script_reads_the_page_at_the_moment(self) -> None:
+        self.page.evaluate.return_value = ["Order today"]
+        self.assertEqual(self.camera.ask(1.5, "limit => []", 0.1), ["Order today"])
+        self.seek.assert_called_once_with(1.5)
+        self.page.evaluate.assert_called_once_with("limit => []", 0.1)
+
+    def test_script_that_fails_names_the_moment(self) -> None:
+        self.page.evaluate.side_effect = Exception("Target closed")
+        with self.assertRaisesRegex(MotionError, "cannot be read at 2 s: Target closed"):
+            self.camera.ask(2, "() => 1")
+
+    def test_missing_file_stops_the_reading(self) -> None:
+        self.camera.errors = ["cannot load late.png (status 404)"]
+        with self.assertRaisesRegex(MotionError, r"failed at 2 s: cannot load late\.png"):
+            self.camera.ask(2, "() => 1")
 
 
 if __name__ == "__main__":

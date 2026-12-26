@@ -1,5 +1,6 @@
 {
   "page": "examples/animated-film/film/index.html",
   "score": "examples/animated-film/film/score.py",
-  "duration": 12
+  "duration": 12,
+  "allow_folders": ["examples/assets"]
 }

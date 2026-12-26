@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager, suppress
 from pathlib import Path
 from uuid import uuid4
@@ -37,6 +37,13 @@ def _require_replaceable(film: Path) -> None:
         _patiently(lambda: film.rename(film))
     except PermissionError as error:
         raise _refusal(film) from error
+
+
+def require_unused(out: Path, files: Iterable[Path]) -> None:
+    """Refuse to replace a file that the film itself uses, for example the only copy of a recording."""
+    for file in files:
+        if out.exists() and file.exists() and out.samefile(file):
+            raise ValueError(f"the film uses {out}, and the render would replace it. Choose another --out")
 
 
 @contextmanager

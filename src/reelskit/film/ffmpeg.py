@@ -1,20 +1,31 @@
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import tempfile
-from math import ceil
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from itertools import accumulate
 from pathlib import Path
 
+from reelskit import progress
 from reelskit.delivery.encoding import video_arguments, video_filter
 from reelskit.delivery.output import replacing
 from reelskit.delivery.profiles import QUALITIES, SIZES, Quality, Size
 from reelskit.delivery.timing import Span
-from reelskit.film.soundtrack import Track, prepare, tone
+from reelskit.delivery.video_input import sound_input
+from reelskit.film import clips
+from reelskit.film.captions import CaptionScene, caption_layers, with_captions
+from reelskit.film.clips import Part
+from reelskit.film.ducking import film_sound
+from reelskit.film.soundtrack import Track, mix, tone
 from reelskit.film.spec import FilmSpec, Scene
 
-LINE_SPACING = 1.2
+BOX_WORK = 2
 LOGO_FILE = "logo.png"
+GRAPH_FILE = "graph.txt"
+MAX_GRAPH_LENGTH = 30_000 if os.name == "nt" else 120_000
 
 
 def _color(value: str) -> str:
@@ -37,9 +48,8 @@ def _logo_sources(spec: FilmSpec) -> list[str]:
 
 
 def _visible(scene: Scene, fps: int) -> str:
-    """Show a layer from ``start`` up to, not including, ``end``, in frames that no rounding of seconds can shift."""
-    first, after = (ceil(round(second * fps, 6)) for second in (scene.start, scene.end))
-    return f"gte(n\\,{first})*lt(n\\,{after})"
+    frames = scene.frames(fps)
+    return f"gte(n\\,{frames.start})*lt(n\\,{frames.stop})"
 
 
 def _fade_in(scene: Scene, fps: int) -> str:
@@ -54,44 +64,57 @@ def _scene_layers(spec: FilmSpec) -> list[str]:
     layers: list[str] = []
     for index, scene in enumerate(spec.scenes):
         enable = _visible(scene, spec.fps)
+        if isinstance(scene, CaptionScene):
+            files = [_line_file(index, line_index) for line_index in range(len(scene.lines))]
+            layers += caption_layers(scene, spec.fonts[scene.font or spec.font], files, enable)
+            continue
         for box in scene.boxes:
             layers.append(
                 f"drawbox=x={box.x}:y={box.y}:w={box.w}:h={box.h}:color={_color(box.color)}:t=fill:enable={enable}"
             )
         if scene.logo is not None:
             layers.append(f"[lg{index}]overlay=x={scene.logo.x}:y={scene.logo.y}:enable={enable}:format=rgb")
-        for line_index in range(len(scene.lines)):
-            y = scene.y + round(line_index * scene.size * LINE_SPACING)
+        lines = [(block, y) for block in scene.blocks for y in block.line_tops]
+        for line_index, (block, y) in enumerate(lines):
             layers.append(
-                f"drawtext=fontfile={spec.fonts[scene.font or spec.font]}:textfile={_line_file(index, line_index)}"
-                f":expansion=none:fontsize={scene.size}:fontcolor={_color(scene.color)}"
-                f":x=(w-text_w)/2:y={y}{_fade_in(scene, spec.fps)}:enable={enable}"
+                f"drawtext=fontfile={spec.fonts[block.font or spec.font]}:textfile={_line_file(index, line_index)}"
+                f":expansion=none:fontsize={block.size}:fontcolor={_color(block.color)}"
+                f":x={block.drawn_left(spec.size[0])}:y={y}{_fade_in(block, spec.fps)}"
+                f":enable={_visible(block, spec.fps)}"
             )
     return layers
 
 
-def _picture(spec: FilmSpec, finish: str) -> list[str]:
-    """Draw in RGB, because the drawing filters of ffmpeg convert hex colors to YUV with BT.601, not BT.709."""
+def _logo_inputs(spec: FilmSpec) -> int:
+    return 0 if spec.logo is None else 1
+
+
+def _picture(spec: FilmSpec, finish: str, parts: Sequence[Part]) -> list[str]:
+    """Draw in RGB, because the drawing filters of ffmpeg convert hex colors to YUV with BT.601, not BT.709.
+
+    The clips come first, so the texts of every scene stay on top.
+    """
     width, height = spec.size
     canvas = f"color=c={_color(spec.background)}:s={width}x{height}:r={spec.fps}:d={spec.duration_s:g},format=rgb24[v0]"
-    layers = _scene_layers(spec)
+    layers = [*clips.layers(parts), *_scene_layers(spec)]
+    videos = clips.chains(parts, _logo_inputs(spec), spec.size, spec.fps)
     chain = [f"[v{index}]{layer}[v{index + 1}]" for index, layer in enumerate(layers)]
-    return [canvas, *_logo_sources(spec), *chain, f"[v{len(layers)}]{finish}[vout]"]
+    return [canvas, *_logo_sources(spec), *videos, *chain, f"[v{len(layers)}]{finish}[vout]"]
 
 
-def build_filter_graph(spec: FilmSpec, track: Track | None = None) -> str:
+def build_filter_graph(spec: FilmSpec, track: Track | None = None, parts: Sequence[Part] = ()) -> str:
     if track is None:
         sound = tone(spec.duration_s, spec.audio_lufs)
     else:
-        sound = [f"[{0 if spec.logo is None else 1}:a:0]{track.filters}[aout]"]
-    return ";".join([*_picture(spec, video_filter(*spec.size)), *sound])
+        sound = [f"[{_logo_inputs(spec) + len(parts)}:a:0]{track.filters}[aout]"]
+    return ";".join([*_picture(spec, f"{video_filter(*spec.size)},{progress.FRAME_FILTER}", parts), *sound])
 
 
-def _start_command(spec: FilmSpec) -> list[str]:
+def _start_command(spec: FilmSpec, parts: Sequence[Part]) -> list[str]:
     command = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"]
     if spec.logo is not None:
         command += ["-framerate", str(spec.fps), "-loop", "1", "-i", LOGO_FILE]
-    return command
+    return command + clips.inputs(parts)
 
 
 def build_command(
@@ -101,23 +124,33 @@ def build_command(
     quality: Quality = QUALITIES["standard"],
     span: Span | None = None,
     track: Track | None = None,
+    parts: Sequence[Part] = (),
 ) -> list[str]:
     """Build the render command. A span is cut after the filters, so its sound is as loud as in the whole film."""
     spec = spec.scaled(size.scale)
-    command = _start_command(spec)
+    command = _start_command(spec, parts)
     if track is not None:
-        command += ["-i", str(track.file)]
-    command += ["-filter_complex", build_filter_graph(spec, track), "-map", "[vout]", "-map", "[aout]"]
+        command += sound_input(track.file)
+    command += ["-filter_complex", build_filter_graph(spec, track, parts), "-map", "[vout]", "-map", "[aout]"]
     command += video_arguments(spec.fps, size, quality)
     command += ["-c:a", "aac", "-b:a", "192k", "-ar", "48000"]
     command += ["-ss", f"{span.start:.6f}", "-t", f"{span.duration:.6f}"] if span else ["-t", f"{spec.duration_s:g}"]
     return [*command, "-movflags", "+faststart", str(out)]
 
 
-def build_still_command(spec: FilmSpec, frame: Span, out: Path, size: Size) -> list[str]:
+def build_still_command(spec: FilmSpec, frame: Span, out: Path, size: Size, parts: Sequence[Part] = ()) -> list[str]:
     spec = spec.scaled(size.scale)
-    command = [*_start_command(spec), "-filter_complex", ";".join(_picture(spec, "format=rgb24")), "-map", "[vout]"]
+    graph = ";".join(_picture(spec, "format=rgb24", parts))
+    command = [*_start_command(spec, parts), "-filter_complex", graph, "-map", "[vout]"]
     return [*command, "-ss", f"{frame.start:.6f}", "-frames:v", "1", "-update", "1", str(out)]
+
+
+def build_stills_command(spec: FilmSpec, frames: list[int], folder: Path, parts: Sequence[Part] = ()) -> list[str]:
+    """Build one command for all frames, because each start of ffmpeg draws the film from its beginning."""
+    chosen = "+".join(f"eq(n\\,{frame})" for frame in frames)
+    graph = ";".join(_picture(spec, f"select={chosen},format=rgb24", parts))
+    command = [*_start_command(spec, parts), "-filter_complex", graph, "-map", "[vout]", "-fps_mode", "passthrough"]
+    return [*command, "-frames:v", str(len(frames)), str(folder).replace("%", "%%") + "/%06d.png"]
 
 
 def _save_logo(source: Path, folder: Path) -> None:
@@ -136,33 +169,78 @@ def _collect_inputs(spec: FilmSpec, root: Path, folder: Path) -> None:
     if spec.logo is not None:
         _save_logo(root / spec.logo, folder)
     for scene_index, scene in enumerate(spec.scenes):
-        for line_index, line in enumerate(scene.lines):
+        for line_index, line in enumerate(line for block in scene.blocks for line in block.lines):
             (folder / _line_file(scene_index, line_index)).write_text(line, encoding="utf-8")
 
 
+@contextmanager
+def soundtrack(spec: FilmSpec, root: Path, parts: Sequence[Part]) -> Iterator[Track | None]:
+    """Yield the own sound of the film mixed with the sound of the clips. A film without both gets the plain tone."""
+    with film_sound(spec, root) as own, tempfile.TemporaryDirectory(prefix="reels-sound-") as temporary:
+        folder = Path(temporary)
+        if videos := clips.sound_tracks(parts, spec.fps, spec.audio_lufs, folder):
+            tracks = [own, *videos] if own else videos
+            yield mix(tracks, spec.duration_s, spec.expected_lufs, folder / "mix.wav")
+        else:
+            yield own
+
+
+def _work(spec: FilmSpec, frames: range) -> list[float]:
+    """Add up the work of the frames. A box as large as the picture takes about twice as long as the rest of a frame."""
+    picture = spec.size[0] * spec.size[1]
+    drawn = ((scene.frames(spec.fps), scene.boxes) for scene in spec.scenes if scene.boxes)
+    boxes = [(shown, sum(box.w * box.h for box in found) / picture) for shown, found in drawn]
+    shares = (sum(share for shown, share in boxes if frame in shown) for frame in frames)
+    return list(accumulate((1 + BOX_WORK * share for share in shares), initial=0.0))
+
+
 def render(spec: FilmSpec, root: Path, out: Path, size: Size, quality: Quality, span: Span | None = None) -> Path:
-    track = prepare(spec.audio, root, spec.duration_s, spec.audio_lufs) if spec.audio else None
-    with replacing(out) as target:
-        _run(spec, root, build_command(spec, target, size, quality, span, track), target)
+    spec = with_captions(spec, root)
+    parts = clips.read_parts(spec, root)
+    with soundtrack(spec, root, parts) as track, replacing(out) as target:
+        frames = span.frames if span else range(round(spec.duration_s * spec.fps))
+        progress.start("frames", len(frames), work=_work(spec, frames).__getitem__)
+        _run(spec, root, build_command(spec, target, size, quality, span, track, parts), target, frames.start)
     return out.resolve()
 
 
 def still(spec: FilmSpec, root: Path, frame: Span, out: Path, size: Size) -> Path:
     """Save one frame of the film as PNG, without video compression."""
-    return _run(spec, root, build_still_command(spec, frame, out.resolve(), size), out.resolve())
+    spec = with_captions(spec, root)
+    command = build_still_command(spec, frame, out.resolve(), size, clips.read_parts(spec, root))
+    return _run(spec, root, command, out.resolve())
 
 
-def _run(spec: FilmSpec, root: Path, command: list[str], out: Path) -> Path:
+def _with_graph_file(command: list[str], folder: Path) -> list[str]:
+    """Move a long filter graph to a file, because a system limits the length of a command. It needs ffmpeg 7."""
+    index = command.index("-filter_complex")
+    before, graph, after = command[:index], command[index + 1], command[index + 2 :]
+    if len(graph) <= MAX_GRAPH_LENGTH:
+        return command
+    (folder / GRAPH_FILE).write_text(graph, encoding="utf-8")
+    return [*before, "-/filter_complex", GRAPH_FILE, *after]
+
+
+def stills(spec: FilmSpec, root: Path, frames: list[int], folder: Path) -> list[Path]:
+    """Save chosen frames, sorted and without duplicates, as PNG files of the layout size."""
+    spec, folder = with_captions(spec, root), folder.resolve()
+    _run(spec, root, build_stills_command(spec, frames, folder, clips.read_parts(spec, root)), folder)
+    return sorted(folder.glob("*.png"))
+
+
+def _run(spec: FilmSpec, root: Path, command: list[str], out: Path, first_frame: int = 0) -> Path:
     if shutil.which("ffmpeg") is None:
         raise RuntimeError("ffmpeg was not found in PATH")
     out.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="reels-render-") as temporary:
+    counted = progress.read_frames(first=first_frame)
+    with tempfile.TemporaryDirectory(prefix="reels-render-") as temporary, counted as output:
         folder = Path(temporary)
         _collect_inputs(spec, root, folder)
         result = subprocess.run(
-            command,
+            _with_graph_file(command, folder),
             cwd=folder,
-            capture_output=True,
+            stdout=output,
+            stderr=subprocess.PIPE,
             text=True,
             encoding="utf-8",
             errors="replace",

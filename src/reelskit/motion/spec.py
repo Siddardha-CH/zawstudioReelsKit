@@ -3,6 +3,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from reelskit.motion import access
+from reelskit.motion.network import address_problems
+from reelskit.project import theme
 from reelskit.schema import SpecError, build, read_object
 from reelskit.standards import FRAME_RATES, LAYOUT_SIZE, MAX_DURATION_S, MAX_LUFS, MIN_DURATION_S, MIN_LUFS, TARGET_LUFS
 
@@ -12,7 +15,8 @@ class MotionSpec:
     """Settings of an HTML film.
 
     ``width`` and ``height`` are the layout of the page, not the output size. ``shutter`` is the exposed fraction of
-    each frame.
+    each frame. ``allow_network`` lists the addresses outside the film and ``allow_folders`` the folders outside the
+    project that the page may use.
     """
 
     page: str
@@ -24,6 +28,8 @@ class MotionSpec:
     samples: int = 16
     shutter: float = 0.5
     audio_lufs: float = TARGET_LUFS
+    allow_network: tuple[str, ...] = ()
+    allow_folders: tuple[str, ...] = ()
 
     @property
     def frames(self) -> int:
@@ -48,7 +54,7 @@ def load_spec(path: Path) -> MotionSpec:
 
 
 def problems(spec: MotionSpec, root: Path) -> list[str]:
-    found: list[str] = []
+    found = theme.problems(root)
     if (spec.width, spec.height) != LAYOUT_SIZE:
         found.append("motion.json: width and height must be 1080 x 1920, choose the output with --size")
     if spec.fps not in FRAME_RATES:
@@ -60,6 +66,7 @@ def problems(spec: MotionSpec, root: Path) -> list[str]:
     for source in (spec.page, spec.score):
         if source is not None and not (root / source).is_file():
             found.append(f"motion.json: missing file {source}")
+    found += address_problems(spec.allow_network)
     if spec.score is not None and Path(spec.score).suffix.lower() != ".py":
         found.append(f"motion.json: score must be a Python file with a compose() function, not {spec.score}")
-    return found
+    return found + access.problems(root, spec.page, spec.allow_folders)

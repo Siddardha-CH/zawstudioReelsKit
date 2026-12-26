@@ -16,11 +16,16 @@ Text first, timing second. Captions are only as good as the text behind them.
 3. **Pronunciation.** Write numbers, abbreviations and names the way they are spoken, e.g. "240" as "two hundred forty", so that the alignment works.
 4. **Align.** Every word gets a start time. Check low-confidence words by hand.
 5. **Split into blocks** of 1 to 3 words without breaking a question or a short sentence. A new speaker starts a new block.
-6. **Import and check.** Save the blocks as an SRT file and run `reels captions work/projects/<slug> captions.srt`. Fix every
-   `[FAIL]` in the SRT file. For a `[WARN]` about the reading time, give the caption more time or shorten the text. For
+6. **Import and check.** Save the blocks as an SRT, WebVTT or ASS file and run `reels captions work/projects/<slug> <file>`.
+   Word times are kept only from WebVTT, written as `First <00:00:01.250>words`. In the other formats use one word per
+   caption for exact highlights. Remove lines that automatic captions repeat in the next block. Fix every `[FAIL]` in the
+   file that you import. For a `[WARN]` about the reading time, give the caption more time or shorten the text. For
    missing characters, use a font that has them. Import again with `--replace`.
+   When the recording was cut again, move the saved captions instead: `--shift -0.4 --from 12`, `--scale 0.96` or
+   `--merge 0.8`. Show the user the table from `--dry-run` first.
 7. **Show.** In an animated film use `captions()` from `motion.js`, described in `docs/architecture/02-pipeline.md`. Style
-   `.caption`, `.word` and `.word.spoken`.
+   `.caption`, `.word` and `.word.spoken`. In a text film add `captions` with the path of the file to `film.json`. It shows
+   whole captions without a highlight. When `reels check` names a caption that is too wide, put a line break in its text.
 8. **Style.** Keep captions off faces and inside the free height from `reel-safe-margins`. The apps cover the bottom 35%.
 9. **Review sheet.** Show a few frames at key moments. Render the whole film only after approval.
 

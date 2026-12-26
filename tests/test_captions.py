@@ -8,6 +8,7 @@ from pathlib import Path
 from reelskit.cli.app import main
 from reelskit.project.captions import (
     Caption,
+    Word,
     decode,
     font_problems,
     parse_srt,
@@ -54,6 +55,10 @@ class ParsingTests(unittest.TestCase):
         captions, problems = parse_srt("0:00:01.5 --> 0:00:02.25\nHi\n\n\n\n00:00:03,000 --> 00:00:04,000\n2026\n")
         self.assertEqual((captions, problems), ([Caption(1.5, 2.25, "Hi"), Caption(3, 4, "2026")], []))
 
+    def test_times_without_hours_are_read(self) -> None:
+        captions, problems = parse_srt("1\n00:01,500 --> 00:02,250\nHi\n\n2\n59:59,000 --> 1:00:01,000\nall")
+        self.assertEqual((captions, problems), ([Caption(1.5, 2.25, "Hi"), Caption(3599, 3601, "all")], []))
+
     def test_text_without_a_time_is_named_by_its_place(self) -> None:
         self.assert_problem(SRT + "\nlost words\n", "caption 3, after 0:04.250", "text without a time: 'lost words'")
 
@@ -90,6 +95,18 @@ class TimingTests(unittest.TestCase):
             timing_problems([Caption(-5, 2, "a")], 60), ["caption 1 (-0:05.000 to 0:02.000): starts before the film"]
         )
 
+    def test_words_start_in_their_order_during_the_caption(self) -> None:
+        for starts, limits in (
+            ((1, 1, 1.9), None),
+            ((0.9, 1, 1.5), "'a' must start from 0:01.000 and before 0:02.000, not at 0:00.900"),
+            ((1, 1.5, 1.4), "'c' must start from 0:01.500 and before 0:02.000, not at 0:01.400"),
+            ((1, 2, 3), "'b' must start from 0:01.000 and before 0:02.000, not at 0:02.000"),
+        ):
+            with self.subTest(starts=starts):
+                words = tuple(Word(text, start) for text, start in zip("abc", starts, strict=True))
+                expected = [f"caption 1 (0:01.000 to 0:02.000): the word {limits}"] if limits else []
+                self.assertEqual(timing_problems([Caption(1, 2, "a b c", words)], None), expected)
+
 
 class TextTests(unittest.TestCase):
     def test_caption_without_text_is_reported(self) -> None:
@@ -97,6 +114,20 @@ class TextTests(unittest.TestCase):
         self.assertEqual(
             text_problems([Caption(0, 1, "a"), Caption(1, 2, " \n")]), ["caption 2 (0:01.000 to 0:02.000): has no text"]
         )
+
+    def test_words_must_make_up_the_text(self) -> None:
+        for texts, fits in (
+            (("one", "two", "three"), True),
+            (("one two", "th", "ree"), True),
+            (("one", "two"), False),
+            (("two", "one", "three"), False),
+            (("one", "", "two", "three"), False),
+            (("one", "two", "three", "four"), False),
+        ):
+            with self.subTest(texts=texts):
+                caption = Caption(0, 1, " one two\nthree ", tuple(Word(text, 0) for text in texts))
+                problem = "caption 1 (0:00.000 to 0:01.000): words must hold every word of the text in the same order"
+                self.assertEqual(text_problems([caption]), [] if fits else [problem])
 
 
 class ReadingTests(unittest.TestCase):
@@ -188,6 +219,18 @@ class CommandTests(unittest.TestCase):
                 self.assertIn("caption 1 (-0:05.000 to 0:01.000): starts before the film", errors.getvalue())
                 self.assertIn("caption 2 (0:01.000 to 0:02.000): has no text", errors.getvalue())
 
+    def test_word_times_written_by_hand_are_checked(self) -> None:
+        for words, problem in (
+            ([{"text": "A", "start": 1}, {"text": "b", "start": 1.5}], None),
+            ([{"text": "A", "start": 1}], "words must hold every word of the text in the same order"),
+            ([{"text": "A", "start": 1}, {"text": "b", "start": 2}], "the word 'b' must start from 0:01.000"),
+        ):
+            with self.subTest(words=words):
+                caption = {"start": 1, "end": 2, "text": "A b", "words": words}
+                self.target.write_text(json.dumps({"captions": [caption]}), encoding="utf-8")
+                self.assertEqual(self.captions(), 1 if problem else 0)
+                self.assertIn(problem or "", self.errors.getvalue())
+
     def test_problems_stop_the_import(self) -> None:
         self.assertEqual(self.captions(SRT.replace("00:00:04,250", "00:00:44,250")), 1)
         self.assertIn("ends after the film, which lasts 0:30.000", self.errors.getvalue())
@@ -210,7 +253,7 @@ class CommandTests(unittest.TestCase):
 
     def test_missing_captions_and_project_are_explained(self) -> None:
         self.assertEqual(self.captions(), 2)
-        self.assertIn("import an SRT file first", self.errors.getvalue())
+        self.assertIn("import an SRT, WebVTT or ASS file first", self.errors.getvalue())
         self.assertEqual(main(["captions", "missing"]), 2)
         self.assertIn("no such project", self.errors.getvalue())
 

@@ -18,10 +18,12 @@ The whole `work/` folder is private. Details: `docs/architecture/09-store-assets
 3. Run `reels assets scan` to build the entries with SHA-256 sums. If it prints `[WARN] skipped`, move that file to the
    folder it names and scan again: a skipped file has no entry, so nothing checks its license.
 4. Fill in `license` (name and link) and `source` in the manifest. Fonts, music, photos and video require a license.
+   Add `author` when the license asks for a credit, because `reels credits` writes it from there.
 5. Run `reels assets verify`. It must print `[OK]`.
 
 After you rename, move or delete a file, run `reels assets scan` again. The entry follows the content of the file and keeps its license, source, tags and id.
 Read every `[WARN]`: an entry without a file stays in the manifest, and only the user decides whether to delete it.
+To find duplicate and unused files, run `reels assets report`, show the user the lists and never delete a file on your own.
 
 ## Rules
 

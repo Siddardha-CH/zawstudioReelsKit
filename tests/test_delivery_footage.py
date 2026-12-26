@@ -7,7 +7,9 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
+from live_support import DASH_LIST
 from reelskit.delivery.footage import Footage, measure_motion, scan
+from reelskit.delivery.loop_preview import MARK
 from support import touch
 
 
@@ -62,6 +64,12 @@ class SkippedClipTests(unittest.TestCase):
         self.assertTrue(footage.skipped[0].startswith(start), footage.skipped[0])
         self.assertEqual(footage.warnings, footage.skipped)
         return footage.skipped[0].removeprefix(start)
+
+    def test_preview_of_a_loop_is_not_footage(self) -> None:
+        touch(self.folder / "take.loop.mp4", MARK.encode())
+        self.assertEqual(scan(self.folder), Footage())
+        touch(self.folder / "own.loop.mp4")
+        self.assertEqual([clip.name for clip in scan(self.folder).clips], ["own.loop.mp4"])
 
     def test_unusable_file_is_named_and_the_good_one_is_kept(self) -> None:
         touch(self.folder / "good.mp4")
@@ -145,6 +153,16 @@ class ScanTests(unittest.TestCase):
         self.assertEqual((fake.fps, round(fake.real_fps), fake.repeats_frames), (60, 30, True))
         self.assertEqual((real.fps, round(real.real_fps), real.repeats_frames), (60, 60, False))
         self.assertEqual((real.width, real.height, real.reel_width), (320, 180, 101))
+
+    def test_playlist_with_the_name_of_a_video_stays_closed(self) -> None:
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        source = "testsrc2=size=320x180:rate=30:duration=2"
+        command = ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", source, "-movflags", "+faststart+dash"]
+        subprocess.run([*command, str(folder / "good.mp4")], check=True)
+        touch(folder / "list.mp4", DASH_LIST.format("good.mp4").encode())
+        footage = scan(folder)
+        self.assertEqual([clip.name for clip in footage.clips], ["good.mp4"])
+        self.assertRegex("".join(footage.skipped), "list.mp4 is left out .* not a video")
 
     def test_folder_without_recordings_is_empty(self) -> None:
         self.assertEqual(scan(Path(self.enterContext(tempfile.TemporaryDirectory()))), Footage())

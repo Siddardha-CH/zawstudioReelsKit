@@ -24,6 +24,8 @@ class RenderProvider(Protocol):
 
     def still(self, spec: FilmSpec, root: Path, frame: Span, out: Path, size: Size) -> Path: ...
 
+    def stills(self, spec: FilmSpec, root: Path, frames: list[int], folder: Path) -> list[Path]: ...
+
 
 class FfmpegProvider:
     name = "ffmpeg"
@@ -40,6 +42,9 @@ class FfmpegProvider:
     def still(self, spec: FilmSpec, root: Path, frame: Span, out: Path, size: Size) -> Path:
         return ffmpeg.still(spec, root, frame, out, size)
 
+    def stills(self, spec: FilmSpec, root: Path, frames: list[int], folder: Path) -> list[Path]:
+        return ffmpeg.stills(spec, root, frames, folder)
+
 
 class HyperframesProvider:
     name = "hyperframes"
@@ -55,6 +60,9 @@ class HyperframesProvider:
 
     def still(self, spec: FilmSpec, root: Path, frame: Span, out: Path, size: Size) -> Path:
         return hyperframes.still(spec, root, frame, out, size)
+
+    def stills(self, spec: FilmSpec, root: Path, frames: list[int], folder: Path) -> list[Path]:
+        return hyperframes.stills(spec, root, frames, folder)
 
 
 PROVIDERS: dict[str, RenderProvider] = {

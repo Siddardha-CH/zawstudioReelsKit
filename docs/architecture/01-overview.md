@@ -45,11 +45,12 @@ src/reelskit/
   standards.py     production rules shared by all modules
   ci.py            CI Runner checks
   doctor.py        checks of the programs a render needs
+  progress.py      stage, speed and time left of a render
   cli/             the reels command, one module per command group
   project/         scaffold, configuration, margins, workspace, assets
   delivery/        fps, size and quality: profiles, footage analysis, advice, encoder settings
   film/            data/film.json: spec, validation, ffmpeg render, providers
-  motion/          data/motion.json: spec, page server, camera, render, JS runtime
+  motion/          data/motion.json: spec, page server, camera, video clips, render, JS runtime
   sound/           synthesis, mixing, loudness
   agents/          skill discovery and copies
   integrations/    tokens, events, webhooks

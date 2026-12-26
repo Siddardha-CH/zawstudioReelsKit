@@ -20,7 +20,7 @@ def grid_file(out: Path) -> Path:
 
 
 def export(picture: Path, out: Path, *, grid: bool = False) -> Path:
-    """Save a lossless picture as PNG or JPEG. ``grid`` keeps only the centred 3:4 part shown in a profile grid."""
+    """Save a lossless picture as PNG or JPEG. ``grid`` keeps only the centered 3:4 part shown in a profile grid."""
     require_format(out)
     out.parent.mkdir(parents=True, exist_ok=True)
     command = ["ffmpeg", "-v", "error", "-y", "-i", str(picture), *(("-vf", GRID_CROP) if grid else ())]

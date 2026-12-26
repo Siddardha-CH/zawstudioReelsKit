@@ -8,7 +8,8 @@
   "quality": "standard",
   "duration_s": 10,
   "elements": [
-    { "name": "text", "x": 130, "width": 820, "y": 600, "height": 460 }
+    { "name": "text", "x": 130, "width": 820, "y": 600, "height": 460 },
+    { "name": "captions", "x": 130, "width": 820, "y": 1113, "height": 129 }
   ],
   "lines": [
     "Three checks before you post",

@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from reelskit.motion.render import _compose_score
+from reelskit.motion.render import compose_score
 from reelskit.motion.score import run_score
 from reelskit.motion.spec import MotionSpec
 from support import touch
@@ -48,7 +48,7 @@ class ScoreTests(unittest.TestCase):
                 self.subTest(code),
                 self.assertRaisesRegex(ValueError, r"^compose\(\) in score\.py returns no usable sound: ."),
             ):
-                _compose_score(spec, self.file.parent, self.file.with_name("score.wav"))
+                compose_score(spec, self.file.parent, self.file.with_name("score.wav"))
 
 
 if __name__ == "__main__":

@@ -2,19 +2,21 @@ from __future__ import annotations
 
 import hashlib
 import json
+import unicodedata
 from collections.abc import Container, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, fields, replace
 from itertools import chain, count
 from pathlib import Path, PurePosixPath
 from typing import Any, NamedTuple
 
+from reelskit.delivery.loop_preview import is_loop_preview
 from reelskit.schema import SpecError, read_object
 
 KINDS = frozenset({"brand", "font", "music", "photo", "video", "copy"})
 LICENSE_REQUIRED = frozenset({"font", "music", "photo", "video"})
 FOLDERS = {"font": "fonts", "photo": "photos"}
 MANIFEST_NAME = "manifest.json"
-IGNORED_FILES = frozenset({"thumbs.db", "desktop.ini"})
+IGNORED_FILES = frozenset({"thumbs.db", "desktop.ini", "theme.json"})
 FILE_TYPES = {
     ("fonts",): frozenset({".otf", ".ttf", ".woff", ".woff2"}),
     ("music",): frozenset({".aac", ".flac", ".m4a", ".mp3", ".ogg", ".wav"}),
@@ -25,8 +27,8 @@ REQUIRED_FIELDS = ("id", "kind", "path", "sha256")
 
 
 def _is_ignored_file(path: Path, folder: Path) -> bool:
-    relative_parts = path.relative_to(folder).parts
-    return any(part.startswith(".") for part in relative_parts) or path.name.lower() in IGNORED_FILES
+    hidden = any(part.startswith(".") for part in path.relative_to(folder).parts)
+    return hidden or path.name.lower() in IGNORED_FILES or is_loop_preview(path)
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,14 +128,25 @@ def load_manifest(root: Path) -> list[AssetRecord]:
     return records
 
 
-def has_license(root: Path, file: Path) -> bool:
+def _composed(name: str) -> str:
+    """Return one form of letters such as "ż". macOS can save them as a letter and a separate mark."""
+    return unicodedata.normalize("NFC", name)
+
+
+def find_record(root: Path, file: Path) -> tuple[Path, AssetRecord] | None:
     """Look the file up in the nearest manifest above it, but never outside the repository root."""
     root, file = root.resolve(), (root / file).resolve()
     for folder in file.parents:
         if folder.is_relative_to(root) and (folder / MANIFEST_NAME).is_file():
-            path = file.relative_to(folder).as_posix()
-            return any(record.path == path and record.license.strip() for record in load_manifest(folder))
-    return False
+            path, manifest = _composed(file.relative_to(folder).as_posix()), folder.relative_to(root) / MANIFEST_NAME
+            records = load_manifest(folder)
+            return next(((manifest, record) for record in records if _composed(record.path) == path), None)
+    return None
+
+
+def has_license(root: Path, file: Path) -> bool:
+    found = find_record(root, file)
+    return found is not None and bool(found[1].license.strip())
 
 
 def save_manifest(root: Path, records: list[AssetRecord]) -> None:

@@ -7,8 +7,8 @@ body:
     id: name
     attributes:
       label: Skill name
-      description: Lowercase letters and hyphens, e.g. reel-hook-writer
-      placeholder: reel-hook-writer
+      description: Lowercase letters and hyphens, e.g. reel-interview
+      placeholder: reel-interview
     validations:
       required: true
   - type: textarea
@@ -21,7 +21,7 @@ body:
     id: triggers
     attributes:
       label: Phrases that should activate it
-      placeholder: "e.g. \"a hook at the start\", \"the first 3 seconds\""
+      placeholder: "e.g. \"film an interview\", \"questions for a guest\""
     validations:
       required: true
   - type: textarea

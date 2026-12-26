@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="$policy">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Review of $project</title>
+<style>$style</style>
+</head>
+<body>
+<header>
+<h1>$project</h1>
+<p>Watch the film. Where something should change, write a note. Then save your notes and send the file back.</p>
+</header>
+<noscript><p class="problem">The film and the notes need JavaScript. Open this file in a browser, for example Chrome, Edge, Firefox or Safari.</p></noscript>
+<main>
+<section class="screen" aria-label="Film">
+<video id="film" controls playsinline preload="auto" aria-label="Film $project"></video>
+<p id="film-problem" class="problem" role="alert" hidden>This browser cannot play the film. Open this file in another browser, for example Chrome, Edge, Firefox or Safari.</p>
+<p class="quiet">$size_note</p>
+</section>
+<section class="parts" aria-labelledby="parts-title">
+<h2 id="parts-title"></h2>
+<ol id="parts"></ol>
+</section>
+<section class="notes" aria-labelledby="notes-title">
+<h2 id="notes-title">Notes</h2>
+<form id="composer">
+<label for="text">Note at <span id="place"></span></label>
+<textarea id="text" rows="4" maxlength="$max_length" aria-describedby="keys"></textarea>
+<div class="row">
+<button type="submit" class="main">Add note</button>
+<button type="button" id="move" hidden></button>
+<span id="keys" class="quiet">Ctrl + Enter adds the note</span>
+</div>
+</form>
+<ol id="notes"></ol>
+<p id="empty" class="quiet">No notes yet. Click a part of the film or stop it at the right moment, then write.</p>
+<div class="row">
+<button type="button" id="save" class="main">Save notes</button>
+<button type="button" id="copy">Copy as text</button>
+</div>
+<p class="quiet">Your notes exist only on this open page until you save them. The page sends nothing.</p>
+<p id="status" role="status"></p>
+</section>
+<details class="checks">
+<summary id="checks-title"></summary>
+<ul id="checks"></ul>
+</details>
+</main>
+<script type="application/json" id="review">$data</script>
+<script type="text/plain" id="film-data">$film</script>
+<script>$script</script>
+</body>
+</html>

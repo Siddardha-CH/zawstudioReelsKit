@@ -87,7 +87,7 @@ def sign(secret: bytes, body: bytes, timestamp: int) -> str:
 
 
 def verify(secret: bytes, body: bytes, header: str, now: int | None = None, tolerance: int = TOLERANCE_S) -> Signature:
-    """Check the time window and, in constant time, the signature. Only ``UsedSignatures`` recognises a repeated one."""
+    """Check the time window and, in constant time, the signature. Only ``UsedSignatures`` recognizes a repeated one."""
     parts = dict(item.split("=", 1) for item in header.split(",") if "=" in item)
     try:
         timestamp = int(parts["t"])

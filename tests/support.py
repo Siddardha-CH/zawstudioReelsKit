@@ -1,14 +1,18 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import struct
 import sys
-from collections.abc import Mapping
+import unittest
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import ModuleType
 from typing import Any
 
 from reelskit.film.spec import FilmSpec
+from reelskit.project.design_tokens import EXTENSION
+from reelskit.project.workspace import THEME
 
 ROOT = Path(__file__).resolve().parents[1]
 FONT = "fonts/Main.ttf"
@@ -33,10 +37,51 @@ def scene(**changes: Any) -> dict[str, Any]:
     return {"start": 0, "end": 2, "text": "A"} | changes
 
 
+def film_with_shared_files(root: Path) -> tuple[dict[str, Any], list[str]]:
+    """Save a file of every kind that a text film can use, and return its ``film.json`` and the names of the files."""
+    shared = ["fonts/title.ttf", "brand/logo.png", "fonts/text.ttf", "fonts/block.ttf", "fonts/captions.ttf"]
+    shared += ["spoken.json", "voice/voice.wav", "music/song.mp3", "video/walk.mp4"]
+    names = [THEME.as_posix(), *(f"work/assets/{name}" for name in shared)]
+    theme, title, logo, text, block, small, captions, voice, music, clip = names
+    for name in names:
+        touch(root / name)
+    touch(root / captions, b"[]")
+    font = {"$type": "fontFamily", "$value": "Title", "$extensions": {EXTENSION: {"file": title}}}
+    look = {"font": {"title": font}, "logo": {"$extensions": {EXTENSION: {"file": logo}}}}
+    touch(root / theme, json.dumps(look).encode())
+    blocks = [{"text": "Zawsze", "font": "brand.title"}, {"text": "blisko", "font": block}]
+    film = {
+        "duration_s": 5,
+        "size": [1080, 1920],
+        "background": "#000000",
+        "font": text,
+        "logo": "brand.logo",
+        "voice": {"file": voice},
+        "music": {"file": music},
+        "captions": {"file": captions, "font": small},
+        "scenes": [scene(text="", texts=blocks, clip={"file": clip}, logo={"x": 90, "y": 300, "w": 200})],
+    }
+    return film, names
+
+
 def touch(path: Path, content: bytes = b"x") -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(content)
     return path
+
+
+def link(path: Path, target: Path) -> None:
+    """Link to a folder or a file. Windows lets everybody link folders, but the link to a file can skip the test."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if sys.platform == "win32" and target.is_dir():
+        import _winapi
+
+        _winapi.CreateJunction(str(target.resolve()), str(path))
+        return
+    try:
+        path.symlink_to(target.resolve(), target_is_directory=target.is_dir())
+    except OSError as error:
+        raise unittest.SkipTest(f"this computer does not allow links to files: {error}") from None
 
 
 def character_table(characters: str) -> bytes:
@@ -48,8 +93,11 @@ def character_table(characters: str) -> bytes:
     return struct.pack(f">{len(values)}H", *values)
 
 
-def tiny_font(tables: str | Mapping[tuple[int, int], bytes]) -> bytes:
-    """Build a font that only says which characters it has, from the characters or from finished subtables."""
+def tiny_font(tables: str | Mapping[tuple[int, int], bytes], widths: Sequence[int] = ()) -> bytes:
+    """Build a font that only says which characters it has, from the characters or from finished subtables.
+
+    With ``widths`` it also says how wide glyph 0 and the next ones are, in thousandths of the font size.
+    """
     if isinstance(tables, str):
         tables = {(3, 1): character_table(tables)}
     records, content = b"", b""
@@ -57,8 +105,19 @@ def tiny_font(tables: str | Mapping[tuple[int, int], bytes]) -> bytes:
         records += struct.pack(">HHL", platform, encoding, 4 + len(tables) * 8 + len(content))
         content += table
     cmap = struct.pack(">HH", 0, len(tables)) + records + content
-    head = struct.pack(">4s4H", b"\0\1\0\0", 1, 0, 0, 0)
-    return head + struct.pack(">4s3L", b"cmap", 0, 28, len(cmap)) + cmap
+    parts = {b"cmap": cmap}
+    if widths:
+        parts |= {b"head": bytes(18) + struct.pack(">H", 1000), b"hhea": bytes(34) + struct.pack(">H", len(widths))}
+        parts[b"hmtx"] = b"".join(struct.pack(">HH", width, 0) for width in widths)
+    return _font_file(parts)
+
+
+def _font_file(parts: Mapping[bytes, bytes]) -> bytes:
+    head, content = struct.pack(">4s4H", b"\0\1\0\0", len(parts), 0, 0, 0), b""
+    for tag, part in parts.items():
+        head += struct.pack(">4s3L", tag, 0, 12 + len(parts) * 16 + len(content), len(part))
+        content += part
+    return head + content
 
 
 def load_script(name: str) -> ModuleType:

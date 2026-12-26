@@ -1,11 +1,14 @@
 import codecs
+import re
 import shutil
 import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 
-from reelskit.agents.skills import discover, parse_frontmatter
+from reelskit.agents.skills import SKILLS_DIR, discover, parse_frontmatter
 from reelskit.agents.sync import RECORD_NAME, sync
+from reelskit.standards import POLISH_READING_SPEED_CPS, READING_SPEED_CPS
 from support import ROOT, touch
 
 SKILL = b"---\nname: demo\ndescription: Demo skill.\n---\n"
@@ -20,6 +23,12 @@ class SkillTests(unittest.TestCase):
     def test_folded_description_is_joined(self) -> None:
         fields = parse_frontmatter("---\nname: demo\ndescription: >-\n  first line\n  second line\n---\n# Title\n")
         self.assertEqual(fields, {"name": "demo", "description": "first line second line"})
+
+    def test_docs_list_every_skill_once(self) -> None:
+        names = sorted(skill.name for skill in discover(ROOT)[0])
+        table = (ROOT / "docs" / "skills.md").read_text(encoding="utf-8")
+        self.assertEqual(sorted(re.findall(r"^\|[^|]+\| \[`([a-z-]+)`\]", table, re.MULTILINE)), names)
+        self.assertIn(f"{len(names)} [agent skills](docs/skills.md)", (ROOT / "README.md").read_text(encoding="utf-8"))
 
     def test_every_block_style_is_joined(self) -> None:
         for style in (">", ">-", ">+", "|", "|-", "|+"):
@@ -54,6 +63,36 @@ class SkillTests(unittest.TestCase):
     def test_missing_header_is_rejected(self) -> None:
         with self.assertRaises(ValueError):
             parse_frontmatter("no header")
+
+
+class HookWriterTests(unittest.TestCase):
+    HOOK_S = 2
+    WORDS = range(3, 7)
+    KINDS = 10
+    ROWS = 3
+    ROW_LENGTH = 13
+
+    def setUp(self) -> None:
+        self.text = (ROOT / SKILLS_DIR / "reel-hook-writer" / "SKILL.md").read_text(encoding="utf-8")
+
+    def test_reading_limits_are_the_ones_of_the_captions_check(self) -> None:
+        text = " ".join(self.text.split())
+        self.assertIn(f"divided by {READING_SPEED_CPS}, or by {POLISH_READING_SPEED_CPS} in Polish", text)
+        english, polish = self.HOOK_S * READING_SPEED_CPS, self.HOOK_S * POLISH_READING_SPEED_CPS
+        self.assertIn(f"at most {english} characters in English and {polish} in Polish", text)
+        self.assertIn(f"About {self.ROW_LENGTH} characters fill the safe width", text)
+
+    def test_examples_can_be_read_in_time_and_fit_in_three_rows(self) -> None:
+        section = self.text.partition("## Ten kinds")[2].partition("\n## ")[0]
+        table = [line.strip("|").split("|") for line in section.splitlines() if line.startswith("|")]
+        examples = [[cell.strip() for cell in row] for row in table[2:]]
+        self.assertEqual(len({kind for kind, *_ in examples}), self.KINDS)
+        for _, english, polish, _ in examples:
+            for line, speed in ((english, READING_SPEED_CPS), (polish, POLISH_READING_SPEED_CPS)):
+                with self.subTest(line):
+                    self.assertIn(len(line.split()), self.WORDS)
+                    self.assertLessEqual(len(line) / speed, self.HOOK_S)
+                    self.assertLessEqual(len(textwrap.wrap(line, self.ROW_LENGTH)), self.ROWS)
 
 
 class SyncTests(unittest.TestCase):

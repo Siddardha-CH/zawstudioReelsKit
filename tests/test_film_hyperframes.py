@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -43,6 +44,7 @@ class SpecTests(unittest.TestCase):
             ({"composition": "film/none.html"}, "missing composition: film/none.html"),
             ({"composition": "film"}, "missing composition: film"),
             ({"scenes": [scene], "logo": "logo.png"}, "scenes, logo: not used with a composition"),
+            ({"voice": {"file": "a.wav"}, "music": {"file": "b.wav"}}, "voice, music: not used with a composition"),
             ({"duration_s": 1}, "film length must be from 3"),
             ({"composition": None, "provider": "hyperframes", **text}, "'hyperframes' needs a composition"),
         ):
@@ -73,6 +75,15 @@ class CommandTests(unittest.TestCase):
     def test_only_another_page_is_named(self) -> None:
         self.assertNotIn("--composition", self.command())
         self.assertEqual(self.value(self.command(composition="film/intro.html"), "--composition"), "intro.html")
+
+    def test_snapshot_gets_the_exact_time_of_every_frame(self) -> None:
+        for page, source in (("film/index.html", "film"), ("film/intro.html", "film/intro.html")):
+            with self.subTest(page=page):
+                spec = film(composition=page)
+                command = hyperframes.build_snapshot_command("hf", spec, Path.cwd(), [0, 31, 45], Path("shots"))
+                self.assertEqual((command[1], Path(command[2])), ("snapshot", Path.cwd() / source))
+                self.assertEqual(self.value(command, "--at"), f"0.0,{31 / 30},1.5")
+                self.assertIn("--no-end", command)
 
 
 class ProgramTests(unittest.TestCase):
@@ -108,6 +119,36 @@ class ProgramTests(unittest.TestCase):
         ):
             hyperframes.render(film(), Path.cwd(), Path("out/film.mp4"), SIZES["1080p"], QUALITIES["draft"])
         self.assertEqual(run.call_args.kwargs["env"]["HYPERFRAMES_NO_TELEMETRY"], "1")
+
+    def test_stills_are_the_files_that_the_snapshot_reports(self) -> None:
+        report = {"ok": True, "frames": [{"path": "b.png", "time": 0}, {"path": "a.png", "time": 1}]}
+        answer = mock.Mock(returncode=0, stdout=json.dumps(report))
+        with (
+            mock.patch("reelskit.film.hyperframes.shutil.which", return_value="hf"),
+            mock.patch("reelskit.film.hyperframes.subprocess.run", return_value=answer) as run,
+        ):
+            files = hyperframes.stills(film(), Path.cwd(), [0, 30], Path("shots"))
+        self.assertEqual(files, [Path("b.png"), Path("a.png")])
+        for name in ("HYPERFRAMES_NO_TELEMETRY", "HYPERFRAMES_NO_WARM_CHECK"):
+            self.assertEqual(run.call_args.kwargs["env"][name], "1")
+
+    def test_only_the_reason_of_an_error_is_shown(self) -> None:
+        report = "[INFO] Compiling\n[WARN] Slow font\n\n\N{BALLOT X}  Render failed\n\n   No page\n"
+        long = f"No page. {'Hint. ' * 200}"
+        reasons = {report: "Render failed\n\n   No page", "unknown option\n": "unknown option", "": "exit code 1"}
+        reasons |= {
+            f"\N{BALLOT X}  {long}": long[:600],
+            f"{'at line 1. ' * 200}no page": f"{'at line 1. ' * 200}no page"[-600:],
+        }
+        for errors, expected in reasons.items():
+            answer = mock.Mock(returncode=1, stderr=errors, stdout=None)
+            with (
+                self.subTest(expected=expected),
+                mock.patch("reelskit.film.hyperframes.subprocess.run", return_value=answer),
+                self.assertRaises(RuntimeError) as caught,
+            ):
+                hyperframes._run([], "hyperframes")
+            self.assertEqual(str(caught.exception), f"hyperframes failed: {expected}")
 
     def test_composition_shorter_than_the_film_is_reported(self) -> None:
         with (

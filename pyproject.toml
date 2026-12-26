@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "zawstudioReelsKit"
-version = "0.2.1"
+version = "0.3.0"
 description = "Tools and agent skills for producing vertical 9:16 reels."
 readme = "README.md"
 requires-python = ">=3.14"

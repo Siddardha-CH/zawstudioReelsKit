@@ -7,6 +7,7 @@ from hashlib import sha256
 from pathlib import Path
 
 from reelskit.cli.app import main
+from reelskit.delivery.loop_preview import MARK
 from reelskit.project import workspace
 from reelskit.project.assets import (
     AssetRecord,
@@ -200,6 +201,13 @@ class AssetTests(unittest.TestCase):
         )
         records = scan(self.root).records
         self.assertEqual([record.path for record in records], ["fonts/a.ttf"])
+
+    def test_preview_of_a_loop_is_not_material(self) -> None:
+        for name in ("video/take.loop.mp4", "other/take.loop.mp4"):
+            touch(self.root / name, MARK.encode())
+        touch(self.root / "video" / "own.loop.mp4")
+        self.assertEqual([record.path for record in scan(self.root).records], ["fonts/a.ttf", "video/own.loop.mp4"])
+        self.assertEqual(skipped(self.root), [])
 
     def test_files_outside_the_known_folders_are_listed(self) -> None:
         outside = ("font/b.ttf", "loose.png", "pictures/2026/a.png", "pictures/manifest.json")

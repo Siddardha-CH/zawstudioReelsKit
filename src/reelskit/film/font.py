@@ -1,11 +1,11 @@
-"""Finds the characters that a TrueType or OpenType font cannot draw."""
+"""Finds the characters that a TrueType or OpenType font cannot draw, and measures the others."""
 
 from __future__ import annotations
 
 import re
 import struct
 import unicodedata
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import batched
 from pathlib import Path
@@ -22,8 +22,10 @@ _HIDDEN = re.compile(
 )
 _VISIBLE_SPACE = "\u1680"
 _NO_BREAK_HYPHEN, _HYPHEN = "\u2011", "\u2010"
+_TAB_SPACES = 4
 
 type GlyphLookup = Callable[[int], int]
+type Tables = Mapping[bytes, tuple[int, int]]
 
 
 class FontError(ValueError):
@@ -32,9 +34,13 @@ class FontError(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class Font:
-    """Characters of a font. ``glyph`` returns 0, the empty box, for a code point that the font does not have."""
+    """Characters of a font. ``glyph`` returns 0, the empty box, for a code point that the font does not have.
+
+    ``advances`` holds the width of each glyph as a part of the font size. All later glyphs are as wide as the last.
+    """
 
     glyph: GlyphLookup
+    advances: Sequence[float] = ()
 
     def missing(self, text: str) -> list[str]:
         """Return the characters that would become boxes, each once. Accents can be separate or part of the letter."""
@@ -45,18 +51,36 @@ class Font:
                 found |= dict.fromkeys(char for char in composed if not self._draws(char))
         return list(found)
 
+    def width(self, line: str, size: int) -> float | None:
+        """Return the width of a line in pixels, or None when the font does not say how wide its characters are.
+
+        ffmpeg also moves pairs of letters closer together or apart, and the sum of their widths leaves that out.
+        """
+        if not self.advances:
+            return None
+        last = len(self.advances) - 1
+        glyphs = (glyph for char in line if not unicodedata.combining(char) for glyph in self._glyphs(char))
+        return size * sum(self.advances[min(glyph, last)] for glyph in glyphs)
+
     def _draws(self, char: str) -> bool:
+        return all(self._glyphs(char))
+
+    def _glyphs(self, char: str) -> list[int]:
         """Follow HarfBuzz, which ffmpeg and browsers use: it hides some characters and builds others from parts."""
-        if self.glyph(ord(char)) or _HIDDEN.match(char):
-            return True
-        if char == "\t" or (unicodedata.category(char) == "Zs" and char != _VISIBLE_SPACE):
-            return self.glyph(ord(" ")) != 0
+        if _HIDDEN.match(char):
+            return []
+        if glyph := self.glyph(ord(char)):
+            return [glyph]
+        if char == "\t":
+            return [self.glyph(ord(" "))] * _TAB_SPACES
+        if unicodedata.category(char) == "Zs" and char != _VISIBLE_SPACE:
+            return [self.glyph(ord(" "))]
         if char == _NO_BREAK_HYPHEN:
-            return self.glyph(ord(_HYPHEN)) != 0
+            return [self.glyph(ord(_HYPHEN))]
         parts = unicodedata.decomposition(char)
         if not parts or parts.startswith("<"):
-            return False
-        return all(self._draws(chr(int(part, 16))) for part in parts.split())
+            return [0]
+        return [glyph for part in parts.split() for glyph in self._glyphs(chr(int(part, 16)))]
 
 
 def _clusters(line: str) -> list[str]:
@@ -80,8 +104,8 @@ def _read(file: BinaryIO, offset: int, size: int) -> bytes:
     return data
 
 
-def _character_table(file: BinaryIO) -> bytes:
-    """Return the ``cmap`` table of a font, or of the first font in a collection."""
+def _tables(file: BinaryIO) -> Tables:
+    """Return the offset and the size of every table of a font, or of the first font in a collection."""
     start, head = 0, file.read(12)
     if head.startswith(_COLLECTION):
         start = int.from_bytes(_read(file, 12, 4))
@@ -89,10 +113,24 @@ def _character_table(file: BinaryIO) -> bytes:
     if not head.startswith(_SIGNATURES):
         raise FontError("is not a TrueType or OpenType font")
     (count,) = struct.unpack_from(">H", head, 4)
-    for tag, _, offset, size in struct.iter_unpack(">4s3L", _read(file, start + 12, count * 16)):
-        if tag == b"cmap":
-            return _read(file, offset, size)
-    raise FontError("has no table of characters")
+    records = struct.iter_unpack(">4s3L", _read(file, start + 12, count * 16))
+    return {tag: (offset, size) for tag, _, offset, size in records}
+
+
+def _character_table(file: BinaryIO, tables: Tables) -> bytes:
+    if b"cmap" not in tables:
+        raise FontError("has no table of characters")
+    return _read(file, *tables[b"cmap"])
+
+
+def _advances(file: BinaryIO, tables: Tables) -> tuple[float, ...]:
+    """Return the widths of the glyphs. A font without a usable table of widths can still name its characters."""
+    try:
+        head, header, metrics = (_read(file, *tables[tag]) for tag in (b"head", b"hhea", b"hmtx"))
+        (units,), (count,) = struct.unpack_from(">H", head, 18), struct.unpack_from(">H", header, 34)
+        return tuple(width / units for width, _ in struct.iter_unpack(">HH", metrics[: count * 4]))
+    except KeyError, FontError, struct.error, ZeroDivisionError:
+        return ()
 
 
 def _segments(table: bytes) -> GlyphLookup:
@@ -146,14 +184,22 @@ def _lookup(table: bytes) -> GlyphLookup:
 
 
 def load_font(path: Path) -> Font:
-    """Read the characters of a font file. Only the header and one table are loaded, whatever the size of the file."""
+    """Read the characters of a font file and their widths. The other tables, which hold the shapes, are not loaded."""
     try:
         with path.open("rb") as file:
-            return Font(_lookup(_character_table(file)))
+            tables = _tables(file)
+            return Font(_lookup(_character_table(file, tables)), _advances(file, tables))
     except OSError as error:
         raise FontError(f"cannot be opened: {error.strerror}") from None
     except struct.error:
         raise FontError("is damaged") from None
+
+
+def readable_font(path: Path) -> Font | None:
+    try:
+        return load_font(path)
+    except FontError:
+        return None
 
 
 def describe(font: str, characters: Sequence[str], place: str = "") -> str:

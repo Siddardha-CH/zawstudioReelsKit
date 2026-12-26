@@ -8,13 +8,14 @@ import re
 import threading
 import urllib.parse
 from collections.abc import Iterator
+from http import HTTPStatus
 from pathlib import Path
 from typing import Any, BinaryIO, cast, override
 
 from reelskit.loopback import LoopbackServer
+from reelskit.motion.access import Access, Refused, film_access
+from reelskit.motion.spec import MotionSpec
 
-RUNTIME = Path(__file__).parent / "runtime"
-RUNTIME_URL = "/@reelskit/"
 MIME_TYPES = {".js": "text/javascript", ".json": "application/json", ".svg": "image/svg+xml"}
 _RANGE = re.compile(r"bytes=(\d*)-(\d*)")
 
@@ -36,11 +37,28 @@ class _Part:
 
 
 class _Handler(http.server.SimpleHTTPRequestHandler):
+    def __init__(self, *args: Any, access: Access, **options: Any) -> None:
+        self._access = access
+        super().__init__(*args, **options)
+
+    @override
+    def parse_request(self) -> bool:
+        """Check the file before any other step, so that the file which was checked is the one that is sent."""
+        if not super().parse_request():
+            return False
+        try:
+            self._file = self._access.find(self.path)
+        except Refused as reason:
+            self.send_error(HTTPStatus.FORBIDDEN, str(reason))
+        except FileNotFoundError:
+            self.send_error(HTTPStatus.NOT_FOUND)
+        else:
+            return True
+        return False
+
     @override
     def translate_path(self, path: str) -> str:
-        if path.startswith(RUNTIME_URL):
-            return str(RUNTIME / Path(path.split("?")[0]).name)
-        return super().translate_path(path)
+        return str(self._file)
 
     @override
     def guess_type(self, path: str | os.PathLike[str]) -> str:
@@ -105,9 +123,10 @@ class _Server(LoopbackServer):
 
 
 @contextlib.contextmanager
-def serve(root: Path) -> Iterator[str]:
-    """Serve the repository on a random loopback port while the browsers render."""
-    server = _Server(("127.0.0.1", 0), functools.partial(_Handler, directory=str(root)))
+def serve(root: Path, spec: MotionSpec) -> Iterator[str]:
+    """Serve the files of one film on a random loopback port while the browsers render."""
+    access = film_access(root, spec.page, spec.allow_folders)
+    server = _Server(("127.0.0.1", 0), functools.partial(_Handler, access=access))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         yield f"http://127.0.0.1:{server.server_address[1]}"

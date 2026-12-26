@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import ceil
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,6 +35,11 @@ def choose_span(start: float | None, end: float | None, duration: float, fps: in
     if not span.frames:
         raise ValueError(f"{start:g} to {end:g} s is shorter than one frame")
     return span
+
+
+def first_frame(second: float, fps: int) -> int:
+    """Return the first frame at or after a moment, so that no rounding of seconds can shift it."""
+    return ceil(round(second * fps, 6))
 
 
 def frame_at(second: float, duration: float, fps: int) -> Span:

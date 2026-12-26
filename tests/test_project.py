@@ -164,7 +164,11 @@ class ConfigTests(unittest.TestCase):
             ("platform", ["tiktok"], "unknown platform '['tiktok']'. Available: all, instagram, tiktok, youtube"),
             ("format", 9, "format must be 9:16"),
             ("elements", {}, "elements must be a list"),
+            ("loop", "yes", "loop must be true or false"),
+            ("loop", 1, "loop must be true or false"),
             ("lines", ["Hook", 5], "lines item 2 must be text"),
+            ("allowed_parts", None, "allowed_parts must be a list"),
+            ("allowed_parts", ["black"], "allowed_parts item 1 must be an object"),
             ("loudness_lufs", nan, "loudness_lufs must be a number"),
             ("loudness_lufs", None, "loudness_lufs must be a number"),
         ):
@@ -202,6 +206,21 @@ class ConfigTests(unittest.TestCase):
             with self.subTest(element=element):
                 self.configure(elements=[card, element])
                 self.assertEqual(check_project(self.project), [f"reel.json: elements item 2: {problem}"])
+
+    def test_wrong_allowed_part_is_reported(self) -> None:
+        part = {"kind": "frozen", "start": 8, "end": 12.5}
+        for changes, problem in (
+            ({"kind": "still"}, "kind must be one of: black, frozen, silent"),
+            ({"kind": 1}, "kind must be text"),
+            ({"end": "12"}, "end must be a number"),
+            ({"end": 8}, "start must be 0 or more and lower than end"),
+            ({"star": 1}, "unknown field star, did you mean start?"),
+        ):
+            with self.subTest(changes=changes):
+                self.configure(allowed_parts=[part, part | changes])
+                self.assertEqual(check_project(self.project), [f"reel.json: allowed_parts item 2: {problem}"])
+        self.configure(allowed_parts=[part])
+        self.assertEqual(check_project(self.project), [])
 
     def test_broken_json_is_reported(self) -> None:
         (self.project / "data" / "reel.json").write_text("{", encoding="utf-8")
@@ -358,26 +377,63 @@ class ConfigTests(unittest.TestCase):
                 notes = warnings(self.project)
                 self.assertEqual(len(notes), expected)
                 self.assertTrue(all("song.mp3 has no license" in note for note in notes))
+        voice = touch(Path("work/assets/music/voice.wav"))
+        sounds = {"voice": {"file": voice.as_posix()}, "music": {"file": track.as_posix()}}
+        self.film_problems(film | {"scenes": [scene()]} | sounds)
+        self.assertEqual([note.split()[1] for note in warnings(self.project)], [voice.as_posix()])
+        save_manifest(assets, [])
+        self.assertEqual([note.split()[1] for note in warnings(self.project)], [voice.as_posix(), track.as_posix()])
+
+    def test_clip_without_a_license_gives_one_warning(self) -> None:
+        self.enterContext(contextlib.chdir(self.project))
+        self.configure(duration_s=15)
+        film = {"duration_s": 15, "size": [1080, 1920], "background": "#000000", "font": "Main.ttf"}
+        assets = Path("work/assets")
+        clips = [{"file": touch(assets / "video" / name).as_posix()} for name in ("a.mp4", "b.mp4", "a.mp4")]
+        save_manifest(assets, [AssetRecord("b", "video", "video/b.mp4", "", "own work")])
+        self.enterContext(mock.patch("shutil.which", return_value=None))
+        self.film_problems(
+            film | {"scenes": [scene(start=index, end=index + 1, clip=clip) for index, clip in enumerate(clips)]}
+        )
+        unchecked, *notes = warnings(self.project)
+        self.assertIn("ffmpeg and ffprobe not found in PATH, so the length, sound and colors", unchecked)
+        self.assertEqual(len(notes), 1)
+        self.assertIn("film.json: work/assets/video/a.mp4 has no license in an asset manifest", notes[0])
 
     def test_overlapping_texts_give_a_warning(self) -> None:
         self.enterContext(contextlib.chdir(self.project))
         self.configure(duration_s=15)
         touch(self.project / "Main.ttf", tiny_font("AB"))
         film = {"duration_s": 15, "size": [1080, 1920], "background": "#000000", "font": "Main.ttf"}
-        first = scene(end=4, size=100, y=800)
+        first, scene_text = scene(end=4, size=100, y=800), {"text": "A", "align": "right", "y": 800}
         cases = {
-            "same time and height": ([scene(end=4, size=100, y=800)], ["1 and 2 overlap from 0 to 4 s"]),
+            "same time and height": (
+                [scene(end=4, size=100, y=800)],
+                ["1 and scene 2: the texts overlap from 0 to 4 s"],
+            ),
             "a shared part of a second": (
                 [scene(start=3.5, end=9, size=100, y=899)],
-                ["1 and 2 overlap from 3.5 to 4 s"],
+                ["1 and scene 2: the texts overlap from 3.5 to 4 s"],
             ),
-            "smaller text inside": ([scene(end=1, size=20, y=850)], ["1 and 2 overlap from 0 to 1 s"]),
-            "second line": ([scene(size=100, y=700, text="A\nB")], ["1 and 2 overlap from 0 to 2 s"]),
-            "not only neighbours": ([scene(size=50, y=900), scene(start=1, size=60, y=880)], ["1 and 3", "2 and 3"]),
+            "smaller text inside": ([scene(end=1, size=20, y=850)], ["1 and scene 2: the texts overlap from 0 to 1 s"]),
+            "second line": ([scene(size=100, y=700, text="A\nB")], ["1 and scene 2: the texts overlap from 0 to 2 s"]),
+            "not only neighbours": (
+                [scene(size=50, y=900), scene(start=1, size=60, y=880)],
+                ["1 and scene 3", "2 and scene 3"],
+            ),
             "right below": ([scene(end=4, size=100, y=900)], []),
             "right above": ([scene(end=4, size=100, y=700)], []),
             "one after the other": ([scene(start=4, end=8, size=100, y=800)], []),
             "between two lines": ([scene(size=100, y=680, text="A\n\nB")], []),
+            "left next to it": ([scene(size=100, y=800, align="left")], []),
+            "too long for the left side": (
+                [scene(size=100, y=800, align="left", text="A" * 14)],
+                ["1 and scene 2: the texts overlap from 0 to 2 s"],
+            ),
+            "texts of one scene": (
+                [{"start": 5, "end": 9, "texts": [scene_text, scene_text | {"start": 7}, scene_text | {"y": 400}]}],
+                ["2, text 1 and scene 2, text 2: the texts overlap from 7 to 9 s"],
+            ),
         }
         for name, (others, expected) in cases.items():
             with self.subTest(name):
@@ -385,7 +441,7 @@ class ConfigTests(unittest.TestCase):
                 notes = warnings(self.project)
                 self.assertEqual(len(notes), len(expected), notes)
                 for note, part in zip(notes, expected, strict=True):
-                    self.assertTrue(note.startswith("film.json: the texts of scenes ") and part in note, note)
+                    self.assertTrue(note.startswith("film.json: scene ") and part in note, note)
 
     def test_wrong_fps_and_format_are_reported(self) -> None:
         errors = validate_config(default_config("reel") | {"fps": 29, "format": "16:9"})

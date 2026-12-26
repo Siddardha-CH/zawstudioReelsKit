@@ -1,13 +1,14 @@
 ---
 name: reel-loudness
 description: >-
-  Measures the loudness of a finished reel in LUFS with `reels loudness` and compares it with the -14 LUFS target. Use after
-  the sound edit or before delivery, when the user mentions loudness, normalization, "too quiet" or "too loud".
+  Measures the loudness, true peak and loudness range of a finished reel with `reels loudness` and compares them with the
+  -14 LUFS target and the -1.5 dB limit. Use after the sound edit or before delivery, when the user mentions loudness,
+  normalization, distortion, peaks, "too quiet" or "too loud".
 ---
 
 # Loudness
 
-The finished stereo file should have **−14 LUFS** with a tolerance of ±1 LU.
+The finished stereo file should have **−14 LUFS** with a tolerance of ±1 LU, and a true peak of **at most −1.5 dB**.
 
 ## Rules
 
@@ -15,6 +16,7 @@ The finished stereo file should have **−14 LUFS** with a tolerance of ±1 LU.
 - **Do not measure a preview.** It may have a different soundtrack.
 - **Speeding up a voice:** use the `atempo` filter in ffmpeg. Algorithms such as rubberband can dull the voice.
 - **Effects must not cover speech.** Check intelligibility separately when the user asks for it.
+- **Music must not cover speech.** For a text film with `voice` and `music`, `reels render` prints how far the voice is above the music. After a `[WARN]`, lower the `volume` of `music` or raise `duck_db`.
 
 ## Measuring
 
@@ -22,9 +24,20 @@ The finished stereo file should have **−14 LUFS** with a tolerance of ±1 LU.
 reels loudness work/projects/<slug>/out/<slug>.mp4
 ```
 
-The command prints the measured value and whether it meets the target. It needs `ffmpeg` in PATH.
+The command needs `ffmpeg` in PATH and prints all values, so do not measure them by hand:
+
+| Line | What to do with it |
+|---|---|
+| loudness | the average of the whole file; `[FAIL]` and exit code 1 outside the tolerance |
+| true peak | `[WARN]` above −1.5 dB: lower the loudest hits, or make the whole sound quieter when the message says so |
+| loudness range | the difference between quiet and loud parts; only a hint in a film under 2 minutes, so set no target for it |
+| highest short-term loudness | the loudest 3 seconds; far above the average means that one part sticks out |
+| loudest and quietest moments | listen to these seconds first; `silence` in the middle of a film can be a missing sound; in a film under 9 seconds there may be no room for a quietest one |
+
+A sound shorter than 3 seconds has only the first two values.
 
 ## Report
 
-- The measured value and the target.
+- The measured loudness and true peak, with the target and the limit.
+- The loudest and quietest moments with their times, when one of them sounds wrong.
 - Outside the tolerance, say whether the sound should be louder or quieter, and wait for approval before rendering again.

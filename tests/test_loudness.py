@@ -9,6 +9,7 @@ from reelskit.sound.loudness import (
     Loudness,
     NoSoundTrackError,
     analyse,
+    parse_ebur128_summary,
     parse_loudnorm_output,
     within_target,
 )
@@ -23,6 +24,13 @@ FFMPEG_OUTPUT = """
     "target_offset" : "0.10"
 }
 """
+EBUR128_SUMMARY = """
+[Parsed_ebur128_0 @ 0x1] Summary:
+
+  Integrated loudness:
+    I:         -10.3 LUFS
+    Threshold: -20.6 LUFS
+"""
 
 
 class LoudnessTests(unittest.TestCase):
@@ -36,6 +44,24 @@ class LoudnessTests(unittest.TestCase):
     def test_output_without_a_result_is_rejected(self) -> None:
         with self.assertRaises(ValueError):
             parse_loudnorm_output("no data")
+
+    def test_sound_is_levelled_with_the_same_measurement_as_the_check_of_a_film(self) -> None:
+        song = Path(self.enterContext(tempfile.TemporaryDirectory())) / "song.wav"
+        song.write_bytes(b"x")
+        self.enterContext(mock.patch("reelskit.sound.loudness.shutil.which", return_value="ffmpeg"))
+        run = self.enterContext(mock.patch("reelskit.sound.loudness.subprocess.run"))
+        run.return_value = subprocess.CompletedProcess([], 0, "", EBUR128_SUMMARY + FFMPEG_OUTPUT)
+        self.assertEqual(analyse(song, "volume=0.5", target=-16), Loudness(-10.3, -3.1, 4, -24.6, 0.1))
+        chain = "volume=0.5,ebur128=framelog=quiet,loudnorm=I=-16:TP=-1.5:LRA=11:print_format=json"
+        self.assertIn(chain, run.call_args.args[0])
+
+    def test_summary_of_ebur128_names_silence_in_three_ways(self) -> None:
+        self.assertEqual(parse_ebur128_summary(EBUR128_SUMMARY), -10.3)
+        for silence in ("-70.0", "-inf", "nan"):
+            with self.subTest(silence=silence):
+                self.assertEqual(parse_ebur128_summary(EBUR128_SUMMARY.replace("-10.3", silence)), -math.inf)
+        with self.assertRaises(ValueError):
+            parse_ebur128_summary("no data")
 
     def test_tolerance(self) -> None:
         self.assertTrue(within_target(-14.5))

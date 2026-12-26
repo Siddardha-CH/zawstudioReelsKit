@@ -24,6 +24,7 @@ Goal: a film where everything has weight, depth and a reason to move.
 ## Steps
 
 1. Take the time grid from `reel-hook-pacing`, and the colors and fonts from the brand. Do not choose your own.
+   With `work/assets/brand/theme.json` write its variables, such as `var(--brand-accent)`, instead of the values.
 2. Name one main movement per scene. Everything else supports it and is smaller.
 3. Write each scene as a **pure function of time**. Forbidden: `Date.now`, `Math.random`, `requestAnimationFrame`, CSS transitions
    and CSS animations. Use `random(seed)` for randomness and `wobble(t, seed)` for camera drift.
@@ -33,9 +34,16 @@ Goal: a film where everything has weight, depth and a reason to move.
    |---|---|
    | `tween(t, at, duration, ease.expoOut)` | entrance: fast start, soft landing |
    | `spring(t, at)` | an object with mass and a slight overshoot |
+   | `tween(t, at, springs.snappy.settle, springs.snappy)` | a named spring: `soft`, `snappy`, `bouncy` or `heavy` |
+   | `bezier(x1, y1, x2, y2)`, `steps(count)`, `linear(text)` | a curve copied from a design tool or CSS, in place of `ease` |
    | `pulse(t, at, decay)` | hit on the beat: scale, flash, shake |
    | `track(t, keys)` | camera path through several points |
    | `split` and `reveal` | letters rising from a mask |
+   | `sequence(parts)` | start and end of named parts, so one new length moves all later ones |
+   | `stagger(count, { each, from })` | delays of a list, grid or letters from the start, end, center or in a random order |
+   | `clip(parent, file, { at, from, duration, speed })` | a video inside the film, see `docs/architecture/03-providers.md` |
+
+   Keep the parts in `data/timeline.json` when the score needs the same times, as `docs/architecture/02-pipeline.md` shows.
 
 5. Build depth: background, middle and foreground move at different speeds. The camera never stops completely.
 6. Look at frames with `reels frames work/projects/<slug> --at 0.2 0.8 1.6` and fix problems before the render.
@@ -44,12 +52,15 @@ Goal: a film where everything has weight, depth and a reason to move.
 ## Rules
 
 - Entrances take 0.3 to 0.6 s (`expoOut`), exits 0.15 to 0.3 s (`ease.in`). Linear motion is only for the camera and tickers.
+- Choose a spring by the weight of the object: `snappy` for labels and buttons, `heavy` for large objects, `soft` for backgrounds and cards, `bouncy` for at most one playful element in a scene.
+  Use `bezier` or `linear` when the brand has its own curve, and `steps` for typing or a stop-motion look. All curves are drawn in `docs/architecture/03-providers.md`.
 - Elements of a group start 0.02 to 0.06 s apart, never all at once.
 - Flash, shake and color split only on strong hits, fading in under 0.2 s.
 - No more than three full flashes per second, for viewers sensitive to light.
 - Text and key elements stay between x 130 and 950 px (`reel-safe-margins`).
 - Set the same length in `duration_s` of `reel.json`, `duration` of `motion.json` and `createFilm`. A `[WARN]` about different film lengths names the places to correct.
 - Leave `fps` and `samples` out of `motion.json`. `reel-render-settings` chooses them, and `--quality draft` gives a fast preview.
+- Keep fonts, photos and scripts in the project. An internet address in the page stops the render, and `allow_network` in `motion.json` is only for a user who asks for it.
 - Three.js: call `renderer.setPixelRatio(devicePixelRatio)`, so that 3D stays sharp in 4K.
 - **Logo:** keep the flat mark in its own colors. Move the camera, light or background, not the shape. Avoid thick extrusion, glossy or
   glowing material, colored side lights, endless swinging and light streaks. They look like a cheap ad.
