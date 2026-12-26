@@ -75,11 +75,13 @@ class _Handler(http.server.SimpleHTTPRequestHandler):
 
         Other range forms, such as several ranges at once, get the whole file, which HTTP allows.
         """
+        # The check of the path drops a slash at the end, but clip.mp4/ names a folder, and there is none.
+        if urllib.parse.urlsplit(self.path).path.endswith("/"):
+            self.send_error(HTTPStatus.NOT_FOUND)
+            return None
         match = _RANGE.fullmatch(self.headers.get("Range", "").strip())
         path = Path(self.translate_path(self.path))
-        # A file asked for with a slash at the end gets the same 404 as without a range.
-        folder_url = urllib.parse.urlsplit(self.path).path.endswith("/")
-        if match is None or match.groups() == ("", "") or folder_url or not path.is_file():
+        if match is None or match.groups() == ("", "") or not path.is_file():
             return super().send_head()
         size = path.stat().st_size
         first, last = match.groups()
