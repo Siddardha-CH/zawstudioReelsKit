@@ -1,0 +1,1 @@
+`reels watch <project>` checks a project and saves its review sheet again after each saved change. It takes the options of `reels frames`, keeps the browser open between the sheets of a `motion.json` film, and ends with Ctrl+C.
