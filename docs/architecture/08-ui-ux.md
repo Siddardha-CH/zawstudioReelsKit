@@ -163,7 +163,7 @@ reels check work/projects/my-film --json
 | `recommend` | `recommended` with `fps`, `size`, `width`, `height` and a reason for both, `settings` with what a render would use, and `platforms` that the notes are about |
 | `render` | `project`, `film_file`, `settings`, `engine`, `preview` with `from_s` and `to_s`; for a whole film also `file_size_mb`, `max_file_size_mb`, `loudness_lufs`, `target_lufs`, `target_source`, `tolerance_lu`, `true_peak_db` and `unexpected_parts` with `kind`, `start` and `end`. With stabilized clips also `stabilized` with `clip`, `zoom` and `strength`, both from 0 to 1. A text film also gives `voice_over_music_db`, null when it has no voice or no music. With `"loop": true` also `loop`, as below. The files of `--stems` are in `files` |
 | `export` | `project`, `film_file`, `settings` for every platform, and `exports`, one object for every platform with `platform`, `ready`, `result`, `made`, which is `rendered`, `copied` or `encoded again`, `folder`, `film`, `cover`, `captions`, `post_text`, `width`, `height`, `length_s`, `file_size_mb`, `loudness_lufs`, `warnings`, and `details` with the values of its render; a file that was not saved is null |
-| `render`, `check`, `frames`, `cover`, `preview-image` | also `params` with every value of a film that has parameters |
+| `render`, `check`, `frames`, `watch`, `cover`, `preview-image` | also `params` with every value of a film that has parameters |
 | `batch` | `films`, one object for every row with `row`, `film`, `params`, `length_s`, `ready`, `result` and `details` with the `data` of its render |
 | `versions` | `versions`, or one `version` with `--version`: `number`, `film`, `rendered_at`, `kit_version`, `note`, `settings`, `measured`, `commit`, `uncommitted_changes`, `sources` and `differences`; `--remove` and `--keep-last` give `to_remove` |
 | `preview-image` | `part` with `from_s` and `to_s`, `draft_reason`, `reductions`, `file_size_mb`, `max_file_size_mb`, `width`, `height`, `fps`, `detail` |
@@ -184,7 +184,7 @@ reels check work/projects/my-film --json
 | `events` | `events`, the same objects that the command prints as JSON Lines without the option |
 | `completion` | `script` with the text to save |
 | `profiles`, `skills list` | their tables as objects |
-| `captions`, `assets`, `frames`, `cover`, `version` | the number of `captions` or `entries`, `times_s`, `at_s` with `settings`, and `version` |
+| `captions`, `assets`, `frames`, `watch`, `cover`, `version` | the number of `captions` or `entries`, `times_s`, `at_s` with `settings`, and `version` |
 
 A new command needs no code for this, because every message that it prints with `console.py` or `print` is collected. It can add more:
 
@@ -421,6 +421,7 @@ A new command needs no code for this, because every message that it prints with 
 | `picture.look` | `look at each of these parts in the film. To keep one, allow it in data/reel.json: {"allowed_parts": [{"kind": "frozen", "start": 1.0, "end": 3.5}]}` |
 | `picture.not_checked` | `the film was not checked for black, frozen and silent parts: ffmpeg was not found in PATH. Install it and try again.` |
 | `frames.incomplete` | `hyperframes drew 2 of 3 frames` |
+| `watch.waiting` | `Watching work/projects/my-film, Ctrl+C ends it.` |
 | `file.saved` | `saved the cover, 1080p (1080 x 1920): out/cover.png` |
 | `loudness.target` | `loudness target -16 LUFS (from reel.json)` |
 | `loudness.measured` | `loudness -14.1 LUFS, target -14 LUFS (default)` |
