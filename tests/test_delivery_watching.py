@@ -4,6 +4,7 @@ from pathlib import Path
 from unittest import TestCase, mock
 
 from reelskit.delivery import watching
+from reelskit.delivery.freshness import inputs
 from reelskit.delivery.watching import LIST_S, POLL_S, SETTLE_S, ChangedError, Watcher
 from reelskit.project.workspace import THEME
 from support import touch
@@ -70,7 +71,7 @@ class WatcherTests(TestCase):
 
     def test_code_is_read_again_only_after_a_change(self) -> None:
         watcher = self.watcher()
-        with mock.patch.object(watching, "inputs", wraps=watching.inputs) as listed:
+        with mock.patch.object(watching, "inputs", wraps=inputs) as listed:
             for _ in range(3):
                 watcher.require_unchanged()
             listed.assert_not_called()
