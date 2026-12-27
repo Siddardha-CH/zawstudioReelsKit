@@ -203,6 +203,12 @@ def used_assets(film: Path, root: Path) -> UsedAssets:
     return UsedAssets([_from_root(file, root) for file in files], unresolved)
 
 
+def named_files(texts: Iterable[str], film: Path, page: Path, root: Path) -> set[Path]:
+    """Return the files that texts name, found from the places where the names in a film file start."""
+    names = {name for name in texts if _WITH_ENDING.fullmatch(name)}
+    return {file for name in names if (file := _find(name, film, page, root))}
+
+
 def linked_files(files: Iterable[Path], root: Path) -> set[Path]:
     """Return the files of every type that code and data files name, also through each other.
 

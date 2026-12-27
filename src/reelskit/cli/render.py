@@ -171,11 +171,17 @@ def _warn_about_length(project: Path, fps: int, page: float | None = None) -> No
         console.warning(note)
 
 
+def load_motion(args: argparse.Namespace, path: Path, settings: Settings, given: Given) -> motion.MotionSpec:
+    """Load an animated film as it is rendered. Another frame rate or quality also replaces the samples of its file."""
+    spec = replace(motion.load_spec(path, settings.ratio, given), fps=settings.fps)
+    if args.fps or args.quality or "samples" not in read_json(path):
+        return replace(spec, samples=settings.quality.samples(spec.fps, spec.shutter))
+    return spec
+
+
 def _render_motion(args: argparse.Namespace, path: Path, out: Path, settings: Settings) -> LoudnessTarget | None:
     root = Path.cwd()
-    spec = replace(motion.load_spec(path, settings.ratio, params.given(args)), fps=settings.fps)
-    if args.fps or args.quality or "samples" not in read_json(path):
-        spec = replace(spec, samples=settings.quality.samples(spec.fps, spec.shutter))
+    spec = load_motion(args, path, settings, params.given(args))
     checks.require_renderable(spec)
     target = loudness_target(args.project_dir, settings.platform)
     spec = with_target(spec, target)
@@ -397,7 +403,9 @@ def register(commands: Commands) -> None:
     )
     render.add_argument("--from", dest="start", type=float, metavar="SECOND", help="render a preview from this moment")
     render.add_argument("--to", dest="end", type=float, metavar="SECOND", help="render a preview up to this moment")
-    render.add_argument("--keep", action="store_true", help="also save the film as a version, see reels versions")
+    render.add_argument(
+        "--keep", action="store_true", default=None, help="also save the film as a version, see reels versions"
+    )
     render.add_argument("--stems", action="store_true", help=stems.HELP)
     params.add_options(render)
     render.set_defaults(handler=run)

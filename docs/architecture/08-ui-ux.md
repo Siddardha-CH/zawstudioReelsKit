@@ -164,6 +164,7 @@ reels check work/projects/my-film --json
 | `render` | `project`, `film_file`, `settings`, `engine`, `preview` with `from_s` and `to_s`; for a whole film also `file_size_mb`, `max_file_size_mb`, `loudness_lufs`, `target_lufs`, `target_source`, `tolerance_lu`, `true_peak_db` and `unexpected_parts` with `kind`, `start` and `end`. With stabilized clips also `stabilized` with `clip`, `zoom` and `strength`, both from 0 to 1. A text film also gives `voice_over_music_db`, null when it has no voice or no music. With `"loop": true` also `loop`, as below. The files of `--stems` are in `files` |
 | `export` | `project`, `film_file`, `settings` for every platform, and `exports`, one object for every platform with `platform`, `ready`, `result`, `made`, which is `rendered`, `copied` or `encoded again`, `folder`, `film`, `cover`, `captions`, `post_text`, `width`, `height`, `length_s`, `file_size_mb`, `loudness_lufs`, `warnings`, and `details` with the values of its render; a file that was not saved is null |
 | `render`, `check`, `frames`, `cover`, `preview-image` | also `params` with every value of a film that has parameters |
+| `batch` | `films`, one object for every row with `row`, `film`, `params`, `length_s`, `ready`, `result` and `details` with the `data` of its render |
 | `versions` | `versions`, or one `version` with `--version`: `number`, `film`, `rendered_at`, `kit_version`, `note`, `settings`, `measured`, `commit`, `uncommitted_changes`, `sources` and `differences`; `--remove` and `--keep-last` give `to_remove` |
 | `preview-image` | `part` with `from_s` and `to_s`, `draft_reason`, `reductions`, `file_size_mb`, `max_file_size_mb`, `width`, `height`, `fps`, `detail` |
 | `review` | `film`, `file_size_mb`, `width`, `height` |
@@ -250,6 +251,11 @@ A new command needs no code for this, because every message that it prints with 
 | `param.definition` | `film.json: params: price: default must be a number such as 49 or 49.99, not 'cheap'` |
 | `param.unknown` | `--set prise: there is no parameter 'prise', did you mean price?` |
 | `param.repeated` | `--set price: given more than once, keep one` |
+| `table.format` | `offers.csv: is not saved as UTF-8, save it again as CSV with the UTF-8 encoding` |
+| `table.columns` | `offers.csv, row 1, column price: is there more than once` |
+| `table.cells` | `offers.csv, row 19: needs 3 cells like row 1, not 2` |
+| `table.film_name` | `offers.csv, row 19, column file: names the same film as row 4` |
+| `table.film` | `offers.csv, row 19: film.json: scenes item 1: text cannot be empty` |
 | `project.created` | `project created: work/projects/my-film` |
 | `project.next_steps` | `` It already has a short sample film. Next steps:\n1. run `reels render work/projects/my-film` `` |
 | `project.exists` | `project already exists: work/projects/my-film` |
@@ -400,6 +406,14 @@ A new command needs no code for this, because every message that it prints with 
 | `export.files` | `files for tiktok: film, cover, captions and post text in work/projects/my-film/out/tiktok` |
 | `export.not_ready` | `2 of 3 platforms are ready in work/projects/my-film/out, look at tiktok` |
 | `export.ready` | `3 of 3 platforms are ready in work/projects/my-film/out` |
+| `batch.films` | `offers.csv: 18 of 20 films are finished and did not change` |
+| `batch.film` | `Film 1 of 2: row 19, winter-jacket.mp4` |
+| `batch.nothing_rendered` | `Nothing was rendered.` |
+| `batch.not_ready` | `18 of 20 films are ready in work/projects/my-film/out/offers, look at row 4, 19` |
+| `batch.ready` | `20 of 20 films are ready in work/projects/my-film/out/offers` |
+| `batch.not_saved` | `the results were not saved: cannot replace out/offers/results.csv: close the program that has it open` |
+| `batch.other_table` | `this folder belongs to another table: out/offers holds the films of /films/jan/offers.csv, not of /films/feb/offers.csv. Rename one of the two tables` |
+| `batch.folder` | `the films need a folder with the name of the table: Windows keeps the name nul for a device. Rename nul.csv` |
 | `picture.none` | `no unexpected black, frozen or silent parts` |
 | `picture.part` | `frozen picture from 1.0 s to 3.5 s` |
 | `picture.look` | `look at each of these parts in the film. To keep one, allow it in data/reel.json: {"allowed_parts": [{"kind": "frozen", "start": 1.0, "end": 3.5}]}` |

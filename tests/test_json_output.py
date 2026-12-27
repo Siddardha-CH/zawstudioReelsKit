@@ -243,6 +243,22 @@ class ForeignCommandTests(JsonTestCase):
             console.warning("first")
         self.assertEqual((noted, errors.getvalue()), (["first"], "[WARN] first\n"))
 
+    def test_values_of_one_part_do_not_mix_with_the_others(self) -> None:
+        def handler() -> None:
+            console.provide(price=1)
+            parts = []
+            for price in (49, 19):
+                with contextlib.suppress(ValueError), console.part() as part:
+                    parts.append(part)
+                    console.provide(price=price)
+                    raise ValueError("a failed film")
+            console.provide(parts=parts)
+
+        self.assertEqual(self.run_handler(handler)["data"], {"price": 1, "parts": [{"price": 49}, {"price": 19}]})
+        with console.part() as part:
+            console.provide(price=1)
+        self.assertEqual(part, {})
+
     def test_every_way_to_end_gives_an_object(self) -> None:
         for handler, code, message in (
             (lambda: 1, 1, None),

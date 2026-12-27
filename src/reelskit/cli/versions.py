@@ -24,7 +24,12 @@ RENDER_OPTIONS = ("provider", "fps", "size", "ratio", "quality", "workers", "pla
 
 
 def _wanted(args: argparse.Namespace, settings: Settings) -> bool:
-    """Tell whether this render makes a version. The project setting keeps only whole films in final quality."""
+    """Tell whether this render makes a version. The project setting keeps only whole films in final quality.
+
+    ``keep`` is None without ``--keep``, and False for a command that never makes versions.
+    """
+    if args.keep is False:
+        return False
     preview = args.start is not None or args.end is not None
     if args.keep:
         if preview:

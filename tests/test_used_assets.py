@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest import mock
 
 from reelskit.project.design_tokens import EXTENSION
-from reelskit.project.used_assets import UsedAssets, linked_files, used_assets
+from reelskit.project.used_assets import UsedAssets, linked_files, named_files, used_assets
 from reelskit.project.workspace import THEME
 from reelskit.schema import SpecError
 from support import touch
@@ -301,6 +301,17 @@ class UsedAssetsTests(unittest.TestCase):
             self.find("motion.json", score="reel/film/score.py")
         with self.assertRaisesRegex(SpecError, r"^film\.json: must hold a JSON object"):
             used_assets(self.write("reel/data/film.json", "[]"), self.root)
+
+
+class NamedFilesTests(unittest.TestCase):
+    def test_files_are_found_from_the_run_folder_and_from_the_page(self) -> None:
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        film, page = root / "reel/data/motion.json", root / "reel/film/index.html"
+        files = {touch(root / name) for name in ("work/hat.png", "reel/film/coat.png")}
+        texts = ("work/hat.png", "coat.png", "gone.png", "Winter hat", "", "49.90")
+        self.assertEqual(
+            {file.resolve() for file in named_files(texts, film, page, root)}, {file.resolve() for file in files}
+        )
 
 
 class LinkedFilesTests(unittest.TestCase):

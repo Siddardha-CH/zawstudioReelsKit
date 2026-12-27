@@ -63,7 +63,7 @@ Goal: a film where everything has weight, depth and a reason to move.
 - Set the same length in `duration_s` of `reel.json`, `duration` of `motion.json` and `createFilm`. A `[WARN]` about different film lengths names the places to correct.
 - Leave `fps` and `samples` out of `motion.json`. `reel-render-settings` chooses them, and `--quality draft` gives a fast preview.
 - Keep fonts, photos and scripts in the project. An internet address in the page stops the render, and `allow_network` in `motion.json` is only for a user who asks for it.
-- A name, price or date that differs between versions goes into `params` of `motion.json`, and the page reads `film.params.price`. `--set price=49` then renders another version (`docs/architecture/02-pipeline.md`).
+- A name, price or date that differs between versions goes into `params` of `motion.json`, and the page reads `film.params.price`. `--set price=49` then renders another version, and `reels batch work/projects/<slug> offers.csv` one film for each row of a table (`docs/architecture/02-pipeline.md`). More than ten films can take hours, so ask the user before you add `--yes`.
 - Three.js: call `renderer.setPixelRatio(devicePixelRatio)`, so that 3D stays sharp in 4K.
 - **Logo:** keep the flat mark in its own colors. Move the camera, light or background, not the shape. Avoid thick extrusion, glossy or
   glowing material, colored side lights, endless swinging and light streaks. They look like a cheap ad.

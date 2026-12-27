@@ -2378,6 +2378,24 @@ class MotionFilmTests(LiveTestCase):
                 with self.subTest(file, expected=expected, shown=color):
                     self.assertLess(max(abs(a - b) for a, b in zip(color, expected, strict=True)), 8)
 
+    def test_table_gives_one_film_for_each_row_and_renders_only_what_changed(self) -> None:
+        self.write("work/projects/motion/film/film.js", PARAMS_FILM)
+        self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 3, "params": PARAMS})
+        short = ("--quality", "draft", "--size", "720p", "--workers", "2")
+        table = "file;price;is_new\nred;0;false\ngreen;810;true\n"
+        self.reels("batch", self.project, self.write("offers.csv", table), *short)
+        out = self.project / "out" / "offers"
+        for name, expected in (("red", (255, 0, 0)), ("green", (0, 255, 0))):
+            (shown,) = shown_colors(out / f"{name}.mp4", 1, ((540, 480),))
+            with self.subTest(name, shown=shown):
+                self.assertLess(max(abs(a - b) for a, b in zip(shown, expected, strict=True)), 8)
+        results = ["row;file;length_s;result", "2;red.mp4;3;rendered", "3;green.mp4;3;rendered"]
+        self.assertEqual((out / "results.csv").read_text(encoding="utf-8-sig").splitlines(), results)
+        self.write("offers.csv", table.replace("810", "405,5"))
+        output = self.reels("batch", self.project, self.root / "offers.csv", *short)
+        self.assertIn("1 of 2 films are finished and did not change", output)
+        self.assertRegex(output, r"2 +red\.mp4 +3\.0 s +not changed\n3 +green\.mp4 +3\.0 s +rendered\n")
+
     def test_4k_film_is_sharper_than_an_enlarged_one(self) -> None:
         self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 3})
         sharpness = {}

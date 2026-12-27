@@ -73,7 +73,7 @@ def as_text(value: Value) -> str:
     return str(value)
 
 
-def _quoted(value: object) -> str:
+def quoted(value: object) -> str:
     """Quote a value in one short line."""
     text = " ".join(value.split()) if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
     return f"'{text[:SHOWN_LENGTH]}...'" if len(text) > SHOWN_LENGTH else f"'{text}'"
@@ -110,7 +110,7 @@ class Param:
 
     def __post_init__(self) -> None:
         if self.type not in EXPECTED:
-            raise ValueError(f"type must be one of: {', '.join(EXPECTED)}, not {_quoted(self.type)}")
+            raise ValueError(f"type must be one of: {', '.join(EXPECTED)}, not {quoted(self.type)}")
         if self.type not in (NUMBER, INTEGER) and (self.min is not None or self.max is not None):
             raise ValueError(f"min and max work only with the types {NUMBER} and {INTEGER}")
         if self.type != TEXT and self.max_length is not None:
@@ -125,7 +125,7 @@ class Param:
     def problem(self, value: object) -> str | None:
         """Say what is wrong with a value, or None when the film can use it."""
         if not _has_type(self.type, value):
-            return f"must be {EXPECTED[self.type]}, not {_quoted(value)}"
+            return f"must be {EXPECTED[self.type]}, not {quoted(value)}"
         if isinstance(value, str) and self.max_length is not None and len(value) > self.max_length:
             return f"must have at most {self.max_length} characters, not {len(value)}"
         if isinstance(value, (int, float)) and not self._is_in_range(value):
@@ -172,12 +172,12 @@ class Chosen:
         return f"{readable[:MAX_NAME_LENGTH].rstrip('.-')}.{code}"
 
 
-def _unknown(name: str, known: Iterable[str]) -> str:
+def unknown(name: str, known: Iterable[str]) -> str:
     """Explain a name without a parameter by the closest one, or by all of them."""
     names = {option.lower(): option for option in known}
     close = get_close_matches(name.lower(), names, n=1)
     advice = f"did you mean {names[close[0]]}?" if close else f"use one of: {', '.join(names.values())}"
-    return f"there is no parameter {_quoted(name)}, {advice}"
+    return f"there is no parameter {quoted(name)}, {advice}"
 
 
 def _alike(names: Iterable[str], place: str) -> list[str]:
@@ -201,7 +201,7 @@ def describe(film: Mapping[str, Any], place: str) -> dict[str, Param]:
     for name, rules in raw.items():
         if not _NAME.fullmatch(name):
             rule = "must start with a letter and have only the letters A to Z, digits and _"
-            problems.append(f"{place}: {FIELD}: the name {_quoted(name)} {rule}")
+            problems.append(f"{place}: {FIELD}: the name {quoted(name)} {rule}")
             continue
         try:
             found[name] = build(Param, rules, f"{place}: {FIELD}: {name}")
@@ -228,7 +228,7 @@ def choose(film: Mapping[str, Any], place: str, given: Given) -> Chosen:
         if not params:
             problems.append(f"{entry.where}: {place} has no parameters, describe {name} in its {FIELD} first")
         elif name not in params:
-            problems.append(f"{entry.where}: {_unknown(name, params)}")
+            problems.append(f"{entry.where}: {unknown(name, params)}")
         else:
             is_text = entry.written and isinstance(entry.value, str)
             value = _from_text(params[name].type, str(entry.value)) if is_text else entry.value
@@ -244,7 +244,7 @@ def choose(film: Mapping[str, Any], place: str, given: Given) -> Chosen:
 def without_film(given: Given) -> list[str]:
     """Report the values of a project that has no film to use them."""
     reason = "because the project has no motion.json or film.json yet"
-    return [f"{entry.where}: there is no parameter {_quoted(name)}, {reason}" for name, entry in given.items()]
+    return [f"{entry.where}: there is no parameter {quoted(name)}, {reason}" for name, entry in given.items()]
 
 
 def without_rules(film: Mapping[str, Any]) -> dict[str, Any]:
@@ -273,7 +273,7 @@ class _Texts:
         def value(mark: re.Match[str]) -> str:
             if mark[1] in self.values:
                 return as_text(self.values[mark[1]])
-            self.problems.append(f"{where}: {_unknown(mark[1], self.values)}")
+            self.problems.append(f"{where}: {unknown(mark[1], self.values)}")
             return mark[0]
 
         return _MARK.sub(value, text)

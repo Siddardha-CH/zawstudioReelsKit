@@ -32,11 +32,15 @@ def find_film(path: Path) -> Path:
     return film
 
 
+def film_problems(spec: motion.MotionSpec | FilmSpec) -> list[str]:
+    """Name every broken rule and missing file that stops a render."""
+    root = Path.cwd()
+    return validate_film(spec, root) if isinstance(spec, FilmSpec) else motion.problems(spec, root)
+
+
 def require_renderable(spec: motion.MotionSpec | FilmSpec) -> None:
     """Refuse a film that breaks a rule or names a missing file. Every command that draws a film calls this first."""
-    root = Path.cwd()
-    problems = validate_film(spec, root) if isinstance(spec, FilmSpec) else motion.problems(spec, root)
-    if problems:
+    if problems := film_problems(spec):
         raise SpecError(problems)
     if isinstance(spec, motion.MotionSpec):
         name_access(spec)
