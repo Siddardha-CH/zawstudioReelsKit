@@ -30,13 +30,12 @@ def _leads_back(folder: Path, project: Path) -> bool:
     return any(parent.resolve().is_relative_to(target) for parent in folder.parents if parent.is_relative_to(project))
 
 
-def project_files(project: Path) -> Iterator[Path]:
-    """Yield the files of the project without its results, hidden files and files that programs create again.
+def project_folders(project: Path, closed: list[Path] | None = None) -> Iterator[tuple[Path, list[str]]]:
+    """Yield the folders that can hold files of the project, each with the names of its files.
 
-    A linked folder counts like any other one. A folder that cannot be opened stands for its files. A preview from
-    `reels loop` can also be saved next to a clip, and it is a result too.
+    A linked folder counts like any other one. A folder that cannot be opened is added to ``closed``.
     """
-    closed: list[Path] = []
+    closed = [] if closed is None else closed
     walk = project.walk(on_error=lambda error: closed.append(Path(error.filename)), follow_symlinks=True)
     for folder, folders, names in walk:
         folders[:] = [
@@ -44,6 +43,17 @@ def project_files(project: Path) -> Iterator[Path]:
             for name in folders
             if not (_is_ignored(name) or (folder == project and name == RESULTS) or _leads_back(folder / name, project))
         ]
+        yield folder, names
+
+
+def project_files(project: Path) -> Iterator[Path]:
+    """Yield the files of the project without its results, hidden files and files that programs create again.
+
+    A folder that cannot be opened stands for its files. A preview from `reels loop` can also be saved next to a clip,
+    and it is a result too.
+    """
+    closed: list[Path] = []
+    for folder, names in project_folders(project, closed):
         files = (folder / name for name in names if not _is_ignored(name))
         yield from (file for file in files if not is_loop_preview(file))
     yield from closed

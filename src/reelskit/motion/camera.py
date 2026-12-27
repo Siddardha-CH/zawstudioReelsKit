@@ -80,29 +80,57 @@ def _launch(playwright: Any, guard: NetworkGuard) -> Any:
         raise MotionError(f"Chromium is installed but does not start. Run: {fix}\n{str(error)[-1500:]}") from error
 
 
+class FilmBrowser:
+    """Browser for the pages of one address. The network that ``motion.json`` allowed at its start stays the same."""
+
+    def __init__(self, playwright: Any, url: str, allow_network: Sequence[str]) -> None:
+        self.allow_network = tuple(allow_network)
+        self.network = NetworkGuard(url, allow_network)
+        self.chromium = _launch(playwright, self.network)
+
+    def fits(self, spec: MotionSpec) -> bool:
+        """Tell if the browser still runs and its network is the one of this film."""
+        return self.allow_network == tuple(spec.allow_network) and bool(self.chromium.is_connected())
+
+    def close_pages(self) -> None:
+        for context in list(self.chromium.contexts):
+            context.close()
+
+    def close(self) -> None:
+        self.chromium.close()
+
+
 class Camera:
     """Headless browser tab that captures the film at arbitrary times.
 
     ``cut_clips`` is called when the page plays video clips. It returns the address of the folder with their pictures.
+    A ``browser`` from outside stays open after the camera, for the next film.
     """
 
     _plays_clips = False
 
     def __init__(
-        self, playwright: Any, url: str, spec: MotionSpec, scale: float = 1.0, cut_clips: ClipCutter | None = None
+        self,
+        playwright: Any,
+        url: str,
+        spec: MotionSpec,
+        scale: float = 1.0,
+        cut_clips: ClipCutter | None = None,
+        browser: FilmBrowser | None = None,
     ) -> None:
         self.errors: list[str] = []
         self._url = url
         self._missing: set[str] = set()
         self._unanswered: set[Any] = set()
-        self._network = NetworkGuard(url, spec.allow_network)
-        self._browser = _launch(playwright, self._network)
+        opened = browser or FilmBrowser(playwright, url, spec.allow_network)
+        self._network, self._browser = opened.network, opened.chromium
+        self.leave: Callable[[], None] = opened.close if browser is None else opened.close_pages
         try:
             self._start(url, spec, scale)
             if cut_clips is not None:
                 self._start_clips(spec.fps, cut_clips)
         except Exception:
-            self._browser.close()
+            self.leave()
             raise
 
     def _open_files(self) -> str:
@@ -320,7 +348,7 @@ class Camera:
         return [first, *map(self.shoot, times[1:-1]), last]
 
     def close(self) -> None:
-        """Close the browser and raise the first error reported by the page."""
-        self._browser.close()
+        """Close the browser, or only the page in a shared one, and raise the first error reported by the page."""
+        self.leave()
         if reason := self._network.problem() or next(iter(self.errors), ""):
             raise MotionError(reason)

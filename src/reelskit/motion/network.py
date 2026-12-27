@@ -145,8 +145,13 @@ class NetworkGuard:
         ]
 
     def watch(self, page: Any) -> None:
-        """Learn the full addresses from the page. The proxy knows only the host of an encrypted request."""
+        """Learn the full addresses from the page. The proxy knows only the host of an encrypted request.
+
+        A new page in the same browser starts without the blocked addresses of the page before.
+        """
         self._page = page
+        self._asked.clear()
+        self._proxy.targets.clear()
         page.context.on("request", lambda request: self._note(request.url, request.resource_type))
         page.on("websocket", lambda socket: self._note(socket.url, "websocket"))
 

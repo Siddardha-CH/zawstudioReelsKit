@@ -33,6 +33,7 @@ flowchart LR
 | `reels captions <folder> --export srt` | captions | saves the checked captions as a separate SRT or WebVTT file in `out/` |
 | `reels beats <folder>` | rhythm | finds the tempo and the beats of the music and saves them to `data/beats.json`; `--snap` moves the scene changes of `film.json` to beats |
 | `reels frames <folder> --at 1 2 3` | review | saves a [review sheet](#review-sheet) of frames to `out/frames.png` without a render; `--zones` shades what the platform covers |
+| `reels watch <folder>` | review | checks the project and saves the sheet again [after each saved change](#sheet-that-follows-your-changes), until Ctrl+C |
 | `reels render <folder>` | render | validates the spec, renders the MP4 to `out/`, [checks](#checks-after-a-render) its size, looks for black, frozen and silent parts and measures loudness |
 | `reels render <folder> --from 4 --to 8` | review | renders one range with its sound to `out/<name>.preview.mp4` and never replaces the full render |
 | `reels render <folder> --ratio 4:5` | render | renders the same film in another [shape](13-render-settings.md#shape) to `out/<name>.4x5.mp4`; also `1:1` and `16:9` |
@@ -628,6 +629,18 @@ A picture shows at most three lines, and `and 2 more` stands for the rest. With 
 
 A text film is drawn with the same filters as its render, so texts, fades, boxes, the logo, clips and captions look as in the finished film. It needs only `ffmpeg`, and `ffprobe` for clips.
 A composition is drawn by [HyperFrames](03-providers.md#hyperframes-optional-tested). The sheet shows no compression, so look for that in the finished file.
+
+### Sheet that follows your changes
+
+`reels watch <folder>` runs `reels check` and saves the review sheet, and does both again after every saved change. Keep the PNG open in a viewer that loads a changed file again.
+It takes the options of `reels frames` and saves the same file. It never renders the film, and Ctrl+C ends it.
+
+- It notices every file that the film can use: the project, the shared files that it names, the theme of the brand and the file of `--params`. Results in `out/`, hidden files and the file of `--out` do not count.
+- A file that the code names and that is still missing outside of the project is noticed up to 5 seconds after it is saved.
+- It waits until nothing has changed for half a second, so several files that are saved together count once. A change during the work on a sheet of `motion.json` stops that sheet, and the next one starts.
+- A mistake is printed, the last good sheet stays, and the next saved change starts a new check.
+- For `motion.json` the browser stays open, and every sheet gets a new page. It starts again only when `allow_network` changes.
+- `reels list` shows the result of the last check, which is saved when the watch ends.
 
 ## `data/film.json`
 

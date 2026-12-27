@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import contextlib
-import functools
 import http.server
 import os
 import threading
@@ -61,14 +60,31 @@ class _Server(LoopbackServer):
             super().finish_request(request, client_address)
 
 
+class FilmServer:
+    """Serves the files of one film at a time on a random loopback port. Another film keeps the same address."""
+
+    def __init__(self, root: Path, spec: MotionSpec) -> None:
+        self.show(root, spec)
+        self._server = _Server(("127.0.0.1", 0), self._answer)
+        self.address = f"http://127.0.0.1:{self._server.server_address[1]}"
+        threading.Thread(target=self._server.serve_forever, daemon=True).start()
+
+    def _answer(self, *request: Any) -> _Handler:
+        return _Handler(*request, access=self._access)
+
+    def show(self, root: Path, spec: MotionSpec) -> None:
+        self._access = film_access(root, spec.page, spec.allow_folders)
+
+    def close(self) -> None:
+        self._server.shutdown()
+        self._server.server_close()
+
+
 @contextlib.contextmanager
 def serve(root: Path, spec: MotionSpec) -> Iterator[str]:
-    """Serve the files of one film on a random loopback port while the browsers render."""
-    access = film_access(root, spec.page, spec.allow_folders)
-    server = _Server(("127.0.0.1", 0), functools.partial(_Handler, access=access))
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    """Serve the files of one film while the browsers render."""
+    server = FilmServer(root, spec)
     try:
-        yield f"http://127.0.0.1:{server.server_address[1]}"
+        yield server.address
     finally:
-        server.shutdown()
-        server.server_close()
+        server.close()
