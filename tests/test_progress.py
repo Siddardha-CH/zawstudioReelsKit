@@ -429,7 +429,7 @@ class EngineTests(unittest.TestCase):
         self.assertIn(f",{progress.FRAME_FILTER}", self.command)
 
     def test_text_film(self) -> None:
-        def run(_spec: Any, _root: Any, command: list[str], _target: Any, first_frame: int) -> None:
+        def run(_spec: Any, _root: Any, command: list[str], _target: Any, _parts: Any, first_frame: int) -> None:
             self.first = first_frame
             self.finish(command)
 

@@ -2,6 +2,7 @@ import json
 import math
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from subprocess import CompletedProcess
 from typing import Any
@@ -22,6 +23,7 @@ from reelskit.film.clips import (
     sound_tracks,
 )
 from reelskit.film.spec import Clip, FilmSpec
+from reelskit.film.stabilize import Plan
 from reelskit.film.validation import validate_film
 from reelskit.sound.loudness import Loudness
 from support import FONT, film_spec, scene, touch
@@ -29,6 +31,7 @@ from support import FONT, film_spec, scene, touch
 CLIP = "work/assets/video/clip.mp4"
 PICTURE = {"codec_type": "video", "width": 1920, "height": 1080, "disposition": {"attached_pic": 0}}
 SOUND = {"codec_type": "audio", "disposition": {"attached_pic": 0}}
+STEADY = Plan(((0.0, 0.0, 0.0), (1.0, 2.0, 0.0)), 0.9, 0.5, 0.5)
 HDR = {"color_space": "bt2020nc", "color_primaries": "bt2020", "color_transfer": "arib-std-b67"}
 
 
@@ -78,6 +81,16 @@ class SourceTests(ToolTestCase):
         plain = self.read(answer(PICTURE | {"color_space": "unknown", "color_transfer": "bt709"}, duration="3"))
         self.assertEqual((plain.matrix, plain.transfer, plain.primaries), (None, "bt709", None))
         self.assertEqual((plain.duration, plain.has_sound, plain.has_wide_colors), (3, False, False))
+
+    def test_phone_picture_on_its_side_is_measured_upright(self) -> None:
+        for sides, upright in (
+            ([], (1920, 1080)),
+            ([{"rotation": -90}], (1080, 1920)),
+            ([{"rotation": 180}], (1920, 1080)),
+        ):
+            with self.subTest(sides=sides):
+                found = self.read(answer(PICTURE | {"side_data_list": sides}, duration="3"))
+                self.assertEqual((found.size, found.upright_size), ((1920, 1080), upright))
 
     def test_length_counts_from_the_start_of_the_file(self) -> None:
         late = PICTURE | {"start_time": "1.5", "duration": "4"}
@@ -166,6 +179,14 @@ class PictureTests(unittest.TestCase):
         steps = [graph.index(name) for name in (",fps=", ",setparams=", ",tonemap=", ",scale=", ",crop=", ",tpad=")]
         self.assertEqual(steps, sorted(steps))
 
+    def test_shake_is_taken_away_between_the_colors_and_the_size(self) -> None:
+        phone = source(transfer="arib-std-b67")
+        graph = chains([part(), replace(part(video=phone), plan=STEADY)], 0, (1080, 1920), 30)
+        self.assertNotIn("vidstabtransform", graph[0])
+        names = (",fps=", ",tonemap=", ",format=yuv420p|yuv422p|yuv444p,vidstabtransform=input=clip1.trf:", ",scale=w=")
+        steps = [graph[1].index(name) for name in names]
+        self.assertEqual(steps, sorted(steps))
+
     def test_only_hdr_is_tone_mapped(self) -> None:
         wide = self.chain(part(video=source(primaries="smpte432")))
         self.assertIn("zscale=p=bt709", wide)
@@ -176,6 +197,29 @@ class PictureTests(unittest.TestCase):
         graphs = chains([part(), part()], 1, (1080, 1920), 30)
         self.assertEqual([graph[:8] for graph in graphs], ["[1:V:0]s", "[2:V:0]s"])
         self.assertEqual([graph[-7:] for graph in graphs], ["[clip0]", "[clip1]"])
+
+
+class StabilizeTests(unittest.TestCase):
+    def test_only_a_shown_clip_that_asks_for_it_is_measured(self) -> None:
+        items = [part(), part(stabilize=True), part(range(3, 3), stabilize=True), part(stabilize=0)]
+        with mock.patch.object(clips, "steady", return_value=STEADY) as steady:
+            planned = clips.steadied(items, Path("work"), 30)
+        self.assertEqual([item.plan for item in planned], [None, STEADY, None, None])
+        steady.assert_called_once()
+        shot, asked, root, _ = steady.call_args.args
+        self.assertEqual((asked, root, shot.frames, shot.fps), (0.5, Path("work"), 60, 30))
+        self.assertEqual(shot.opening, inputs([part()]))
+        self.assertTrue(chains([part()], 0, (9, 9), 30)[0].startswith(f"[0:V:0]{','.join(shot.frame_rate)},"))
+
+    def test_moves_are_saved_under_the_number_of_the_clip(self) -> None:
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        clips.save_moves([part(), replace(part(), plan=STEADY)], folder)
+        self.assertEqual([file.name for file in folder.iterdir()], ["clip1.trf"])
+
+    def test_failure_of_ffmpeg_shows_its_message(self) -> None:
+        failed = CompletedProcess([], 1, "", "no such file")
+        with mock.patch("subprocess.run", return_value=failed), self.assertRaisesRegex(RuntimeError, "no such file"):
+            clips._run(["-i", "a.mp4"], Path("folder"))
 
 
 class SoundTests(unittest.TestCase):
@@ -265,6 +309,26 @@ class ProblemTests(ToolTestCase):
                 found = "".join(self.problems(clip_film()))
                 self.assertIn(f"this ffmpeg has no {missing} to convert them" if missing else "", found)
                 self.assertEqual(bool(found), bool(missing))
+
+    def test_stabilized_clip_needs_both_filters(self) -> None:
+        found = {" ... vidstabdetect V->V x\n": "vidstabtransform", "": "vidstabdetect and vidstabtransform"}
+        for filters, missing in found.items():
+            with self.subTest(missing=missing):
+                self.filters, self.answers = filters, [answer(PICTURE | {"duration": "10"})]
+                message = (
+                    f"scene 1: the clip {CLIP} cannot be stabilized, because this ffmpeg has no {missing}. "
+                    "Install a full build of ffmpeg or set stabilize to false"
+                )
+                self.assertEqual(self.problems(clip_film(stabilize=0.3)), [message])
+        for value in (False, 0):
+            self.answers = [answer(PICTURE | {"duration": "10"})]
+            self.assertEqual(self.problems(clip_film(stabilize=value)), [])
+
+    def test_wrong_strength_names_its_scene(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError, "scenes item 1: clip: stabilize must be true, false or a number from 0"
+        ):
+            clip_film(stabilize="strong")
 
     def test_check_without_ffmpeg_says_what_it_left_out(self) -> None:
         self.assertEqual(clip_notes(clip_film()), [])

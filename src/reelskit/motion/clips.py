@@ -14,8 +14,19 @@ from typing import Any
 from urllib.parse import quote, unquote
 
 from reelskit.delivery.output import require_unused
-from reelskit.delivery.video_input import video_input
+from reelskit.delivery.video_input import is_turned, video_input
 from reelskit.film.clip_chain import COLOR_ENTRIES, ClipChain, VideoColors, missing_tags, stated_colors, to_bt709
+from reelskit.film.stabilize import (
+    FILTERS,
+    Plan,
+    Runner,
+    Shot,
+    SteadyReport,
+    steady,
+    strength,
+    transform,
+    without_filters,
+)
 from reelskit.motion.access import CACHE, Access, Refused, film_access, project_folder
 from reelskit.motion.camera import Camera, MotionError
 from reelskit.motion.spec import MotionSpec
@@ -27,16 +38,21 @@ BYTES_PER_PIXEL = 1.0
 EARLY_FRAMES = 0.1
 RUN_GAP_S = 1.0
 WAIT_S = 0.1
+MOVES_FILE = "moves.trf"
 
 
 @dataclass(frozen=True, slots=True)
 class Recording(VideoColors):
-    """Picture of a video file as a player shows it. ``start`` is the time stamp of its first moment."""
+    """Picture of a video file as a player shows it. ``start`` is the time stamp of its first moment.
+
+    ``pixels`` is the size that the filters of ffmpeg get. It differs for oblong pixels.
+    """
 
     width: int
     height: int
     start: float = 0.0
     end: float = math.inf
+    pixels: tuple[int, int] = (0, 0)
 
     def cover(self, width: float, height: float) -> tuple[int, int]:
         """Return the smallest size that still covers the box. A small picture is not enlarged."""
@@ -46,7 +62,10 @@ class Recording(VideoColors):
 
 @dataclass(frozen=True, slots=True)
 class Cut:
-    """Pictures of one clip that the film shows. Number ``n`` is the moment ``start + n * speed / fps`` of the file."""
+    """Pictures of one clip that the film shows. Number ``n`` is the moment ``start + n * speed / fps`` of the file.
+
+    ``stabilize`` is the strength against the shake, or 0.
+    """
 
     name: str
     file: Path
@@ -54,6 +73,7 @@ class Cut:
     speed: float
     fps: int
     pictures: tuple[int, ...]
+    stabilize: float = 0.0
 
     def second(self, picture: int) -> float:
         return self.start + picture * self.speed / self.fps
@@ -92,7 +112,8 @@ def read_cut(clip: dict[str, Any], access: Access, fps: int) -> Cut:
     except FileNotFoundError:
         advice = "Put the video there or correct the path, which starts at the folder of the film page"
         raise MotionError(f"{clip['name']}: there is no file {path}. {advice}") from None
-    return Cut(clip["name"], file, clip["from"], clip["speed"], fps, tuple(sorted(clip["pictures"])))
+    pictures = tuple(sorted(clip["pictures"]))
+    return Cut(clip["name"], file, clip["from"], clip["speed"], fps, pictures, strength(clip["stabilize"]))
 
 
 def _facts(answer: dict[str, Any]) -> Recording:
@@ -100,15 +121,16 @@ def _facts(answer: dict[str, Any]) -> Recording:
     stream, file = answer["streams"][0], answer["format"]
     across, down = map(int, stream.get("sample_aspect_ratio", "1:1").split(":"))
     width, height = round(stream["width"] * (across / down if across and down else 1)), stream["height"]
-    if any(abs(int(item.get("rotation", 0))) % 180 == 90 for item in stream.get("side_data_list", ())):
-        width, height = height, width
+    pixels = stream["width"], stream["height"]
+    if is_turned(stream):
+        width, height, pixels = height, width, pixels[::-1]
     start = float(file.get("start_time", 0))
     end = math.inf
     if "duration" in stream:
         end = float(stream.get("start_time", start)) + float(stream["duration"]) - start
     elif "duration" in file:
         end = float(file["duration"])
-    return Recording(width, height, start, end, **stated_colors(stream))
+    return Recording(width, height, start, end, pixels, **stated_colors(stream))
 
 
 def read_recording(cut: Cut) -> Recording:
@@ -151,32 +173,45 @@ def require_space(needed: float, folder: Path) -> None:
         raise MotionError(f"the pictures of the video clips {sizes}. Free some space or render a shorter part")
 
 
-def cut_arguments(cut: Cut, recording: Recording, size: tuple[int, int], run: range, target: Path) -> list[str]:
-    """Return the ffmpeg arguments that save one run of pictures.
+def _opening(cut: Cut, first: int) -> list[str]:
+    return ["-copyts", "-noaccurate_seek", "-ss", f"{cut.second(first):.6f}", *video_input(cut.file)]
+
+
+def _frame_rate(cut: Cut, recording: Recording, first: int) -> list[str]:
+    """Pick the pictures from the first one on.
 
     A picture is the last frame of the video that has begun at its moment. A frame that begins less than a tenth of a
     film frame later counts too, because the time stamps of phones and containers are rounded. The numbers are counted
     from the time stamps of the file and not from the place where the reading starts, so every run gives the same ones.
     The start of a run is rounded down, because ffmpeg drops the last frame of the video for a run that starts later.
-    Without the exact flags the scaler rounds differently from run to run.
     """
     begin = round((recording.start + cut.start) * 1_000_000)
     early = round(EARLY_FRAMES / cut.fps * 1_000_000)
-    first = run.start * 1_000_000 // cut.fps / 1_000_000
-    guess = ":in_color_matrix=bt709" if recording.matrix is None and min(size) >= HD_LINES else ""
+    start = first * 1_000_000 // cut.fps / 1_000_000
+    return [
+        f"settb=AVTB,setpts=(PTS-{begin})/{cut.speed}-{early}",
+        f"fps={cut.fps}:round=up:start_time={start:.6f}",
+    ]
+
+
+def cut_arguments(cut: Cut, recording: Recording, size: tuple[int, int], run: range, target: Path) -> list[str]:
+    """Return the ffmpeg arguments that save one run of pictures.
+
+    Without the exact flags the scaler rounds differently from run to run.
+    """
+    is_bt709 = recording.matrix is None and not recording.has_wide_colors and min(size) >= HD_LINES
+    guess = ":in_color_matrix=bt709" if is_bt709 else ""
     colors = [*missing_tags(recording, (recording.width, recording.height)), *to_bt709(recording)]
     treatment = ClipChain(
-        frame_rate=[
-            f"settb=AVTB,setpts=(PTS-{begin})/{cut.speed}-{early}",
-            f"fps={cut.fps}:round=up:start_time={first:.6f}",
-        ],
+        frame_rate=_frame_rate(cut, recording, run.start),
         colors=colors if recording.has_wide_colors else (),
+        stabilize=transform(MOVES_FILE) if cut.stabilize else (),
         fit=[f"scale={size[0]}:{size[1]}{guess}:{EXACT}", "setsar=1"],
     )
     jpeg = f"scale=out_color_matrix=bt601:out_range=pc:{EXACT},format=yuvj444p"
     pattern = f"{str(target).replace('%', '%%')}/%06d.jpg"
     return [
-        *("-copyts", "-noaccurate_seek", "-ss", f"{cut.second(run.start):.6f}", *video_input(cut.file)),
+        *_opening(cut, run.start),
         *("-map", "0:V:0", "-vf", f"{treatment},{jpeg}", "-fps_mode", "passthrough"),
         *("-frames:v", str(len(run)), "-q:v", str(JPEG_SCALE), "-start_number", str(run.start), pattern),
     ]
@@ -192,21 +227,35 @@ def _color_problem(name: str, reason: str) -> str:
     )
 
 
+def _planned(cut: Cut, recording: Recording, last: int, root: Path, run: Runner) -> Plan:
+    """Plan the calm path from the beginning of the clip to the last picture that the whole film shows."""
+    opening, pictures = _opening(cut, 0), _frame_rate(cut, recording, 0)
+    shot = Shot(cut.file, opening, pictures, recording.pixels, last + 1, cut.fps)
+    try:
+        return steady(shot, cut.stabilize, root, run)
+    except MotionError as error:
+        if "No such filter" in str(error):
+            raise MotionError(without_filters(cut.name, FILTERS)) from None
+        raise MotionError(f"cannot stabilize {cut.name}: {error}") from error
+
+
 @dataclass
 class ClipPictures:
     """Pictures of all clips in one render.
 
-    ``run`` starts ffmpeg, ``check`` raises when the user stops the render, and ``out`` is the film that will be saved.
+    ``run`` starts ffmpeg in a folder, ``check`` raises when the user stops the render, and ``out`` is the film that
+    will be saved. ``on_steady`` gets the plan of every stabilized clip.
     """
 
     spec: MotionSpec
     root: Path
     scale: float
     times: Sequence[float]
-    run: Callable[[list[str]], None]
+    run: Runner
     open_folder: Callable[[Path], str]
     check: Callable[[], None]
     out: Path | None = None
+    on_steady: SteadyReport | None = None
     _turn: threading.Lock = field(default_factory=threading.Lock)
     _address: Future[str] = field(default_factory=Future)
 
@@ -237,17 +286,38 @@ class ClipPictures:
         require_space(pixels * BYTES_PER_PIXEL, self.root)
         if not jobs:
             return ""
+        plans = self._plans(camera, jobs)
         cache = cache_folder(self.spec.page, self.root)
         folder = Path(self.open_folder(self.root / cache))
         for number, cut, recording in jobs:
-            self._cut(cut, recording, recording.cover(*box), folder / str(number))
+            self._cut(cut, recording, recording.cover(*box), folder / str(number), plans.get(number))
         return f"/{quote((cache / folder.name).as_posix())}"
 
-    def _cut(self, cut: Cut, recording: Recording, size: tuple[int, int], target: Path) -> None:
+    def _plans(self, camera: Camera, jobs: Sequence[tuple[int, Cut, Recording]]) -> dict[int, Plan]:
+        """Plan the calm paths over the whole film, so that a preview and a still show the same picture as the film."""
+        shaky = [(number, cut, recording) for number, cut, recording in jobs if cut.stabilize]
+        if not shaky:
+            return {}
+        known = set(self.times)
+        others = [time for time in shown_moments(self.spec, range(self.spec.frames)) if time not in known]
+        clips = camera.list_clips(others)
+        plans = {
+            number: _planned(cut, recording, max(clips[number]["pictures"]), self.root, self.run)
+            for number, cut, recording in shaky
+        }
+        if self.on_steady is not None:
+            self.on_steady([(cut.name, plans[number]) for number, cut, _ in shaky])
+        return plans
+
+    def _cut(
+        self, cut: Cut, recording: Recording, size: tuple[int, int], target: Path, plan: Plan | None = None
+    ) -> None:
         target.mkdir()
         try:
             for run in cut.runs():
-                self.run(cut_arguments(cut, recording, size, run, target))
+                if plan is not None:
+                    plan.save(target / MOVES_FILE, run.start)
+                self.run(cut_arguments(cut, recording, size, run, target), target)
         except MotionError as error:
             if recording.has_wide_colors and "zscale" in str(error):
                 raise MotionError(_color_problem(cut.name, str(error))) from None

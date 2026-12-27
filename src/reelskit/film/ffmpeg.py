@@ -164,7 +164,7 @@ def _save_picture(source: Path, out: Path, name: str) -> None:
         raise ValueError(f"cannot read the {name} {source.name}, save it as PNG")
 
 
-def _collect_inputs(spec: FilmSpec, root: Path, folder: Path) -> None:
+def _collect_inputs(spec: FilmSpec, root: Path, folder: Path, parts: Sequence[Part]) -> None:
     """Copy inputs under plain names, because ffmpeg filters cannot take Windows drive paths."""
     for source, name in spec.fonts.items():
         shutil.copyfile(root / source, folder / name)
@@ -176,6 +176,7 @@ def _collect_inputs(spec: FilmSpec, root: Path, folder: Path) -> None:
     for scene_index, scene in enumerate(spec.scenes):
         for line_index, line in enumerate(line for block in scene.blocks for line in block.lines):
             (folder / _line_file(scene_index, line_index)).write_text(line, encoding="utf-8")
+    clips.save_moves(parts, folder)
 
 
 @contextmanager
@@ -199,21 +200,27 @@ def _work(spec: FilmSpec, frames: range) -> list[float]:
     return list(accumulate((1 + BOX_WORK * share for share in shares), initial=0.0))
 
 
+def _read_parts(spec: FilmSpec, root: Path) -> list[Part]:
+    return clips.steadied(clips.read_parts(spec, root), root, spec.fps)
+
+
 def render(spec: FilmSpec, root: Path, out: Path, size: Size, quality: Quality, span: Span | None = None) -> Path:
     spec = with_captions(spec, root)
-    parts = clips.read_parts(spec, root)
+    parts = _read_parts(spec, root)
     with soundtrack(spec, root, parts) as track, replacing(out) as target:
         frames = span.frames if span else range(round(spec.duration_s * spec.fps))
         progress.start("frames", len(frames), work=_work(spec, frames).__getitem__)
-        _run(spec, root, build_command(spec, target, size, quality, span, track, parts), target, frames.start)
+        command = build_command(spec, target, size, quality, span, track, parts)
+        _run(spec, root, command, target, parts, frames.start)
     return out.resolve()
 
 
 def still(spec: FilmSpec, root: Path, frame: Span, out: Path, size: Size) -> Path:
     """Save one frame of the film as PNG, without video compression."""
     spec = with_captions(spec, root)
-    command = build_still_command(spec, frame, out.resolve(), size, clips.read_parts(spec, root))
-    return _run(spec, root, command, out.resolve())
+    parts = _read_parts(spec, root)
+    command = build_still_command(spec, frame, out.resolve(), size, parts)
+    return _run(spec, root, command, out.resolve(), parts)
 
 
 def _with_graph_file(command: list[str], folder: Path) -> list[str]:
@@ -229,18 +236,21 @@ def _with_graph_file(command: list[str], folder: Path) -> list[str]:
 def stills(spec: FilmSpec, root: Path, frames: list[int], folder: Path) -> list[Path]:
     """Save chosen frames, sorted and without duplicates, as PNG files of the layout size."""
     spec, folder = with_captions(spec, root), folder.resolve()
-    _run(spec, root, build_stills_command(spec, frames, folder, clips.read_parts(spec, root)), folder)
+    parts = _read_parts(spec, root)
+    _run(spec, root, build_stills_command(spec, frames, folder, parts), folder, parts)
     return sorted(folder.glob("*.png"))
 
 
-def _run(spec: FilmSpec, root: Path, command: list[str], out: Path, first_frame: int = 0) -> Path:
+def _run(
+    spec: FilmSpec, root: Path, command: list[str], out: Path, parts: Sequence[Part], first_frame: int = 0
+) -> Path:
     if shutil.which("ffmpeg") is None:
         raise RuntimeError("ffmpeg was not found in PATH")
     out.parent.mkdir(parents=True, exist_ok=True)
     counted = progress.read_frames(first=first_frame)
     with tempfile.TemporaryDirectory(prefix="reels-render-") as temporary, counted as output:
         folder = Path(temporary)
-        _collect_inputs(spec, root, folder)
+        _collect_inputs(spec, root, folder, parts)
         result = subprocess.run(
             _with_graph_file(command, folder),
             cwd=folder,

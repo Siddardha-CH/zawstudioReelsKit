@@ -43,6 +43,30 @@ class FfmpegTests(unittest.TestCase):
                 self.assertIn(program, finding.fix)
 
 
+class StabilizeTests(unittest.TestCase):
+    def check(self, filters: str, program: str | None = "ffmpeg") -> Finding:
+        with (
+            mock.patch("reelskit.doctor.subprocess.run", return_value=mock.Mock(stdout=filters)),
+            mock.patch("reelskit.doctor.shutil.which", return_value=program),
+        ):
+            return doctor.check_stabilizing("darwin")
+
+    def test_build_with_both_filters_can_steady_a_clip(self) -> None:
+        finding = self.check(" ... vidstabdetect     V->V       A.\n ... vidstabtransform  V->V       B.\n")
+        self.assertEqual((finding.ok, finding.message), (True, "ffmpeg can steady shaky clips"))
+
+    def test_missing_filter_is_named_and_no_failure(self) -> None:
+        for filters, program, missing in (
+            (" ... vidstabdetect     V->V       A.\n", "ffmpeg", "vidstabtransform"),
+            ("", None, "vidstabdetect and vidstabtransform"),
+        ):
+            with self.subTest(missing=missing):
+                finding = self.check(filters, program)
+                self.assertEqual((finding.ok, finding.optional), (False, True))
+                self.assertEqual(finding.message, f"ffmpeg has no {missing}")
+                self.assertIn("ffmpeg-full", finding.fix)
+
+
 class EnvironmentTests(unittest.TestCase):
     def test_missing_packages_are_named_and_block_the_browser_check(self) -> None:
         with mock.patch("reelskit.doctor.importlib.util.find_spec", return_value=None):

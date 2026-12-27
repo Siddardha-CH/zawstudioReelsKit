@@ -5,12 +5,14 @@ import tempfile
 import threading
 import unittest
 from collections import namedtuple
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 from unittest import mock
 from urllib.parse import quote
 
 from reelskit.delivery.video_input import video_input
+from reelskit.film.stabilize import Plan
 from reelskit.motion import clips
 from reelskit.motion.access import OUTSIDE, Access, film_access
 from reelskit.motion.camera import MotionError
@@ -30,7 +32,7 @@ def cut(**changes: Any) -> Cut:
 
 def page_clip(**changes: Any) -> dict[str, Any]:
     clip = {"name": 'clip("../assets/a.mp4")', "path": "/work/projects/demo/assets/a.mp4", "from": 1, "speed": 2}
-    return clip | {"pictures": [2, 0, 1]} | changes
+    return clip | {"stabilize": False, "pictures": [2, 0, 1]} | changes
 
 
 def answer(stream: dict[str, Any], **file: str) -> dict[str, Any]:
@@ -59,6 +61,15 @@ class SizeTests(unittest.TestCase):
             with self.subTest(stream=stream):
                 facts = clips._facts(answer(stream))
                 self.assertEqual((facts.width, facts.height), expected)
+
+    def test_filters_get_the_stored_pixels_turned_upright(self) -> None:
+        oblong = {"width": 1440, "sample_aspect_ratio": "4:3"}
+        for stream, expected in (
+            (oblong, (1440, 1080)),
+            (oblong | {"side_data_list": [{"rotation": 90}]}, (1080, 1440)),
+        ):
+            with self.subTest(stream=stream):
+                self.assertEqual(clips._facts(answer(stream)).pixels, expected)
 
     def test_end_of_the_picture_is_counted_from_the_start_of_the_file(self) -> None:
         for stream, file, start, end in (
@@ -236,6 +247,17 @@ class ArgumentTests(unittest.TestCase):
         steps = [filters.index(name) for name in (",fps=", ",tonemap=", ",scale=1080:1920:", ",format=yuvj444p")]
         self.assertEqual(steps, sorted(steps))
 
+    def test_shake_is_taken_away_between_the_colors_and_the_size(self) -> None:
+        recording, run = Recording(1080, 1920, transfer="smpte2084"), range(3)
+        for strength, expected in ((0.5, True), (0.0, False)):
+            with self.subTest(strength=strength):
+                arguments = clips.cut_arguments(cut(stabilize=strength), recording, (1080, 1920), run, Path("out"))
+                filters = arguments[arguments.index("-vf") + 1]
+                self.assertEqual("vidstabtransform=input=moves.trf:" in filters, expected)
+        names = (",fps=", ",tonemap=", ",vidstabtransform=", ",scale=1080:1920:")
+        filters = " ".join(clips.cut_arguments(cut(stabilize=1), recording, (1080, 1920), run, Path("out")))
+        self.assertEqual(sorted(names, key=filters.index), list(names))
+
     def test_only_hdr_is_tone_mapped(self) -> None:
         for transfer, expected in (("arib-std-b67", True), ("smpte2084", True), ("bt709", False)):
             with self.subTest(transfer=transfer):
@@ -275,7 +297,7 @@ class PrepareTests(unittest.TestCase):
         self.commands: list[list[str]] = []
         self.missing: set[int] = set()
 
-    def run_ffmpeg(self, arguments: list[str]) -> None:
+    def run_ffmpeg(self, arguments: list[str], folder: Path) -> None:
         self.commands.append(arguments)
         first, count = (int(arguments[arguments.index(name) + 1]) for name in ("-start_number", "-frames:v"))
         for picture in set(range(first, first + count)) - self.missing:
@@ -310,6 +332,57 @@ class PrepareTests(unittest.TestCase):
                 self.assertEqual(self.commands, [])
             else:
                 pictures.prepare(self.camera)
+
+    def stabilized(self, *shown: int, whole_film: Sequence[int], **changes: Any) -> mock.Mock:
+        """Prepare a film with a shaky clip and return the replaced measurement."""
+        self.camera.list_clips.side_effect = [
+            [page_clip(stabilize=0.4, pictures=pictures), page_clip()] for pictures in (list(shown), list(whole_film))
+        ]
+        self.recording = Recording(1080, 1920, pixels=(1080, 1920))
+        planned = Plan(tuple((float(n), 0.0, 0.0) for n in range(max(whole_film) + 1)), 0.9, 0.4, 0.4)
+        with mock.patch.object(clips, "steady", return_value=planned) as steady:
+            self.pictures(**changes).prepare(self.camera)
+        return steady
+
+    def test_preview_plans_the_shaky_clip_over_the_whole_film(self) -> None:
+        report = mock.Mock()
+        steady = self.stabilized(1, 2, whole_film=range(80), on_steady=report)
+        self.assertEqual(self.camera.list_clips.call_args_list[0], mock.call([0.0, 0.1]))
+        others = self.camera.list_clips.call_args_list[1].args[0]
+        self.assertEqual({0.0, 0.1, *others}, set(clips.shown_moments(MotionSpec(PAGE, 3), range(90))))
+        self.assertFalse({0.0, 0.1} & set(others))
+        steady.assert_called_once()
+        shot, asked, root, _ = steady.call_args.args
+        self.assertEqual((shot.frames, shot.size, shot.fps, asked, root), (80, (1080, 1920), 30, 0.4, self.root))
+        ((name, planned),) = report.call_args.args[0]
+        self.assertEqual((name, planned.zoom), ('clip("../assets/a.mp4")', steady.return_value.zoom))
+
+    def test_every_run_gets_the_moves_of_its_own_pictures(self) -> None:
+        saved: list[str] = []
+
+        def cut_run(arguments: list[str], folder: Path) -> None:
+            moves = folder / clips.MOVES_FILE
+            saved.append(moves.read_text(encoding="ascii").partition("\n")[0] if moves.exists() else "none")
+            self.run_ffmpeg(arguments, folder)
+
+        self.stabilized(1, 2, 70, whole_film=range(80), run=cut_run)
+        self.assertEqual([line.split()[:2] for line in saved], [["0", "1.0000"], ["0", "70.0000"], ["none"]])
+
+    def test_failed_measurement_is_explained(self) -> None:
+        for reason, expected in (
+            (
+                "ffmpeg failed: No such filter: 'vidstabdetect'",
+                'clip("../assets/a.mp4") cannot be stabilized, because this ffmpeg has no vidstabdetect and '
+                "vidstabtransform. Install a full build of ffmpeg or set stabilize to false",
+            ),
+            ("ffmpeg failed: Invalid data", 'cannot stabilize clip("../assets/a.mp4"): ffmpeg failed: Invalid data'),
+        ):
+            self.camera.list_clips.return_value = [page_clip(stabilize=True)]
+            self.recording = Recording(1080, 1920, pixels=(1080, 1920))
+            with self.subTest(reason=reason), self.assertRaises(MotionError) as error:
+                self.pictures(run=mock.Mock(side_effect=MotionError(reason))).prepare(self.camera)
+            self.assertEqual(str(error.exception), expected)
+            self.assertFalse((self.root / CACHE).exists())
 
     def test_only_one_browser_has_the_pictures_cut(self) -> None:
         pictures, answers = self.pictures(), []

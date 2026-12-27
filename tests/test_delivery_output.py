@@ -150,9 +150,9 @@ class EngineTests(OutputTestCase):
 
     @staticmethod
     @contextlib.contextmanager
-    def started(command: list[str], stdin: int | None = None) -> Iterator[mock.Mock]:
+    def started(command: list[str], stdin: int | None = None, folder: Path | None = None) -> Iterator[mock.Mock]:
         """Stand in for a running ffmpeg of the animation engine with the program of the other engines."""
-        process = mock.Mock(returncode=subprocess.run(command, stdin=stdin, check=False).returncode)
+        process = mock.Mock(returncode=subprocess.run(command, stdin=stdin, cwd=folder, check=False).returncode)
         process.communicate.return_value = (None, b"disk full")
         yield process
 

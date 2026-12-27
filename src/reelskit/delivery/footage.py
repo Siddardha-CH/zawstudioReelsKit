@@ -14,7 +14,7 @@ from typing import Any
 
 from reelskit.delivery.frame_rate import RATE_ENTRIES, changing_rate
 from reelskit.delivery.loop_preview import is_loop_preview
-from reelskit.delivery.video_input import video_input
+from reelskit.delivery.video_input import is_turned, video_input
 
 VIDEO_SUFFIXES = frozenset({".avi", ".m4v", ".mkv", ".mov", ".mp4", ".webm"})
 HDR_TRANSFERS = frozenset({"smpte2084", "arib-std-b67"})
@@ -132,7 +132,7 @@ def _picture_facts(answer: Any) -> tuple[int, int, float, float]:
         raise UnusableClipError("it has no video stream")
     stream = answer["streams"][0]
     width, height = int(stream.get("width", 0)), int(stream.get("height", 0))
-    if any(abs(int(item.get("rotation", 0))) % 180 == 90 for item in stream.get("side_data_list", ())):
+    if is_turned(stream):
         width, height = height, width
     numerator, denominator = map(int, stream.get("avg_frame_rate", "0/0").split("/"))
     fps = float(Fraction(numerator, denominator)) if denominator else 0.0

@@ -44,11 +44,13 @@ class ClipChain:
     """Filters of one clip. The order of the fields is the order of the work.
 
     ``frame_rate`` picks the picture of every film frame by its time stamp, so all later steps get a constant rate, also
-    from a phone that records a changing one. ``colors`` gives BT.709, and ``fit`` the size in the film.
+    from a phone that records a changing one. ``colors`` gives BT.709, ``stabilize`` moves each picture against the
+    shake, and ``fit`` gives the size in the film.
     """
 
     frame_rate: Filters
     colors: Filters = ()
+    stabilize: Filters = ()
     fit: Filters = ()
 
     def __str__(self) -> str:

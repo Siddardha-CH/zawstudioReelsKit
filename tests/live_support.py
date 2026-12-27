@@ -12,6 +12,7 @@ import tempfile
 import unittest
 from array import array
 from collections.abc import Iterable
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -86,6 +87,22 @@ def numbered_clip(file: Path, seconds: float) -> Path:
     source = f"color=gray:s=180x320:r=30:d={seconds},{NUMBERED}"
     run("ffmpeg", "-v", "error", "-f", "lavfi", "-i", source, "-c:v", "libx264", "-pix_fmt", "yuv420p", file)
     return file
+
+
+def shaky_clip(file: Path) -> Path:
+    """Film a cloudy still picture for three seconds with a hand that shakes up to 14 px in every direction."""
+    file.parent.mkdir(parents=True, exist_ok=True)
+    clouds = "color=gray:s=36x64:r=30:d=3,noise=alls=100:all_seed=3,scale=576:1024:flags=bicubic"
+    hand = "crop=540:960:x='18+14*sin(n*1.9)':y='32+14*sin(n*2.3+1)'"
+    made = run("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", clouds, "-vf", hand, "-c:v", "libx264", file)
+    assert made.returncode == 0, made.stderr
+    return file
+
+
+def restlessness(film: Path) -> float:
+    """Return how much a pixel changes from picture to picture, on average."""
+    pictures = raw_pictures(film, (108, 192))
+    return statistics.fmean(abs(a - b) for old, new in pairwise(pictures) for a, b in zip(old, new, strict=True))
 
 
 def stripe_number(stripes: bytes) -> int | None:

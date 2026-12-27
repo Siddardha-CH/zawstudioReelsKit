@@ -206,6 +206,12 @@ FIELDS: dict[type, dict[str, Schema]] = {
             ),
         ),
         "volume": _about("Volume of its sound, from 0 (no sound) to 1 (full).", minimum=0, maximum=1),
+        "stabilize": _about(
+            "Takes the shake of the hand out: true, or a strength from 0 (not at all) to 1.",
+            type=["boolean", "number"],
+            minimum=0,
+            maximum=1,
+        ),
         "fill": _about(
             "What fills the space around the video, only with the fit contain. Without it the background of the film.",
             enum=list(FILLS),

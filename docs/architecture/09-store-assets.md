@@ -19,6 +19,7 @@ work/
     animations/ brand/ fonts/ music/ photos/ video/ copy/
     brand/theme.json   colors, fonts, sizes and logos of the brand
   analytics/           events.jsonl
+  .cache/stabilize/    measured movement of shaky clips, can be deleted at any time
 ```
 
 All paths are defined in `src/reelskit/project/workspace.py`. A film page links files from the repository root,

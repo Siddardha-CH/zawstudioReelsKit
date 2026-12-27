@@ -281,6 +281,13 @@ CATALOGUE = (
         ),
     ),
     ("clip.not_cut", r"^cannot cut .+ into pictures: .+$"),
+    (
+        "clip.no_stabilizer",
+        r" cannot be stabilized, because this ffmpeg has no [\w ]+\. Install a full build of ffmpeg or .+ to false$",
+    ),
+    ("clip.not_stabilized", r"^cannot stabilize .+: .+$"),
+    ("clip.weaker_stabilizer", r": stabilized, zoom \d+%, strength \S+ instead of \S+, because .+ steadier picture$"),
+    ("clip.stabilized", r": stabilized, zoom \d+%$"),
     ("clip.not_loaded", r'^cannot load .+ of clip\(".*"\): .+$'),
     ("clip.no_space", r"^the pictures of the video clips can take \S+ GB, but only \S+ GB are free\. .+$"),
     (
@@ -293,7 +300,8 @@ CATALOGUE = (
             rf"^({_FIELD})?(from_s cannot be negative|fit must be .+, not .+"
             r"|volume must be from 0 \(no sound\) to 1 \(full\)|unknown fill '.*', use one of: .+"
             r"|(fill\w*|y)(, \w+)*: (only for a clip with the fit contain, not \w+|not used with(out a| the) fill.*)"
-            r"|the fill \w+ needs fill_.+)$"
+            r"|the fill \w+ needs fill_.+"
+            r"|stabilize must be true, false or a number from 0 to 1)$"
         ),
     ),
     ("clip.place", rf"^{_FILE}(scene \d+: )?the y of the clip is -?\d+, it must be from 0 to \d+ px$"),
@@ -682,6 +690,7 @@ CATALOGUE = (
     ("packages.missing", r"^missing packages?: "),
     ("doctor.python", r"^python: "),
     ("doctor.ffmpeg", r"^ffmpeg: "),
+    ("doctor.stabilize", r"^stabilize: "),
     ("doctor.work_folder", r"^work folder: "),
     ("doctor.packages", r"^packages: "),
     ("doctor.chromium", r"^chromium: "),

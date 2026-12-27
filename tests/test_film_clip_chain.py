@@ -8,9 +8,12 @@ from reelskit.film.clip_chain import ClipChain, VideoColors, missing_tags, state
 class ClipChainTests(unittest.TestCase):
     def test_treatments_follow_one_order_however_they_are_given(self) -> None:
         chain = ClipChain(
-            fit=["scale=9:16", "crop=9:16"], frame_rate=["setpts=PTS", "fps=30"], colors=["zscale=p=bt709"]
+            fit=["scale=9:16", "crop=9:16"],
+            stabilize=["vidstabtransform"],
+            frame_rate=["setpts=PTS", "fps=30"],
+            colors=["zscale=p=bt709"],
         )
-        self.assertEqual(str(chain), "setpts=PTS,fps=30,zscale=p=bt709,scale=9:16,crop=9:16")
+        self.assertEqual(str(chain), "setpts=PTS,fps=30,zscale=p=bt709,vidstabtransform,scale=9:16,crop=9:16")
 
     def test_missing_treatment_leaves_no_filter(self) -> None:
         self.assertEqual(str(ClipChain(["fps=30"])), "fps=30")

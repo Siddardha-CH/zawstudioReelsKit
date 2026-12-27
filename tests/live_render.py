@@ -37,7 +37,9 @@ from live_support import (
     probe,
     raw_picture,
     raw_pictures,
+    restlessness,
     run,
+    shaky_clip,
     shown_colors,
     sound_levels,
     sound_start,
@@ -48,7 +50,7 @@ from reelskit.delivery.picture_check import unexpected_parts
 from reelskit.delivery.preview_image import FORMATS, Request, Source, encode, plan
 from reelskit.delivery.profiles import PLATFORMS, QUALITIES, SIZES
 from reelskit.delivery.timing import Span
-from reelskit.film import ffmpeg, libplacebo
+from reelskit.film import ffmpeg, libplacebo, stabilize
 from reelskit.film.font import load_font
 from reelskit.film.spec import load_spec
 from reelskit.loopback import LoopbackServer
@@ -62,7 +64,7 @@ from reelskit.project.timeline import read_timeline
 from reelskit.sound.levels import STEPS_PER_S, loud_places, measure
 from reelskit.sound.loudness import analyse
 from reelskit.standards import FILL_BRIGHTNESS, KERNING_RESERVE, LAYOUT_SIZE
-from support import ROOT, load_script
+from support import ROOT, load_script, movements
 from test_motion_timeline import MISTAKES, SEQUENCES
 
 easing_curves = load_script("easing_curves")
@@ -1546,12 +1548,13 @@ class ClipTests(LiveTestCase):
         clips = [self.video(f"{name}.mp4", filters, source=source) for name, filters in kinds.items()]
         tags = [probe(self.root / clip)["video"].get("color_transfer") for clip in clips]
         self.assertEqual(tags, [None, None, "arib-std-b67", "smpte2084"])
-        self.film(*({"start": index, "end": index + 1, "clip": {"file": clip}} for index, clip in enumerate(clips)))
+        shown = [{"file": clip, "stabilize": steady} for steady in (False, True) for clip in clips]
+        self.film(*({"start": index, "end": index + 1, "clip": clip} for index, clip in enumerate(shown)))
         film = self.render()[1]
         points = [(540, 240 + 480 * row) for row in range(4)]
         exact = PaletteTestCase.TOLERANCE
         mapped = self.LIBPLACEBO_TOLERANCE if libplacebo.is_usable() else exact
-        for index, (clip, tolerance) in enumerate(zip(clips, (exact, exact, mapped, mapped), strict=True)):
+        for index, (clip, tolerance) in enumerate(zip(shown, (exact, exact, mapped, mapped) * 2, strict=True)):
             for name, color in zip(self.COLORS, shown_colors(film, index + 0.5, points), strict=True):
                 with self.subTest(clip=clip, expected=name, shown=color):
                     distance = max(abs(a - b) for a, b in zip(color, bytes.fromhex(name[1:]), strict=True))
@@ -1596,6 +1599,36 @@ class ClipTests(LiveTestCase):
         heard = [index / 100 for index, beep in enumerate(beeping) if beep and not beeping[index - 1]]
         for start, beep in zip(starts, heard, strict=True):
             self.assertAlmostEqual(beep, start + 0.35, delta=0.02)
+
+    def test_shaky_clip_is_steady_and_measured_once(self) -> None:
+        file = shaky_clip(self.root / "work/assets/video/drżące ujęcie.mp4").relative_to(self.root).as_posix()
+        shake = []
+        for value in (False, True):
+            self.film({"start": 0, "end": 3, "clip": {"file": file, "stabilize": value}})
+            output, film = self.render()
+            shake.append(restlessness(film))
+            self.assertEqual(f"[OK] {file}: stabilized, zoom " in output, value, output)
+        self.assertLess(shake[1], shake[0] / 5, shake)
+        cache = self.root / stabilize.CACHE
+        (saved,) = cache.iterdir()
+        state = saved.stat()
+        self.film({"start": 0, "end": 3, "clip": {"file": file, "stabilize": 0.2}})
+        self.reels("frames", self.project, "--at", "1")
+        self.assertEqual([entry.stat().st_mtime_ns for entry in cache.iterdir()], [state.st_mtime_ns])
+
+    def test_planned_zoom_leaves_no_empty_border(self) -> None:
+        path = [(35 * math.sin(n * 1.9), 25 * math.sin(n * 2.3), 0.03 * math.sin(n * 1.3)) for n in range(31)]
+        planned = stabilize.plan(movements(path), (540, 960), 30, 1)
+        self.assertGreater(planned.zoom, 0.1)
+        black = f"{','.join(stabilize.transform('moves.trf'))}:crop=black,format=gray"
+        for moves, has_border in ((planned, False), (replace(planned, visible=1), True)):
+            moves.save(self.root / "moves.trf")
+            source = ("-f", "lavfi", "-i", "color=white:s=540x960:r=30:d=1", "-vf", black)
+            made = run("ffmpeg", "-v", "error", "-y", *source, "-c:v", "ffv1", "white.mkv", cwd=self.root)
+            self.assertEqual(made.returncode, 0, made.stderr)
+            darkest = [min(picture) for picture in raw_pictures(self.root / "white.mkv", (540, 960))]
+            with self.subTest(has_border=has_border):
+                self.assertEqual(min(darkest) < 200, has_border, darkest)
 
     def talk(self, name: str, sound: str) -> str:
         """Make a gray clip of 4 s with sound."""
@@ -2683,6 +2716,20 @@ class ClipFilmTests(LiveTestCase):
                 self.reels("cover", self.project, "--at", "0.2", "--size", "720p", "--out", cover)
                 self.assertAlmostEqual(raw_picture(cover, 0, (1, 1), "1:1:iw/2:ih/2")[0], 230, delta=12)
 
+    def test_shaky_clip_is_steady_and_a_preview_shows_the_picture_of_the_film(self) -> None:
+        shaky_clip(self.assets / "hand.mp4")
+        shake = []
+        for options in ("{}", "{ stabilize: true }"):
+            self.write_film("hand.mp4", 3, options)
+            output = self.reels("render", self.project, "--quality", "draft", "--size", "720p", "--workers", "2")
+            shake.append(restlessness(self.project / "out/clips.mp4"))
+        self.assertLess(shake[1], shake[0] / 5, shake)
+        self.assertRegex(output, r'\[OK\] clip\("\.\./assets/hand\.mp4"\): stabilized, zoom \d+%')
+        cover = self.root / "cover.png"
+        self.reels("cover", self.project, "--at", "1", "--size", "720p", "--out", cover)
+        self.assertLess(picture_distance((cover, 0), (self.project / "out/clips.mp4", 1)), 2)
+        self.assertEqual(len(list((self.root / stabilize.CACHE).iterdir())), 1)
+
     def test_unusable_clips_are_explained(self) -> None:
         numbered_clip(self.assets / "numbers.mp4", 2)
         self.write("work/projects/clips/assets/broken.mp4", "not a video")
@@ -2702,6 +2749,7 @@ class ClipFilmTests(LiveTestCase):
                 "is too short: the film needs it up to 2.53 s, but the video ends at 2.00",
             ),
             ("numbers.mp4", "{ speed: 0 }", "", "speed must be a number above 0"),
+            ("numbers.mp4", "{ stabilize: 2 }", "", "stabilize must be true, false or a number from 0 to 1"),
             ("numbers.mp4", "{ speed: 0.5 }", "if (t > 1) throw new Error('late scene');", "late scene"),
         ):
             with self.subTest(expected=expected):

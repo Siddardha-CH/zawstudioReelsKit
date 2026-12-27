@@ -11,6 +11,7 @@ from pathlib import Path
 
 from reelskit import ci
 from reelskit.film.hyperframes import INSTALL, PROGRAM
+from reelskit.film.stabilize import FILTERS as STABILIZE_FILTERS
 from reelskit.motion.camera import CHROMIUM_FIX, NOT_INSTALLED
 from reelskit.motion.render import PACKAGES, packages_fix
 from reelskit.project import workspace
@@ -71,6 +72,14 @@ def check_ffmpeg(system: str) -> Finding:
     return Finding("ffmpeg", not missing, message, FFMPEG_FIX[system])
 
 
+def check_stabilizing(system: str) -> Finding:
+    """Look for the filters that only a stabilized clip needs. Not every build of ffmpeg has them."""
+    available = _listed("filters") if shutil.which("ffmpeg") else set()
+    missing = [name for name in STABILIZE_FILTERS if name not in available]
+    message = f"ffmpeg has no {' and '.join(missing)}" if missing else "ffmpeg can steady shaky clips"
+    return Finding("stabilize", not missing, message, FFMPEG_FIX[system], optional=True)
+
+
 def check_work_folder(root: Path) -> Finding:
     folder = root / workspace.WORK
     try:
@@ -120,6 +129,7 @@ def examine(root: Path) -> list[Finding]:
     return [
         check_python(system),
         check_ffmpeg(system),
+        check_stabilizing(system),
         check_work_folder(root),
         check_packages(),
         check_chromium(system),
