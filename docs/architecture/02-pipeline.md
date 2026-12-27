@@ -636,6 +636,7 @@ A composition is drawn by [HyperFrames](03-providers.md#hyperframes-optional-tes
 It takes the options of `reels frames` and saves the same file. It never renders the film, and Ctrl+C ends it.
 
 - It notices every file that the film can use: the project, the shared files that it names, the theme of the brand and the file of `--params`. Results in `out/`, hidden files and the file of `--out` do not count.
+- A file that the code names and that is still missing outside of the project is noticed up to 5 seconds after it is saved.
 - It waits until nothing has changed for half a second, so several files that are saved together count once. A change during the work on a sheet of `motion.json` stops that sheet, and the next one starts.
 - A mistake is printed, the last good sheet stays, and the next saved change starts a new check.
 - For `motion.json` the browser stays open, and every sheet gets a new page. It starts again only when `allow_network` changes.

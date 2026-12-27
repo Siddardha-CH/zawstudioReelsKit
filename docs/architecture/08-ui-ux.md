@@ -146,7 +146,8 @@ reels check work/projects/my-film --json
 - Compare the `code`, never the `text`. A text can be improved in any release, a code stays the same. It also does not depend on a
   caption, a name or an error of another program inside the text.
 - The exit codes are the same as without the option. The object is also printed for a wrong argument, an error and Ctrl+C.
-- The object comes at the end of the command. `reels webhook serve --json` prints it when the receiver stops.
+- The object comes at the end of the command. `reels webhook serve --json` prints it when the receiver stops, and
+  `reels watch --json` after Ctrl+C, with the messages of every check until then.
 - Standard output holds nothing but the object, and failures and warnings are in it too. What other programs print, for example a tool
   that `score.py` starts, goes to standard error, together with the traceback of an unexpected error.
 - Characters outside ASCII are escaped (`\u017c`), so the object is read correctly in every terminal. Windows paths keep their backslashes.
