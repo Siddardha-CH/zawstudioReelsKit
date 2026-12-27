@@ -189,6 +189,7 @@ class MissingFileTests(unittest.TestCase):
             self.emit("requestfailed", self.ask("https://example.com/cut.js"))
 
         self.page.goto.side_effect = load
+        self.page.evaluate.return_value = "the page needs a player"
         with self.assertRaises(MotionError) as error:
             self.camera()
         self.assertEqual(
@@ -203,6 +204,7 @@ class MissingFileTests(unittest.TestCase):
                 "cannot load https://example.com/logo.svg (status 403)",
                 "cannot load none.woff2 (status 404)",
                 "https://example.com/cut.js: net::ERR_ABORTED",
+                "the page needs a player",
             ],
         )
         self.page.wait_for_function.assert_not_called()

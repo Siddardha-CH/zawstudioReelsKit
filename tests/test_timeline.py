@@ -109,11 +109,14 @@ class TimelineTests(unittest.TestCase):
     def test_changed_file_outside_the_project_makes_its_part_of_the_film_old(self) -> None:
         self.save("out/reel.mp4", age=50)
         self.save(
-            "film/index.html", 100, "<img src='/work/assets/photo.png'><script>clip('/work/assets/walk.mp4')</script>"
+            "film/index.html",
+            100,
+            "<img src='/work/assets/photo.png'><script>clip('/work/assets/walk.mp4', '/work/assets/a.lottie')</script>",
         )
         self.save("film/score.py", 100, 'SONG = "work/assets/song.wav"')
         for name, old_sound, old_picture in (
             ("photo.png", False, True),
+            ("a.lottie", False, True),
             ("song.wav", True, False),
             ("walk.mp4", True, True),
             ("other.png", False, False),

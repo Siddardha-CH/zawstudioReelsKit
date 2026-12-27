@@ -34,6 +34,10 @@ _READY = """limit => Promise.race([
   Promise.resolve(window.film.ready).then(() => true),
   new Promise((resolve) => setTimeout(resolve, limit, false)),
 ])"""
+_REASON = """limit => Promise.race([
+  Promise.resolve(window.film?.ready).then(() => '', (error) => error?.message ?? String(error)),
+  new Promise((resolve) => setTimeout(resolve, limit, '')),
+])"""
 _DRAW_CLIPS = _READY.replace("window.film.ready", "window.filmClips.draw()")
 _BROWSER_ARGS = ["--ignore-gpu-blocklist", "--force-color-profile=srgb"]
 _WINDOWS_GPU_ARGS = ["--use-angle=d3d11", "--enable-gpu"]
@@ -137,6 +141,7 @@ class Camera:
         self._page.on("requestfinished", self._open_requests.discard)
         self._page.on("requestfailed", self._open_requests.discard)
         self._load(url)
+        self._hear_page()
         self._require_files("the film page did not start")
         try:
             self._page.wait_for_function("window.film !== undefined || window.filmFailed", timeout=START_TIMEOUT_MS)
@@ -171,14 +176,27 @@ class Camera:
             if posixpath.basename(path) != "favicon.ico" and message not in self.errors:
                 self.errors.append(message)
 
-    def _require_files(self, failure: str) -> None:
-        """Stop when the page reported an error. Requests without an answer yet get a moment, but only once."""
+    def _wait_for_answers(self) -> None:
+        """Give the requests without an answer a moment, but only once."""
         deadline = monotonic() + ANSWER_TIMEOUT_MS / 1000
         while self._unanswered and monotonic() < deadline:
             self._page.wait_for_timeout(ANSWER_PAUSE_MS)
         self._unanswered.clear()
+
+    def _require_files(self, failure: str) -> None:
+        """Stop when the page reported an error."""
+        self._wait_for_answers()
         if errors := self._explain():
             raise MotionError(f"{failure}: {errors}")
+
+    def _hear_page(self) -> None:
+        """Give the page time for its own message about a missing file, which says more than the status."""
+        self._wait_for_answers()
+        if not self.errors or self._network.problem():
+            return
+        reason = self._page.evaluate(_REASON, ANSWER_TIMEOUT_MS)
+        if reason and not any(reason in known for known in self.errors):
+            self.errors.append(reason)
 
     def _explain(self) -> str:
         """Join the errors. The browser reports a missing font or style twice, by its status and as a failed request.

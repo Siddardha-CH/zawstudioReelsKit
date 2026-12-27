@@ -11,6 +11,7 @@ import sys
 import threading
 import time
 import unittest
+import zipfile
 from base64 import b64decode
 from bisect import bisect_right
 from collections.abc import Callable
@@ -540,6 +541,56 @@ CLIP_WITH_TEXT_STYLE = """
 .card img { height: 560px; }
 .card p { margin: 0; font: 40px/60px sans-serif; }
 """
+LOTTIE_PLAYER = """
+export class DotLottie extends EventTarget {
+  static setWasmUrl(url) { DotLottie.file = url; }
+  static async preload() {
+    const answer = await fetch(DotLottie.file);
+    if (answer.ok) return;
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    throw new Error('no wasm file');
+  }
+  constructor({ canvas, data }) {
+    super();
+    this.paper = canvas.getContext('2d');
+    const text = typeof data === 'string' ? data : new TextDecoder().decode(data);
+    const found = text.match(/{"fr".*?]}/s);
+    this.isLoaded = Boolean(found);
+    this.totalFrames = found ? JSON.parse(found[0]).op : 0;
+    this.duration = found ? this.totalFrames / JSON.parse(found[0]).fr : 0;
+    setTimeout(() => this.dispatchEvent(new Event('ready')), 50);
+  }
+  resize() {}
+  setFrame(frame) {
+    if (frame > this.totalFrames - 1) return;
+    const { width, height } = this.paper.canvas;
+    this.paper.clearRect(0, 0, width, height);
+    this.paper.fillStyle = '#fff';
+    this.paper.fillRect((frame / this.totalFrames) * width, 0, width / 8, height);
+    for (let y = 0; y < 100; y += 10) this.paper.fillRect(0, y, width, 1);
+  }
+}
+"""
+LOTTIE_FILM = """
+import { createFilm, el, lottie } from 'motion';
+
+const stage = document.getElementById('stage');
+const play = [['icon.json', { at: 0.2, speed: 0.5 }], ['icon.lottie', { speed: 2, loop: true }]].map(
+  ([file, options]) => lottie(el(stage, 'div.icon'), `../assets/${file}`, options),
+);
+createFilm({ duration: 3, scenes: [], always: (t) => play.forEach((show) => show(t)) });
+"""
+LOTTIE_MESSAGE = """async ([file, options]) => {
+  const { createFilm, lottie } = await import('motion');
+  try {
+    lottie(document.body, file, options);
+    createFilm({ duration: 3, scenes: [] });
+    await film.ready;
+    return 'no mistake';
+  } catch (error) {
+    return error.message;
+  }
+}"""
 STOPPED_CUT = STOPPED_RENDER.replace(
     'Path(tempfile.gettempdir()).glob("reels-*/*.mp4")', 'Path(".").glob("work/projects/*/.cache/clips/*/0/*.jpg")'
 )
@@ -2437,6 +2488,96 @@ class FilmNetworkTests(LiveTestCase):
         self.assertIn(f"blocked {other}/data.json (save it next to the film page). Or allow it", output)
         self.assertIn(f'"allow_network": ["{server}", "{other}"]', output)
         self.assertEqual(asked, [])
+
+
+class LottieFilmTests(LiveTestCase):
+    """A small player replaces dotlottie-web. It draws a box that moves from the left to the right edge of the canvas
+    and lines with the height of one pixel, which show a change of the canvas size.
+
+    Like the real player, it leaves the canvas as it is when the frame is after the last one.
+    """
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.reels("init", "icons")
+        self.project = self.root / "work/projects/icons"
+        self.assets, self.player = self.project / "assets", self.project / "film/vendor/dotlottie-web"
+        self.write("work/projects/icons/film/vendor/dotlottie-web/index.js", LOTTIE_PLAYER)
+        self.write("work/projects/icons/film/vendor/dotlottie-web/dotlottie-player.wasm", "")
+        self.write(
+            "work/projects/icons/film/style.css", "body { margin: 0; background: #000; } .icon { height: 960px; }"
+        )
+        self.write("work/projects/icons/film/film.js", LOTTIE_FILM)
+        self.page = "work/projects/icons/film/index.html"
+        self.write("work/projects/icons/data/motion.json", {"page": self.page, "duration": 3, "samples": 4})
+        animation = {"fr": 25, "ip": 0, "op": 25, "layers": []}
+        self.write("work/projects/icons/assets/icon.json", animation)
+        with zipfile.ZipFile(self.assets / "icon.lottie", "w") as packed:
+            packed.writestr("animations/icon.json", json.dumps(animation))
+
+    def render(self, name: str, *options: str) -> list[bytes]:
+        """Return the first and the last row of every frame in the first 0.9 s."""
+        out = self.root / f"{name}.mp4"
+        self.reels("render", self.project, *options, "--to", "0.9", "--size", "720p", "--skip-loudness", "--out", out)
+        return raw_pictures(out, (720, 2))
+
+    def test_speed_is_the_same_at_30_and_60_fps(self) -> None:
+        for fps in (30, 60):
+            pictures = self.render(str(fps), "--quality", "draft", "--fps", str(fps), "--workers", "2")
+            self.assertEqual(len(pictures), fps * 0.9)
+            for frame, picture in enumerate(pictures):
+                moment = frame / fps
+                places = (max(0, moment - 0.2) * 0.5, min(moment * 2 % 1, 24 / 25))
+                for row, place in enumerate(places):
+                    white = [x for x, value in enumerate(picture[720 * row :][:720]) if value > 127]
+                    with self.subTest(fps=fps, frame=frame, row=row):
+                        self.assertAlmostEqual(white[0], place * 720, delta=2)
+                        self.assertAlmostEqual(white[-1], min(719, (place + 1 / 8) * 720), delta=2)
+
+    def test_blurred_film_is_the_same_with_any_number_of_workers(self) -> None:
+        one, two = (self.render(workers, "--workers", workers) for workers in ("1", "2"))
+        self.assertEqual((self.root / "1.mp4").read_bytes(), (self.root / "2.mp4").read_bytes())
+        self.assertEqual(len(one), len(two))
+        resting, moving = one[3][:720], one[9][720:]
+        self.assertLess(sum(20 < value < 235 for value in resting), 6)
+        self.assertGreater(sum(20 < value < 235 for value in moving), 12, "no motion blur")
+
+    def message(self, page: Any, file: str, options: dict[str, int]) -> str:
+        page.reload()
+        return str(page.evaluate(LOTTIE_MESSAGE, [f"../assets/{file}", options]))
+
+    def test_missing_and_damaged_files_are_named(self) -> None:
+        from playwright.sync_api import sync_playwright
+
+        (self.assets / "cut.lottie").write_bytes((self.assets / "icon.lottie").read_bytes()[:40])
+        self.write("work/projects/icons/assets/cut.json", '{"fr": 25, "ip": 0,')
+        self.write("work/projects/icons/assets/data.json", {"title": "Hello"})
+        picture = {"fr": 25, "ip": 0, "op": 25, "layers": [], "assets": [{"u": "images/", "p": "sun.png", "e": 0}]}
+        self.write("work/projects/icons/assets/picture.json", picture)
+        damaged = "the file is damaged or is not a Lottie animation"
+        with serve(self.root, MotionSpec(self.page, 3)) as base, sync_playwright() as playwright:
+            page = playwright.chromium.launch().new_page()
+            page.goto(f"{base}/{self.page}")
+            for file, options, expected in (
+                ("cut.lottie", {}, damaged),
+                ("cut.json", {}, damaged),
+                ("data.json", {}, damaged),
+                ("picture.json", {}, "it needs the separate file sun.png, so export it with the pictures inside"),
+                ("icon.json", {"speed": 0}, "speed must be a number above 0, for example 0.5 or 2"),
+            ):
+                with self.subTest(file=file):
+                    self.assertEqual(self.message(page, file, options), f'lottie("../assets/{file}"): {expected}')
+        self.write("work/projects/icons/film/film.js", LOTTIE_FILM.replace("icon.lottie", "gone.lottie"))
+        output = self.reels("frames", self.project, "--at", "0.5", code=2)
+        self.assertIn('lottie("../assets/gone.lottie"): cannot load the file (status 404)', output)
+
+    def test_missing_player_is_explained(self) -> None:
+        for name, reason in (("dotlottie-player.wasm", "no wasm file"), ("index.js", "Failed to fetch")):
+            (self.player / name).unlink()
+            with self.subTest(name=name):
+                output = self.reels("frames", self.project, "--at", "0.5", code=2)
+                self.assertIn("Take index.js and dotlottie-player.wasm from the folder dist of the npm", output)
+                self.assertIn(f"put them into work/projects/icons/film/vendor/dotlottie-web/ ({reason}", output)
 
 
 class ClipFilmTests(LiveTestCase):

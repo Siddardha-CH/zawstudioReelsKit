@@ -16,7 +16,7 @@ work/
     .cache/            pictures of video clips, only during a render
   assets/              files shared by all reels
     manifest.json      list with licenses and sums
-    brand/ fonts/ music/ photos/ video/ copy/
+    animations/ brand/ fonts/ music/ photos/ video/ copy/
     brand/theme.json   colors, fonts, sizes and logos of the brand
   analytics/           events.jsonl
 ```
@@ -50,10 +50,10 @@ where `reels` runs, so for a folder outside of it the message after `init` names
 | Field | Rule |
 |---|---|
 | `id` | unique; `scan` adds the file type or a number when two files share a name, and never changes an id you already have, also when the file moves |
-| `kind` | `brand`, `font`, `music`, `photo`, `video` or `copy` |
+| `kind` | `animation`, `brand`, `font`, `music`, `photo`, `video` or `copy` |
 | `path` | relative, without `..` or a drive |
 | `sha256` | sum of the file, compared on every check |
-| `license` | required for `font`, `music`, `photo` and `video` |
+| `license` | required for `animation`, `font`, `music`, `photo` and `video` |
 | `source` | where the file comes from |
 | `author` | optional, but `reels credits` needs it for a license such as CC BY |
 | `title` | optional; without it `reels credits` uses the file name |
@@ -61,7 +61,7 @@ where `reels` runs, so for a folder outside of it the message after `init` names
 ## Adding a file
 
 1. Put the file in the folder of its kind.
-2. Run `reels assets scan` to build the entries with their sums. It reads only the six folders above. A file anywhere
+2. Run `reels assets scan` to build the entries with their sums. It reads only the seven folders above. A file anywhere
    else, such as `pictures/a.png` or `loose.png`, gets no entry, and a `[WARN]` line says where to move it.
 3. Fill in `license` and `source`, and add `author` when the license asks for a credit.
 4. Run `reels assets verify` or `reels ci`.
@@ -177,7 +177,7 @@ gives no warning. The check reads only the files of the project, not a styleshee
 
 ## Credits of a film
 
-`reels credits work/projects/<slug>` lists the pictures, videos, sounds and fonts that the film really uses, with their licenses from the manifest.
+`reels credits work/projects/<slug>` lists the pictures, animations, videos, sounds and fonts that the film really uses, with their licenses from the manifest.
 It prints one line for the post and a list of all files, and `--out work/projects/<slug>/out/credits.txt` also saves them.
 
 ```text
@@ -259,7 +259,7 @@ For projects in another folder add `--projects-root <folder>`, the same option a
   and a name that is written only in a type that is not searched, such as `.ts`.
 - A `[WARN]` names each file that is not saved as UTF-8, because special letters in it cannot be read.
 - Links to other folders are not followed. A `[WARN]` names each one, because assets that are used only behind it look unused.
-- SVG and HEIC pictures, videos, music and fonts are compared only by their sum. ffmpeg cannot read some pictures, such as an animated WebP, and a `[WARN]` names them.
+- SVG and HEIC pictures, animations, videos, music and fonts are compared only by their sum. ffmpeg cannot read some pictures, such as an animated WebP, and a `[WARN]` names them.
 - Without ffmpeg the report works, but it has no list of pictures that look the same.
 
 Two pictures look the same when they share 90 % of their edges (`SIMILAR_PICTURE_SHARE` in `standards.py`) in a small copy of 17 x 17 pixels.
@@ -275,5 +275,6 @@ A cropped picture and a picture that is almost empty are not found, and two shad
 ## Licenses
 
 - Fonts: prefer the OFL. System fonts such as Arial and Calibri have a Microsoft license and must not reach the repository.
+- Animations: a free Lottie file has terms too, so save its license and its page before you use it.
 - Music and photos: you need the right to publish on the platforms. "Free to download" is not enough.
 - Client material: only with the client's consent and without personal data in the manifest.

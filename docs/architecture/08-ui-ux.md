@@ -437,7 +437,7 @@ A new command needs no code for this, because every message that it prints with 
 | `assets.entry_removed` | `removed the old entry of music/song.wav (license: CC0), another entry has this file now` |
 | `assets.not_found` | `the scan did not find music/song.wav, and no new file has the same content. Its entry stays in manifest.json (license: CC0): put the file back or delete the entry` |
 | `assets.wrong_folder` | `skipped song.wav, move it to music/` |
-| `assets.no_entry` | `1 file has no entry, because the scan reads only brand/, copy/, fonts/, music/, photos/ and video/` |
+| `assets.no_entry` | `1 file has no entry, because the scan reads only animations/, brand/, copy/, fonts/, music/, photos/ and video/` |
 | `assets.path` | `asset path is not allowed: ../song.wav` |
 | `assets.duplicate` | `song: duplicate id` |
 | `assets.kind` | `song: unknown kind 'melody'` |

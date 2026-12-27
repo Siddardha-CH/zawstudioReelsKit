@@ -39,7 +39,7 @@ export function clip(parent, file, { at = 0, from = 0, duration = Infinity, spee
   };
 }
 
-const address = (file) => new URL(file.split('/').map(encodeURIComponent).join('/'), document.baseURI).pathname;
+export const address = (file) => new URL(file.split('/').map(encodeURIComponent).join('/'), document.baseURI).pathname;
 
 async function load(item, index) {
   if (item.frame !== frame || item.picture < 0 || item.picture === item.loaded) return;

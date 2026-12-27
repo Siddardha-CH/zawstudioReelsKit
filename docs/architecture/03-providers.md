@@ -187,6 +187,57 @@ so `play(Math.min(t, 2))` freezes the picture after two seconds.
 But browsers do not have to support any codec, and the [Chromium of Playwright](https://playwright.dev/python/docs/browsers) has fewer of them than Google Chrome (checked 2026-12-25).
 The kit needs `ffmpeg` anyway, and `ffmpeg` treats codecs, rotation and HDR the same way on every computer and needs no extra library in the page.
 
+### Lottie animations in the film
+
+`lottie(parent, file, { at, speed, loop })` plays an animation in the [Lottie](https://lottie.github.io/) format, for example an icon from a designer.
+It is drawn from shapes for every frame, so it stays sharp at 4K, keeps its transparency and gets motion blur.
+
+```js
+import { createFilm, el, lottie } from 'motion';
+
+const icon = el(document.getElementById('stage'), 'div.icon');
+const play = lottie(icon, '../assets/check.lottie', { at: 1.2, speed: 1.5 });
+createFilm({ duration: 6, scenes: [], always: play });
+```
+
+| Value | Meaning | Default |
+|---|---|---|
+| `parent` | element with a set size, one for each animation. The animation fits into it, and CSS for `canvas.lottie` can change that | |
+| `file` | `.lottie` or `.json`, as a path from the folder of the film page, or from the repository root when it starts with `/` | |
+| `at` | second of the film at which the animation starts. In a scene that passes `local`, it is counted from the start of the scene | `0` |
+| `speed` | `0.5` is half as fast, `2` is twice as fast | `1` |
+| `loop` | `true` plays it again and again | `false` |
+
+Create the animations before `createFilm`, and call the returned function in `update` or `always`. Before `at` you see the first frame, and after the end the last one.
+
+**The player.** The kit does not contain a Lottie player, and a film page has no internet access. Take two files from the folder `dist`
+of the npm package [`@lottiefiles/dotlottie-web`](https://github.com/LottieFiles/dotlottie-web) and put them next to the film page:
+
+```text
+film/index.html
+film/vendor/dotlottie-web/index.js
+film/vendor/dotlottie-web/dotlottie-player.wasm
+```
+
+`npm pack @lottiefiles/dotlottie-web` downloads the package as one archive. Its license is [MIT](https://github.com/LottieFiles/dotlottie-web/blob/main/LICENSE) (checked 2026-12-26).
+Without these files the render stops and names the folder. The file `dotlottie-player.simd.wasm` is not used, because it draws some pixels in a slightly different way.
+
+- **Speed.** The frame comes from the time of the film and the frame rate in the animation file. So a film with 30 fps and one with 60 fps show the same speed,
+  and the samples of motion blur show the moments between two frames.
+- **Same frame every time.** The frame does not depend on the frames before it, and the kit waits until the animation is loaded and drawn.
+- **Sharp edges.** The animation gets one pixel for each pixel of the film. When `transform: scale()` makes it larger, it becomes soft. So give the element its largest size and scale it down for the smaller moments.
+- **Rounding.** A time is rounded to 1/100 of a frame of the animation, because the player skips very small steps.
+- **Pictures** must be inside the file. A `.json` that names separate picture files stops the render.
+- **Texts** that are not shapes are drawn with a font of the player and not with the font of the design. Convert them to shapes before the export.
+- **Clear errors.** A missing or damaged file stops the command before the first frame and is named in the message.
+- **Assets.** In `work/assets/` such files have the folder `animations/` and the kind `animation`, which needs a license, see [Shared assets](09-store-assets.md).
+  Many free files of LottieFiles have the [Lottie Simple License](https://lottiefiles.com/page/license), which allows commercial use (checked 2026-12-26). Read the terms of each file.
+- The sound in a `.lottie` file, its themes and its state machines are not used.
+
+Tested by hand with version 0.85.0: films with one worker and with three were identical to the byte, and the animation was at the same place in films with 30 and 60 fps.
+
+**Why not a video?** A video of the animation has a fixed size, so it is soft at 4K, and an MP4 file with H.264 has no transparency.
+
 ## `hyperframes` (optional, tested)
 
 Renders films made with [HyperFrames](https://github.com/heygen-com/hyperframes) (HTML and GSAP). `data/film.json` only points to the page:

@@ -42,6 +42,7 @@ Goal: a film where everything has weight, depth and a reason to move.
    | `sequence(parts)` | start and end of named parts, so one new length moves all later ones |
    | `stagger(count, { each, from })` | delays of a list, grid or letters from the start, end, center or in a random order |
    | `clip(parent, file, { at, from, duration, speed })` | a video inside the film, see `docs/architecture/03-providers.md` |
+   | `lottie(parent, file, { at, speed, loop })` | a `.lottie` or `.json` animation from a designer. The user adds the player, see `docs/architecture/03-providers.md` |
 
    Keep the parts in `data/timeline.json` when the score needs the same times, as `docs/architecture/02-pipeline.md` shows.
 

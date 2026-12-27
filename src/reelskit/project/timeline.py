@@ -28,7 +28,9 @@ from reelskit.sound.levels import Hit, Levels, find_hits, measure
 
 SCENE_CHANGE_SCORE = 10
 SOUND_TYPES = FILE_TYPES[("music",)] | {".py"}
-PICTURE_TYPES = FILE_TYPES[("photos", "brand")] | FILE_TYPES[("fonts",)] | WEB_TYPES
+PICTURE_TYPES = WEB_TYPES.union(
+    *(FILE_TYPES[folders] for folders in (("photos", "brand"), ("fonts",), ("animations",)))
+)
 _CHANGE = re.compile(r"^lavfi\.scd\.time=(\S+)$", re.MULTILINE)
 
 

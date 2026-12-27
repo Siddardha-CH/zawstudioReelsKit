@@ -12,12 +12,13 @@ from typing import Any, NamedTuple
 from reelskit.delivery.loop_preview import is_loop_preview
 from reelskit.schema import SpecError, read_object
 
-KINDS = frozenset({"brand", "font", "music", "photo", "video", "copy"})
-LICENSE_REQUIRED = frozenset({"font", "music", "photo", "video"})
-FOLDERS = {"font": "fonts", "photo": "photos"}
+KINDS = frozenset({"animation", "brand", "font", "music", "photo", "video", "copy"})
+LICENSE_REQUIRED = frozenset({"animation", "font", "music", "photo", "video"})
+FOLDERS = {"animation": "animations", "font": "fonts", "photo": "photos"}
 MANIFEST_NAME = "manifest.json"
 IGNORED_FILES = frozenset({"thumbs.db", "desktop.ini", "theme.json"})
 FILE_TYPES = {
+    ("animations",): frozenset({".lottie"}),
     ("fonts",): frozenset({".otf", ".ttf", ".woff", ".woff2"}),
     ("music",): frozenset({".aac", ".flac", ".m4a", ".mp3", ".ogg", ".wav"}),
     ("photos", "brand"): frozenset({".avif", ".gif", ".heic", ".jpeg", ".jpg", ".png", ".svg", ".webp"}),

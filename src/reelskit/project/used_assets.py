@@ -15,6 +15,7 @@ from urllib.parse import unquote
 
 from reelskit.project import theme
 from reelskit.project.assets import FILE_TYPES, MANIFEST_NAME
+from reelskit.project.lottie_files import is_lottie
 from reelskit.project.workspace import THEME
 from reelskit.schema import SCHEMA_FIELD, SpecError, read_object
 
@@ -186,6 +187,9 @@ def used_assets(film: Path, root: Path) -> UsedAssets:
                 unresolved.append((_from_root(source, root), name))
                 continue
             file = link.resolve()
+            if is_lottie(file):
+                files[file] = None
+                continue
             kind = file.suffix.lower()
             if kind in MEDIA_TYPES:
                 files[file] = None

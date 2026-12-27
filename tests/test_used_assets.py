@@ -219,6 +219,17 @@ class UsedAssetsTests(unittest.TestCase):
         found = self.page_files("<script>fetch('data/pictures.json')</script>")
         self.assertEqual(found, ["reel/film/img/near page.png", "reel/film/data/near data.png"])
 
+    def test_an_animation_is_an_asset_and_its_names_are_not_followed(self) -> None:
+        self.add("reel/film/icon.lottie", "reel/film/img/layer.png")
+        texts = {"fr": 30, "ip": 0, "op": 60, "layers": [{"nm": "logo.ai"}, {"nm": "img/layer.png"}, {"nm": "old.png"}]}
+        found = self.page_files(
+            '<script src="film.js"></script>',
+            film_js="lottie(a, 'icon.lottie'); lottie(b, 'star.json'); fetch('data.json')",
+            star_json=json.dumps(texts),
+            data_json='["img/layer.png"]',
+        )
+        self.assertEqual(sorted(found), ["reel/film/icon.lottie", "reel/film/img/layer.png", "reel/film/star.json"])
+
     def test_the_score_names_files_from_the_root_or_next_to_itself(self) -> None:
         self.add("music/beat.wav", "reel/film/hit.wav", "old.wav")
         self.write(PAGE, "<p>film</p>")
