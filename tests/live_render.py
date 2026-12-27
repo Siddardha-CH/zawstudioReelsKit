@@ -306,7 +306,11 @@ const clip = document.getElementById('clip');
 window.film = {
   duration: 3,
   ready: new Promise((resolve) => clip.addEventListener('loadeddata', resolve, { once: true })),
-  seek(time) { clip.currentTime = time * 6; },
+  seek(time) {
+    // A new move in every frame would restart the seek each time, and the browser would never show its picture.
+    const moment = time < 1 ? 0.5 : 15.5;
+    if (clip.currentTime !== moment) clip.currentTime = moment;
+  },
 };
 </script></body></html>
 """
@@ -2549,8 +2553,8 @@ class MotionFilmTests(LiveTestCase):
         self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 3})
         self.reels("render", self.project, "--quality", "draft", "--size", "720p", "--workers", "1")
         out = self.project / "out/motion.mp4"
-        # The film moves 6 s of the clip per second, so the square comes and goes. On master the video stays at 0 s.
-        shades = [raw_picture(out, 0.05 + step / 10, (720, 1280))[100 * 720 + 100] for step in range(20)]
+        # After 1 s the film moves to 15.5 s of the clip, where the square is gone. Without ranges it stays at 0 s.
+        shades = [raw_picture(out, 0.05 + step / 10, (720, 1280))[100 * 720 + 100] for step in range(28)]
         self.assertTrue(any(shade > 200 for shade in shades) and any(shade < 120 for shade in shades), shades)
 
     def test_review_sheet_has_every_requested_frame(self) -> None:
