@@ -29,7 +29,7 @@ def _refusal(film: Path) -> PermissionError:
     return PermissionError(f"cannot replace {film}: {advice}")
 
 
-def _require_replaceable(film: Path) -> None:
+def require_replaceable(film: Path) -> None:
     """Refuse a protected or open film before a long render. Renaming a file to itself changes nothing."""
     if not os.access(film, os.W_OK):
         raise _refusal(film)
@@ -52,7 +52,7 @@ def replacing(out: Path) -> Iterator[Path]:
     film = out.resolve()
     film.parent.mkdir(parents=True, exist_ok=True)
     if film.exists():
-        _require_replaceable(film)
+        require_replaceable(film)
     unfinished = film.with_name(f".{film.stem}-{uuid4().hex[:8]}{film.suffix}")
     try:
         yield unfinished

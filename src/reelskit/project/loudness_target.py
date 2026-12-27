@@ -7,6 +7,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+from reelskit.delivery.profiles import Platform
 from reelskit.delivery.settings import engine_file, read_json, target_platform
 from reelskit.film import spec as film
 from reelskit.film.spec import FilmSpec
@@ -34,14 +35,17 @@ def _settings(project: Path) -> dict[str, Any]:
     return config
 
 
-def loudness_target(project: Path) -> LoudnessTarget:
-    """Take the target from the film file, ``reel.json``, the platform or the default, in this order."""
-    path = engine_file(project)
-    return _first_of(_settings(project), (_load(path).chosen_lufs, f"from {path.name}") if path else (None, ""))
+def loudness_target(project: Path, chosen: Platform | None = None) -> LoudnessTarget:
+    """Take the target from the film file, ``reel.json``, the platform or the default, in this order.
+
+    ``chosen`` is a platform that takes the place of the one of the project.
+    """
+    path, config = engine_file(project), _settings(project)
+    film_file = (_load(path).chosen_lufs, f"from {path.name}") if path else (None, "")
+    return _first_of(config, chosen or target_platform(config), film_file)
 
 
-def _first_of(config: dict[str, Any], film_file: tuple[float | None, str]) -> LoudnessTarget:
-    platform = target_platform(config)
+def _first_of(config: dict[str, Any], platform: Platform, film_file: tuple[float | None, str]) -> LoudnessTarget:
     options = (
         film_file,
         (config.get("target_lufs"), "from reel.json"),
@@ -89,7 +93,8 @@ def measured_target(project: Path) -> tuple[LoudnessTarget, list[str]]:
         return LoudnessTarget(), error.problems
     path = engine_file(project)
     if path and (found := _film_problems(path)):
-        return _first_of(_settings(project), (None, "")), found
+        config = _settings(project)
+        return _first_of(config, target_platform(config), (None, "")), found
     return finished_target(project), []
 
 

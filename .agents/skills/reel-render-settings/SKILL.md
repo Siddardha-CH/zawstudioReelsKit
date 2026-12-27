@@ -18,6 +18,7 @@ Goal: settings that fit the film, with a reason the user understands. The user h
 3. Run `reels recommend work/projects/<slug>` and tell the user the result, the reason and every note.
 4. Preview with `reels render work/projects/<slug> --quality draft --out work/projects/<slug>/out/draft.mp4`.
 5. Render with the agreed settings. To change one, pass `--fps`, `--size` or `--quality`.
+   For more than one platform use `reels export work/projects/<slug> --platform instagram,x`, which picks the settings for each of them.
 
 ## Other shapes
 

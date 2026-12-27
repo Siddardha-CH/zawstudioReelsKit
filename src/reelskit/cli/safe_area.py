@@ -5,8 +5,9 @@ from functools import partial
 from pathlib import Path
 
 from reelskit.cli import console
+from reelskit.cli.platform_label import labelled
 from reelskit.cli.ratio import Found, as_option, is_other
-from reelskit.delivery.profiles import Platform, Ratio
+from reelskit.delivery.profiles import Platform, Ratio, strictest
 from reelskit.delivery.settings import engine_file, read_json, target_platform
 from reelskit.motion.camera import Camera, MotionError
 from reelskit.motion.render import survey
@@ -68,11 +69,16 @@ def name_unchecked(project: Path, ratios: Sequence[Ratio]) -> None:
         print(f"Note: the text of the film page is not checked for {others}, add --deep to look at it in a browser.")
 
 
-def warn(spec: MotionSpec, platform: Platform, camera: Camera) -> None:
-    """Warn about text outside the safe area during a render. The film may be meant so, so it does not stop."""
+def warn(spec: MotionSpec, platforms: Sequence[Platform], camera: Camera) -> None:
+    """Warn about text outside the safe area during a render. The film may be meant so, so it does not stop.
+
+    One look with the largest zones of all platforms is enough, because reading the boxes of a heavy page takes long.
+    """
+    zones = strictest(platform.zones_for(spec.ratio) for platform in platforms)
     try:
-        moments = look(spec, camera, platform.zones_for(spec.ratio))
-        found = problems(texts_outside(moments, platform, spec.ratio))
+        moments = look(spec, camera, zones)
+        edges = {platform.name: texts_outside(moments, platform, spec.ratio) for platform in platforms}
+        found = labelled({name: problems(outside) for name, outside in edges.items()})
     except MotionError as error:
         found = [f"the safe area was not checked: {error}"]
     for problem in found:

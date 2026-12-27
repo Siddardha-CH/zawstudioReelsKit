@@ -165,6 +165,7 @@ Snapchat names −16 LUFS, but only for the sound of [ads](https://businesshelp.
 | after a render | `[FAIL]` when the file is too large |
 
 `reels recommend --platform facebook` compares a film with another platform without changing the project. `Render uses` still shows what a render of the project takes.
+`reels export --platform facebook,x` makes the files for [several platforms](02-pipeline.md#files-for-several-platforms), each in the settings recommended for it.
 
 A limit can change at any time. Six months after the day in the table `reels recommend` and `reels profiles` warn that somebody should read the
 sources again.

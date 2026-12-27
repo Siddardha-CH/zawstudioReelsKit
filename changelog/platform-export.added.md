@@ -1,0 +1,1 @@
+`reels export --platform instagram,tiktok,youtube` makes a folder for every platform with the film, the cover, the captions and the post text, and ends with one table of the results. Equal pictures are rendered only once, a smaller size is encoded from the finished film, and nothing is uploaded.

@@ -26,10 +26,16 @@ def _motion_still(path: Path, second: float, picture: Path, settings: Settings) 
 
 
 def _film_still(path: Path, second: float, picture: Path, settings: Settings) -> None:
-    spec = replace(film.load_spec(path, settings.ratio), fps=settings.fps)
+    spec = replace(film.load_spec(path, settings.ratio, platform=settings.platform), fps=settings.fps)
     frame = frame_at(second, spec.duration_s, spec.fps)
     checks.require_renderable(spec)
     require_provider(spec.provider).still(spec, Path.cwd(), frame, picture, settings.size)
+
+
+def draw(path: Path, second: float, picture: Path, settings: Settings) -> None:
+    """Save one moment of the film as a lossless picture."""
+    still = _motion_still if path.name == "motion.json" else _film_still
+    still(path, second, picture, settings)
 
 
 def _choice(path: Path, args: argparse.Namespace) -> Choice:
@@ -51,10 +57,7 @@ def _cover(args: argparse.Namespace) -> int:
         console.warning(problem)
     with tempfile.TemporaryDirectory(prefix="reels-cover-") as temporary:
         picture = Path(temporary) / "cover.png"
-        if path.name == "motion.json":
-            _motion_still(path, args.at, picture, settings)
-        else:
-            _film_still(path, args.at, picture, settings)
+        draw(path, args.at, picture, settings)
         console.success(f"saved the cover, {settings.size}: {stills.export(picture, out)}")
         if args.grid:
             grid = stills.export(picture, stills.grid_file(out), grid=True)

@@ -79,6 +79,15 @@ class Report:
     def add_data(self, values: Mapping[str, object]) -> None:
         self._data |= values
 
+    @contextlib.contextmanager
+    def part(self) -> Iterator[Mapping[str, object]]:
+        """Collect the values of one part of a command. They do not reach the values of the whole command."""
+        whole, self._data = self._data, {}
+        try:
+            yield self._data
+        finally:
+            self._data = whole
+
     def as_json(self, ok: bool) -> str:
         with self._lock:
             self._take_printed(finished=True)

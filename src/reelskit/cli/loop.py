@@ -34,15 +34,18 @@ def _save(loop: Loop, preview: Path) -> None:
     console.success(f"saved the end and the start of the film as a preview: {save_preview(loop, preview)}")
 
 
-def check_after_render(project: Path, film: Path) -> None:
-    """Check a new film when its project asks for it. The film is ready, so a failed check gives only a warning."""
+def check_after_render(project: Path, film: Path, usual: Path) -> None:
+    """Check a new film when its project asks for it. The film is ready, so a failed check gives only a warning.
+
+    The preview gets its name from the ``usual`` film, because an export folder holds only files for the platform.
+    """
     if not read_json(project / "data" / "reel.json").get("loop", False):
         return
     stopped = "the loop check stopped"
     try:
         loop = _checked(film)
         stopped = "the loop check saved no preview"
-        _save(loop, loop_preview_file(film))
+        _save(loop, loop_preview_file(usual))
     except (OSError, RuntimeError, ValueError) as error:
         console.warning(f"{stopped}: {error}")
 

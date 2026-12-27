@@ -1076,6 +1076,35 @@ class TextFilmTests(PaletteTestCase):
                 if top is not None:
                     self.assertAlmostEqual(rows[0] / height, top, delta=0.03)
 
+    def test_one_command_makes_the_files_for_three_platforms(self) -> None:
+        self.write_palette_film()
+        captions = {"captions": [{"start": 0, "end": 2, "text": "Zażółć"}]}
+        self.write("work/projects/text/data/captions.json", captions)
+        self.write("work/projects/text/publish.md", "The text of the post")
+        output = self.reels("export", self.project, "--platform", "instagram,x,tiktok", "--cover-at", "1")
+        self.assertIn("[OK] 3 of 3 platforms are ready in ", output)
+        self.assertRegex(output, r"\nx +4\.0 s +720 x 1280 +\d\.\d MB +-1[34]\.\d LUFS +passed\n")
+        self.assertEqual(self.reels("events").count("render_finished"), 1)
+        first, x, tiktok = (self.project / "out" / name for name in ("instagram", "x", "tiktok"))
+        names = ["captions.srt", "cover.png", "publish.md", "text.mp4"]
+        for folder in (first, x, tiktok):
+            self.assertEqual(sorted(file.name for file in folder.iterdir()), names)
+        self.assertEqual((tiktok / "text.mp4").read_bytes(), (first / "text.mp4").read_bytes())
+        for folder, size in ((first, (1080, 1920)), (x, (720, 1280))):
+            for name in ("text.mp4", "cover.png"):
+                picture = probe(folder / name)["video"]
+                self.assertEqual((picture["width"], picture["height"]), size)
+        small = x / "text.mp4"
+        self.assertEqual(probe(small)["video"]["nb_frames"], "120")
+        self.assert_tags(small)
+        self.assert_palette(small, self.TOLERANCE)
+        sounds = [
+            run("ffmpeg", "-v", "error", "-i", film, "-c:a", "copy", "-f", "md5", "-vn", "-").stdout
+            for film in (first / "text.mp4", small)
+        ]
+        self.assertTrue(sounds[0].startswith("MD5="), sounds)
+        self.assertEqual(*sounds)
+
     def test_cover_of_a_wide_film_has_a_grid_crop(self) -> None:
         self.write("work/projects/text/data/film.json", self.film)
         self.reels("cover", self.project, "--at", "1", "--size", "1080p", "--grid", "--ratio", "16:9")

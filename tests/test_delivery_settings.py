@@ -62,6 +62,18 @@ class ResolveTests(ProjectCase):
         settings = self.resolve()
         self.assertEqual((settings.fps, settings.footage_warnings), (24, ("video/broken.mp4 is left out",)))
 
+    def test_chosen_platform_wins_over_the_project_and_shares_the_analysis(self) -> None:
+        self.write("reel.json", platform="youtube")
+        look = mock.Mock(return_value=Footage((Clip("film.mov", 1920, 1080, 10, 24, 24),), ()))
+        found = {name: resolve(self.project, Choice(platform=name), look=look) for name in ("x", "tiktok")}
+        self.assertEqual([settings.platform.name for settings in found.values()], ["x", "tiktok"])
+        self.assertEqual([settings.size.name for settings in found.values()], ["720p", "1080p"])
+        self.assertEqual({settings.fps for settings in found.values()}, {24})
+        look.assert_called_with(self.project / "video")
+        self.assertEqual(self.resolve().platform.name, "youtube")
+        self.write("reel.json", platform="radio")
+        self.assertEqual(self.resolve(platform="x").platform.name, "x")
+
     def test_no_usable_clip_gives_the_recommendation_without_footage(self) -> None:
         without = recommend(self.project)
         self.enterContext(

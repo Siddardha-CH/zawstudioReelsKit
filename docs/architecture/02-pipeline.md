@@ -36,6 +36,7 @@ flowchart LR
 | `reels render <folder> --ratio 4:5` | render | renders the same film in another [shape](13-render-settings.md#shape) to `out/<name>.4x5.mp4`; also `1:1` and `16:9` |
 | `reels render <folder> --keep` | render | also saves the film as `out/<name>-v01.mp4`, `-v02` and so on, see [Earlier versions of a film](#earlier-versions-of-a-film) |
 | `reels render <folder> --stems` | sound | also saves the voice, the music and the effects as WAV files, and the film without its music, see [Sound stems](#sound-stems) |
+| `reels export <folder> --platform instagram,tiktok,youtube` | publishing | makes a folder with the film, cover, captions and post text [for every platform](#files-for-several-platforms); it uploads nothing |
 | `reels versions <folder>` | review | lists the saved versions and which files changed since, adds notes with `--note`, and removes old versions after a question |
 | `reels cover <folder> --at 2.5 --grid` | publishing | saves a PNG or JPEG cover at the output size, and the part that a 3:4 profile grid shows |
 | `reels loop <file or folder>` | review | checks if a film [loops smoothly](#a-film-that-loops) and saves a preview of the join to `<film>.loop.mp4` |
@@ -348,6 +349,49 @@ The warning shows an example that you can copy. Its times may differ by 0.2 s fr
 - Sound that ends before the film usually means that the film got longer and `score.py` did not.
 - A slow zoom into a soft gradient changes so little that it can count as frozen.
 
+## Files for several platforms
+
+`reels export <folder> --platform instagram,tiktok,x` puts everything that you need to publish the film in one folder for each platform:
+
+```text
+out/tiktok/my-film.mp4     the film in the settings for this platform
+out/tiktok/cover.png       the cover
+out/tiktok/captions.srt    the captions, for platforms that take them as a file
+out/tiktok/publish.md      the text for the post
+```
+
+The command ends with one table, and with `1` when a platform is not ready:
+
+```text
+Platform   Length  Size         File    Loudness    Checks
+---------  ------  -----------  ------  ----------  -----------------
+instagram  4.0 s   1080 x 1920  1.2 MB  -14.0 LUFS  passed
+tiktok     4.0 s   1080 x 1920  1.2 MB  -14.0 LUFS  passed
+x          4.0 s   720 x 1280   0.7 MB  -14.0 LUFS  passed, 1 warning
+[OK] 3 of 3 platforms are ready in work/projects/my-film/out
+```
+
+It uploads and publishes nothing, and needs no account. Without `--platform` it makes the folders for `platform` in `reel.json`, and `all` stands for `instagram`, `tiktok` and `youtube`.
+
+- **One render for equal pictures:** the film is rendered once, in the largest size that one of the platforms needs. A platform with the same size gets a copy,
+  and one with a smaller size gets the film encoded again, with the same sound. That takes seconds, also when the render took minutes.
+- **More than one render:** the [named places](#position-of-the-texts) of a text film move with the zones that a platform covers. Platforms where a text stands somewhere else get their own render, and a note says how many there are.
+- **Settings:** `--fps`, `--size`, `--ratio`, `--quality`, `--provider`, `--workers` and `--keep` work as in `reels render`. A value that is still open is [recommended](13-render-settings.md#who-decides) for each platform.
+- **Checks:** before the first render the project is checked for every platform, and a problem on one of them stops the command. The [checks after a render](#checks-after-a-render) run once for each picture, and the file size is checked for each platform.
+  When one render fails, the platforms that do not need it still get their files.
+
+| File | Comes from |
+|---|---|
+| cover | `out/cover.png`, saved by `reels cover`; with `--cover-at 2.5`, or without that file, this moment or the middle of the film in the size of the platform |
+| captions | the captions that the film shows, or `data/captions.json` |
+| post text | `publish.tiktok.md` in the project for TikTok, and `publish.md` for every platform without a file of its own |
+
+A project without captions or without a post text gets the other files, and a note says what is missing. Another shape has [its name](13-render-settings.md#shape) in the files of the film and the cover.
+Only `out/cover.png` counts as your own cover, for another shape for example `out/cover.1x1.png`. The export does not use one that `reels cover --out` saved under another name or as JPEG.
+Write and correct the post text in the project, because every export replaces the files in the folders. It deletes none: when a text is gone from the project, a `[WARN]` names the old file.
+
+Platforms with the same film share one file on the disk when the file system allows it, so edit a copy and not the file itself. The film in `out/my-film.mp4` stays as it is.
+
 ## `data/motion.json`
 
 | Field | Required | Rule |
@@ -497,6 +541,7 @@ With `align`, every line starts at 130 px (`left`), ends at 950 px (`right`) or 
 | `lower-third` | the text ends where the lower zone starts, because the apps cover the real lower third of the frame | ends at 1248 px |
 
 `reels check`, `reels frames`, `reels render` and `reels cover` use the same position, and stop with `[FAIL]` when the text is higher than the free part between the zones or has `place` and `y`.
+[`reels export`](#files-for-several-platforms) places the text for each of its platforms.
 A text with its own `y` is not compared with the covered zones.
 
 Each of the `texts` has its own `text`, `size`, `color`, `y` or `place`, `align`, `line_height`, `fade_s` and `font`, with the defaults from the table above. The scene itself then has none of these fields.

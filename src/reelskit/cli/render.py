@@ -59,17 +59,17 @@ FAILURE_REASONS: tuple[tuple[type[BaseException], str], ...] = (
 )
 
 
-def _report_loudness(file: Path, target: LoudnessTarget) -> int:
+def _report_loudness(file: Path, target: LoudnessTarget) -> tuple[int, float | None]:
     sound = measure_or_explain(file, target)
     if sound is None:
-        return 1
+        return 1, None
     code = print_loudness(sound.integrated, target)
     warn_about_peak(sound, target)
     explain_quiet(sound, target)
-    return code
+    return code, sound.integrated
 
 
-def _report_file_size(file: Path, platform: Platform) -> int:
+def report_file_size(file: Path, platform: Platform) -> int:
     megabytes = file.stat().st_size / 1e6
     console.provide(file_size_mb=megabytes, max_file_size_mb=platform.max_megabytes)
     ok = platform.max_megabytes is None or megabytes <= platform.max_megabytes
@@ -82,7 +82,7 @@ def _planned_stills(path: Path, settings: Settings) -> list[Part]:
     """Return the scenes of ``film.json`` without a clip. Their text stands still by design."""
     if path.name == "motion.json":
         return []
-    scenes = film.load_spec(path, settings.ratio).scenes
+    scenes = film.load_spec(path, settings.ratio, platform=settings.platform).scenes
     return [Part(FROZEN, scene.start, scene.end) for scene in scenes if scene.clip is None]
 
 
@@ -180,12 +180,12 @@ def _render_motion(args: argparse.Namespace, path: Path, out: Path, settings: Se
     if args.fps or args.quality or "samples" not in read_json(path):
         spec = replace(spec, samples=settings.quality.samples(spec.fps, spec.shutter))
     checks.require_renderable(spec)
-    target = loudness_target(args.project_dir)
+    target = loudness_target(args.project_dir, settings.platform)
     spec = with_target(spec, target)
     span = choose_span(args.start, args.end, spec.duration, spec.fps) if _is_preview(args) else None
     size, quality, workers = settings.size, settings.quality, args.workers or DEFAULT_WORKERS
     warn = partial(_warn_about_length, args.project_dir, spec.fps)
-    inspect = None if span else partial(safe_area.warn, spec, settings.platform)
+    inspect = None if span else partial(safe_area.warn, spec, (settings.platform, *settings.others))
 
     render = partial(motion_render.render, spec, root, out, size=size, quality=quality, workers=workers, span=span)
 
@@ -230,10 +230,10 @@ def _warn_about_loud_clips(spec: film.FilmSpec, root: Path) -> None:
 
 def _render_film(args: argparse.Namespace, path: Path, out: Path, settings: Settings) -> LoudnessTarget | None:
     root = Path.cwd()
-    spec = film.load_spec(path, settings.ratio)
+    spec = film.load_spec(path, settings.ratio, platform=settings.platform)
     spec = replace(spec, fps=settings.fps, provider=args.provider or spec.provider)
     checks.require_renderable(spec)
-    target = loudness_target(args.project_dir)
+    target = loudness_target(args.project_dir, settings.platform)
     spec = with_target(spec, target)
     recordings = [root / file for file in spec.recordings]
     require_unused(out, recordings)
@@ -268,7 +268,16 @@ def _output(args: argparse.Namespace) -> Path:
     return out
 
 
-def _refuse_options_without_effect(args: argparse.Namespace, path: Path) -> None:
+def film_file(args: argparse.Namespace) -> Path:
+    """Return the file that the film is made from, and refuse options that have no effect on it."""
+    path = checks.require_engine_file(args.project_dir)
+    if path.name == "motion.json" and path.with_name("film.json").is_file():
+        print(f"Note: {path.parent} has motion.json and film.json, so motion.json is rendered.")
+    refuse_options_without_effect(args, path)
+    return path
+
+
+def refuse_options_without_effect(args: argparse.Namespace, path: Path) -> None:
     if path.name == "motion.json" and args.provider is not None:
         raise ValueError(f"--provider works only with film.json, and {path} is rendered by the motion engine")
     if path.name == "film.json" and args.workers is not None:
@@ -277,13 +286,26 @@ def _refuse_options_without_effect(args: argparse.Namespace, path: Path) -> None
         raise ValueError("--stems saves only the whole film, remove --from and --to")
 
 
+def make_film(args: argparse.Namespace, path: Path, out: Path, settings: Settings) -> LoudnessTarget | None:
+    """Render the film with its engine and return the loudness that it should have, or None when nobody measures it."""
+    engine = _render_motion if path.name == "motion.json" else _render_film
+    return versions.run_engine(engine, _project_name(args), args, path, out, settings)
+
+
+def check_film(
+    args: argparse.Namespace, path: Path, film: Path, settings: Settings, target: LoudnessTarget | None
+) -> tuple[int, float | None]:
+    """Check what is the same on every platform. Return the exit code and the measured loudness."""
+    _warn_about_parts(args, path, film, settings)
+    check_after_render(args.project_dir, film, _output(args))
+    return (0, None) if target is None else _report_loudness(film, target)
+
+
 @console.progress()
-def _render(args: argparse.Namespace) -> int:
+def run(args: argparse.Namespace) -> int:
+    """Render the film of a project and check it. The exit code is 1 when a check fails."""
     project: Path = args.project_dir
-    path = checks.require_engine_file(project)
-    if (project / "data" / "film.json").is_file() and path.name == "motion.json":
-        print(f"Note: {path.parent} has motion.json and film.json, so motion.json is rendered.")
-    _refuse_options_without_effect(args, path)
+    path = film_file(args)
     out = _output(args)
     require_type(out, ".mp4")
     settings = resolve(project, Choice(args.fps, args.size, args.quality, args.ratio))
@@ -295,16 +317,13 @@ def _render(args: argparse.Namespace) -> int:
     conflicts = film_conflicts(settings.platform, settings.ratio, length)
     for conflict in settings.platform.conflicts(settings.size) + conflicts:
         print(f"Note: {conflict}.")
-    engine = _render_motion if path.name == "motion.json" else _render_film
-    loudness = versions.run_engine(engine, _project_name(args), args, path, out, settings)
+    loudness = make_film(args, path, out, settings)
     if _is_preview(args):
         print("Note: file size, picture and loudness are checked only for the whole film.")
         return 0
     progress.start("checks")
-    code = _report_file_size(out, settings.platform)
-    _warn_about_parts(args, path, out, settings)
-    check_after_render(project, out)
-    return code if loudness is None else max(code, _report_loudness(out, loudness))
+    code = report_file_size(out, settings.platform)
+    return max(code, check_film(args, path, out, settings, loudness)[0])
 
 
 def _motion_sheet(args: argparse.Namespace, path: Path, out: Path) -> list[float]:
@@ -355,27 +374,33 @@ def _loudness(args: argparse.Namespace) -> int:
     return print_report(args.file, target_of(args.file, args.target))
 
 
+def add_settings(parser: argparse.ArgumentParser) -> None:
+    """Add the options that decide how a whole film is rendered."""
+    parser.add_argument(
+        "--provider", choices=tuple(PROVIDERS), help="engine for film.json only (default: the one set in the file)"
+    )
+    parser.add_argument("--fps", type=int, choices=FRAME_RATES, help="frame rate (default: project or recommendation)")
+    parser.add_argument("--size", choices=tuple(SIZES), help="output size (default: project or recommendation)")
+    ratio.add_option(parser)
+    parser.add_argument("--quality", choices=tuple(QUALITIES), help="encoder effort and motion blur density")
+    parser.add_argument("--workers", type=positive, help=f"browsers for motion.json only (default: {DEFAULT_WORKERS})")
+    parser.set_defaults(stems=False)
+
+
 def register(commands: Commands) -> None:
     render = commands.add_parser("render", help="render data/motion.json or data/film.json to MP4")
     render.add_argument("project_dir", type=Path)
-    render.add_argument(
-        "--provider", choices=tuple(PROVIDERS), help="engine for film.json only (default: the one set in the file)"
-    )
+    add_settings(render)
     render.add_argument("--out", type=Path, help="output MP4 file")
     render.add_argument("--skip-loudness", action="store_true", help="do not measure loudness after the render")
     render.add_argument(
         "--skip-picture-check", action="store_true", help="do not look for black, frozen and silent parts"
     )
-    render.add_argument("--fps", type=int, choices=FRAME_RATES, help="frame rate (default: project or recommendation)")
-    render.add_argument("--size", choices=tuple(SIZES), help="output size (default: project or recommendation)")
-    ratio.add_option(render)
-    render.add_argument("--quality", choices=tuple(QUALITIES), help="encoder effort and motion blur density")
     render.add_argument("--from", dest="start", type=float, metavar="SECOND", help="render a preview from this moment")
     render.add_argument("--to", dest="end", type=float, metavar="SECOND", help="render a preview up to this moment")
-    render.add_argument("--workers", type=positive, help=f"browsers for motion.json only (default: {DEFAULT_WORKERS})")
     render.add_argument("--keep", action="store_true", help="also save the film as a version, see reels versions")
     render.add_argument("--stems", action="store_true", help=stems.HELP)
-    render.set_defaults(handler=_render)
+    render.set_defaults(handler=run)
 
     frames = commands.add_parser("frames", help="save a review sheet with frames of the film")
     frames.add_argument("project_dir", type=Path)

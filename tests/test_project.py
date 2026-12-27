@@ -194,6 +194,8 @@ class ConfigTests(unittest.TestCase):
         )
         self.configure(elements=[title], platform="tiktok")
         self.assertEqual(check_project(self.project), [])
+        problem = "title: top edge at 250 px, instagram covers everything above 269 px"
+        self.assertEqual(check_project(self.project, platform="instagram"), [problem])
 
     def test_invalid_element_is_reported(self) -> None:
         card = {"name": "card", "x": 130, "width": 300}
@@ -295,6 +297,17 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(
             self.film_problems(film | {"scenes": [scene(start="0")]}),
             ["film.json: scenes item 1: start must be a number"],
+        )
+
+    def test_text_film_is_checked_for_the_chosen_platform(self) -> None:
+        self.enterContext(contextlib.chdir(self.project))
+        touch(self.project / "Main.ttf", tiny_font("A"))
+        self.configure(platform="tiktok", duration_s=15)
+        film = {"duration_s": 15, "size": [1080, 1920], "background": "#000000", "font": "Main.ttf"}
+        self.assertEqual(self.film_problems(film | {"scenes": [scene(align="right")]}), [])
+        problems = check_project(self.project, platform="snapchat")
+        self.assertEqual(
+            problems, ["film.json: scene 1: right edge at 950 px, snapchat covers everything right of 918 px"]
         )
 
     def test_valid_film_passes(self) -> None:

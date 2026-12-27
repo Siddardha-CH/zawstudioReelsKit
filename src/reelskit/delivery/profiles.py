@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import KW_ONLY, dataclass, replace
+from collections.abc import Iterable, Mapping
+from dataclasses import KW_ONLY, astuple, dataclass, replace
 from datetime import date
 from math import ceil
 
@@ -94,6 +94,11 @@ class Zones:
     bottom: int
     left: int = 0
     right: int = 0
+
+
+def strictest(zones: Iterable[Zones]) -> Zones:
+    """Return zones that hold every one of the given ones."""
+    return Zones(*(max(edges) for edges in zip(*map(astuple, zones), strict=True)))
 
 
 @dataclass(frozen=True, slots=True)

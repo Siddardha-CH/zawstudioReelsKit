@@ -266,6 +266,8 @@ class CatalogueTests(unittest.TestCase):
     def test_message_names_the_file_that_the_command_wrote(self) -> None:
         for text, file in (
             ("rendered: work/projects/żółw/out/żółw.mp4", "work/projects/żółw/out/żółw.mp4"),
+            ("copied the film of tiktok for x, without a new render: out/x/a: b.mp4", "out/x/a: b.mp4"),
+            ("encoded the film of tiktok again for x, 720p (720 x 1280): out/x/reel.mp4", "out/x/reel.mp4"),
             (r"saved the cover, 1080p (1080 x 1920): C:\films\my cover.png", r"C:\films\my cover.png"),
             ("saved a sheet of 3 frames: out/frames.png", "out/frames.png"),
             ("2 captions imported to data/captions.json", "data/captions.json"),

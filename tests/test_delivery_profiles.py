@@ -2,7 +2,7 @@ import unittest
 from dataclasses import astuple
 from math import inf
 
-from reelskit.delivery.profiles import PLATFORMS, RATIOS, SIZES, VERTICAL, ratio_of
+from reelskit.delivery.profiles import PLATFORMS, RATIOS, SIZES, VERTICAL, Zones, ratio_of, strictest
 from reelskit.standards import FRAME_RATES, LAYOUT_SIZE, SAFE_MARGIN
 from support import ROOT
 
@@ -69,6 +69,11 @@ class ZonesTests(unittest.TestCase):
             for ratio in RATIOS.values():
                 with self.subTest(name, ratio=ratio.name):
                     self.assertGreaterEqual(min(astuple(platform.zones_for(ratio))), SAFE_MARGIN)
+
+    def test_zones_of_several_platforms_hold_each_of_them(self) -> None:
+        self.assertEqual(strictest([Zones(10, 20, 3, 4), Zones(5, 30, 1, 9)]), Zones(10, 30, 3, 9))
+        one = PLATFORMS["snapchat"].zones_for(VERTICAL)
+        self.assertEqual(strictest([one]), one)
 
 
 class PlatformTests(unittest.TestCase):

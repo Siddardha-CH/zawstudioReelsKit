@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import re
 
+from reelskit.cli.platform_label import without_label
+
 GENERAL = "other"
 _JSON = r'[^:"\n]+\.json: '
 _FILE = rf"({_JSON})?"
@@ -400,6 +402,22 @@ CATALOGUE = (
     ("render.preview", r"^file size, picture and loudness are checked only for the whole film"),
     ("render.done", r"^rendered: (?P<file>[^\n]+)"),
     ("render.file_size", r"^file size .+ MB \("),
+    ("export.folder", r"^the export needs the folder .+, but a file has this name\. Rename the file$"),
+    ("export.cover_moment", r"^the cover shows the film at \S+ s, choose another moment with --cover-at SECOND\.$"),
+    (
+        "export.cover_outdated",
+        r"^the cover .+ is older than .+: look at it, or choose a moment with --cover-at SECOND$",
+    ),
+    ("export.no_captions", r"^the project has no captions, so there is no captions\.srt\.$"),
+    ("export.no_post_text", r"^no post text for [\w, ]+: write it to .+$"),
+    ("export.films", r"^some texts stand in another place for some of the platforms, so \d+ films are rendered\.$"),
+    ("export.film", r"^Film \d+ of \d+: for [\w, ]+$"),
+    ("export.copied", r"^copied the film of \w+ for \w+, without a new render: (?P<file>[^\n]+)"),
+    ("export.encoded", r"^encoded the film of \w+ again for \w+, \w+ \(\d+ x \d+\): (?P<file>[^\n]+)"),
+    ("export.leftover", r"^an earlier export saved .+, and the project has no such text any more\. Delete it$"),
+    ("export.files", r"^files for \w+: film(, cover)?(, captions)?((,| and) [a-z]+( text)?)* in .+$"),
+    ("export.not_ready", r"^\d+ of \d+ platforms are ready in .+, look at \w+(, \w+)*$"),
+    ("export.ready", r"^\d+ of \d+ platforms are ready in .+$"),
     ("picture.none", r"^no unexpected black, frozen or silent parts$"),
     ("picture.part", r"^(black picture|frozen picture|silence) from \S+ s to \S+ s$"),
     ("picture.look", r"^look at each of these parts in the film\. To keep one, allow it in data/reel\.json: .+$"),
@@ -911,9 +929,9 @@ _PATTERNS = [(code, re.compile(pattern, re.DOTALL)) for code, pattern in sorted(
 def identify(text: str) -> tuple[str, str | None]:
     """Return the code of a message and the path that it names as written.
 
-    A check of several shapes writes the name of the shape before a message. It does not change the code.
+    A check of several shapes or platforms writes their names before a message. They do not change the code.
     """
-    message = _RATIO.sub("", text)
+    message = _RATIO.sub("", without_label(text))
     for code, pattern in _PATTERNS:
         if found := pattern.search(message):
             return code, found.groupdict().get("file")

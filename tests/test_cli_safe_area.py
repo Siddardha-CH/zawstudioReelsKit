@@ -7,10 +7,13 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
+from reelskit.cli import safe_area
 from reelskit.cli.app import main
+from reelskit.delivery.profiles import PLATFORMS, VERTICAL, strictest
 from reelskit.motion.camera import MotionError
 from reelskit.motion.render import Inspection
 from reelskit.motion.safe_area import Moment, TextBox
+from reelskit.motion.spec import load_spec
 from reelskit.project import workspace
 from support import touch
 
@@ -120,6 +123,18 @@ class SafeAreaCommandTests(unittest.TestCase):
         self.assertEqual(self.errors.getvalue(), f"[WARN] {MESSAGE}\n")
         self.assertIn("[OK] file size", self.output.getvalue())
         self.survey.assert_not_called()
+
+    def test_one_look_names_the_platforms_whose_edges_a_text_crosses(self) -> None:
+        self.look.return_value = [Moment(index / 10, (TextBox("/0", "A", 130, 250, 9, 400),)) for index in range(30)]
+        platforms = [PLATFORMS[name] for name in ("tiktok", "instagram", "youtube")]
+        safe_area.warn(load_spec(PROJECT / "data" / "motion.json"), platforms, mock.Mock())
+        self.look.assert_called_once()
+        zones = self.look.call_args.args[2]
+        for platform in platforms:
+            self.assertEqual(strictest([zones, platform.zones_for(VERTICAL)]), zones)
+        first, second = self.errors.getvalue().splitlines()
+        self.assertTrue(first.startswith('[WARN] for instagram: "A" leaves the safe area by 19 px at 0 s'), first)
+        self.assertTrue(second.startswith('[WARN] for youtube: "A" leaves the safe area by 38 px at 0 s'), second)
 
     def test_render_without_the_check_is_still_a_good_render(self) -> None:
         self.look.side_effect = MotionError("the film page did not start")

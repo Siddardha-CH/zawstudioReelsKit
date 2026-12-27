@@ -340,12 +340,12 @@ class FilmSpec(TargetFields):
         return {path: f"font{index}.ttf" for index, path in enumerate(paths)}
 
 
-def load_spec(path: Path, ratio: Ratio | None = None) -> FilmSpec:
-    """Read a film for one ratio. ``reel.json`` next to it names the platform, which moves the named places.
+def load_spec(path: Path, ratio: Ratio | None = None, *, platform: Platform | None = None) -> FilmSpec:
+    """Read a film for one ratio and one platform, which moves the named places.
 
-    Without a ratio its ``format`` counts, too. A wrong platform counts as all of them, because every command reports
-    it anyway.
+    Without them ``reel.json`` next to it names both. A wrong platform there counts as all of them, because every
+    command reports it anyway.
     """
     config = read_json(path.with_name("reel.json"))
-    platform = PLATFORMS.get(str(config.get("platform")), PLATFORMS["all"])
+    platform = platform or PLATFORMS.get(str(config.get("platform")), PLATFORMS["all"])
     return FilmSpec.from_dict(theme.apply(read_object(path), Path.cwd()), platform, ratio or own_ratio(config))
