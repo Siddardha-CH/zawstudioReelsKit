@@ -29,6 +29,7 @@ flowchart LR
 | `reels render <folder>` | render | validates the spec, renders the MP4 to `out/`, [checks](#checks-after-a-render) its size, looks for black, frozen and silent parts and measures loudness |
 | `reels render <folder> --from 4 --to 8` | review | renders one range with its sound to `out/<name>.preview.mp4` and never replaces the full render |
 | `reels render <folder> --keep` | render | also saves the film as `out/<name>-v01.mp4`, `-v02` and so on, see [Earlier versions of a film](#earlier-versions-of-a-film) |
+| `reels render <folder> --stems` | sound | also saves the voice, the music and the effects as WAV files, and the film without its music, see [Sound stems](#sound-stems) |
 | `reels versions <folder>` | review | lists the saved versions and which files changed since, adds notes with `--note`, and removes old versions after a question |
 | `reels cover <folder> --at 2.5 --grid` | publishing | saves a PNG or JPEG cover at the output size, and the part that a 3:4 profile grid shows |
 | `reels loop <file or folder>` | review | checks if a film [loops smoothly](#a-film-that-loops) and saves a preview of the join to `<film>.loop.mp4` |
@@ -164,6 +165,30 @@ Since version 1: changed data/film.json, added film/logo.svg
 The usual file and the newest version are one file on the disk with two names when the file system allows it, and two copies otherwise.
 `reels render` never writes into an old file, so it cannot change a version. Another program that edits `out/my-film.mp4` in place changes the newest version too, and `reels versions` then prints `[WARN]`. Edit a copy instead.
 
+## Sound stems
+
+A stem is one kind of sound of the film in its own file, for example only the voice. `reels render <folder> --stems` saves them next to the film:
+
+| File | What is in it |
+|---|---|
+| `out/my-film.voice.wav` | all voices |
+| `out/my-film.music.wav` | the music, already lowered under the voice |
+| `out/my-film.effect.wav` | the effects |
+| `out/my-film.clip.wav` | the sound of your own video clips |
+| `out/my-film.no-music.mp4` | the film with every sound except the music, for an app in which you add a track yourself |
+
+Only sounds that the film has get a file, and a film without music gets no `no-music` file. `--out` changes the names together with the name of the film.
+
+- **Length:** every WAV file is stereo with 48 kHz and starts and ends with the film, to one sample. Put all of them at the start of a timeline, and they fit.
+- **Sum:** the files together give the mix of the film before its limiter. Where the limiter of the film lowers a peak, the sum is louder than the film.
+  The files hold 32-bit float numbers, so a peak above full scale is kept and not cut off.
+- **Film without music:** the picture is copied from the finished film, so it is exactly the same. The other sounds keep the volume that they have in the film. The file can therefore be quieter than the [target](#loudness-target),
+  and it is silent when the film has only music.
+- **Old files:** each render with `--stems` replaces the files that it makes. A file of a sound that the film no longer has stays, and the command prints `[WARN]` with its name.
+
+An `audio` file of a text film counts as music. In an animated film the score has to give the sounds separately, see [below](#a-score-with-separate-sounds). Without a score its [sound cues](#sound-cues) are the effects.
+`--stems` cannot be used with a preview, with a `composition`, for a film without a sound of its own, or with a score that returns one array. The command then says why and saves no film.
+
 ## Short preview as GIF, WebP or APNG
 
 `reels preview-image <folder> --from 2 --to 5 --format gif` saves a short animation for a README, an e-mail or a pull request.
@@ -278,7 +303,7 @@ One number decides how loud the finished film is. The first place that holds it 
 - A finished film may be up to 1 LU away from the target.
 - In a text film the kit brings the sound to the target. A `volume` below 1 makes the film quieter on purpose, so the target is lowered with it: `target -20 LUFS (default, lowered by its volume)`.
 - In an animated film the sound comes from `score.py`. With a target of your own, the kit brings it there with one gain, measured over the length of the film, and limits the peaks.
-  With the default the sound stays as `compose()` returns it.
+  With the default the sound stays as `compose()` returns it. A dictionary with [separate sounds](#a-score-with-separate-sounds) is mixed by the kit and always gets the target.
 - `reels loudness` finds the project of a film in its `out/` folder. Any other file is compared with the default, and `--target` replaces both.
 - `reels loudness` and `reels review` look at a finished film, so other mistakes in `reel.json` do not stop them. When `loudness` cannot use the film file, for example because of an unknown field
   or two names of the target, it prints `[WARN]` with the reason and takes the next place of the list.
@@ -336,6 +361,22 @@ When a project has both files, `reels render` uses `motion.json`. `reels cover` 
 A new project has it, so delete `data/motion.json` to make a film from `film.json`.
 
 These three commands check the project before they draw: `reel.json`, the rules of the film file, and every file that it names.
+
+### A score with separate sounds
+
+`compose()` can return one array, or a dictionary with an array for each kind of sound:
+
+```python
+def compose():
+    return {"voice": voice, "music": music, "effect": effects}
+```
+
+The names are `voice`, `music` and `effect`, and you can leave out those that the film does not have. Every array follows the rule of `score` above and starts with the film. A shorter one ends in silence.
+The kit adds them exactly as they are, brings the sum to the [loudness target](#loudness-target) with one gain, which keeps your balance, and catches the peaks with a limiter.
+It does not lower the music under the voice, as it does in a text film, so make the music quieter there in the score.
+Do not use `master()` on the single sounds, because it would bring each of them to the same loudness.
+
+[`reels render --stems`](#sound-stems) needs such a dictionary, and [`reels beats`](#databeatsjson) then listens only to the music. A score that returns one array works as before.
 
 ## Review sheet
 

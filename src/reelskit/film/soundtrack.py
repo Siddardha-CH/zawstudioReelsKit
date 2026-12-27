@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import re
 import subprocess
-from collections.abc import Sequence
-from dataclasses import dataclass
-from math import inf, isinf
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, replace
+from math import inf, isinf, log10
 from pathlib import Path
 
 from reelskit import progress
@@ -20,10 +20,25 @@ MIX_ACCURACY_LU = 0.1
 
 @dataclass(frozen=True, slots=True)
 class Track:
-    """Audio file with the filters that cut, fade and level it for one film."""
+    """Audio file with the filters that cut, fade and level it for one film.
+
+    A mix knows its ``gain`` in dB and its ``sources``. Together they sound like the mix before its limiter.
+    """
 
     file: Path
     filters: str
+    role: str = ""
+    gain: float = 0
+    sources: tuple[Track, ...] = ()
+
+    def made_of(self, tracks: Sequence[Track]) -> Track:
+        """Remember what a mix was made of. A mix inside it stands for its own sources."""
+        found = [source for track in tracks for source in track.sources or (track,)]
+        louder = f"volume={self.gain:.4f}dB"
+        return replace(self, sources=tuple(replace(item, filters=f"{item.filters},{louder}") for item in found))
+
+
+type SoundReport = Callable[[Track | None], None]
 
 
 def tone(duration: float, lufs: float) -> list[str]:
@@ -105,7 +120,8 @@ def to_target(file: Path, filters: list[str], duration: float, lufs: float, volu
     if isinf(measured.integrated):
         raise ValueError(f"the chosen part of {file.name} is silent")
     levelled = [*filters, loudnorm_after(measured, lufs), "aresample=48000", f"volume={volume:g}"]
-    return Track(file, ",".join([*levelled, f"apad=whole_dur={duration:g}"]))
+    gain = lufs - measured.integrated + 20 * log10(volume)
+    return Track(file, ",".join([*levelled, f"apad=whole_dur={duration:g}"]), gain=gain)
 
 
 def save_sound(arguments: list[str], out: Path) -> None:
@@ -122,19 +138,29 @@ def _gain(gain: float, peak: float) -> list[str]:
     return [f"volume={gain:.2f}dB", f"aresample={4 * SAMPLE_RATE}", limiter, f"aresample={SAMPLE_RATE}"]
 
 
-def add(tracks: Sequence[Track], duration: float, out: Path) -> None:
-    """Save the sum of tracks that play together."""
+def limited(peak: float) -> str:
+    """Return the filters that only catch the peaks."""
+    return ",".join(_gain(0, peak))
+
+
+def together(tracks: Sequence[Track]) -> tuple[list[str], str]:
+    """Return the inputs and the filters that play tracks at the same time."""
     inputs = [argument for track in tracks for argument in sound_input(track.file)]
     parts = [f"[{index}:a:0]{track.filters}[t{index}]" for index, track in enumerate(tracks)]
     labels = "".join(f"[t{index}]" for index, _ in enumerate(tracks))
-    total = f"{labels}amix=inputs={len(tracks)}:normalize=0,apad=whole_dur={duration:g}"
-    save_sound([*inputs, "-filter_complex", ";".join([*parts, total]), "-t", f"{duration:g}"], out)
+    return inputs, ";".join([*parts, f"{labels}amix=inputs={len(tracks)}:normalize=0"])
+
+
+def add(tracks: Sequence[Track], duration: float, out: Path) -> None:
+    """Save the sum of tracks that play together."""
+    inputs, sound = together(tracks)
+    save_sound([*inputs, "-filter_complex", f"{sound},apad=whole_dur={duration:g}", "-t", f"{duration:g}"], out)
 
 
 def mix(tracks: Sequence[Track], duration: float, lufs: float, out: Path) -> Track:
     """Play tracks together and bring the sum to the target, which keeps the balance between them."""
     add(tracks, duration, out)
-    return one_gain(out, lufs)
+    return one_gain(out, lufs).made_of(tracks)
 
 
 def one_gain(file: Path, lufs: float, *filters: str, peak: float = TRUE_PEAK_DB, highest_gain: float = inf) -> Track:
@@ -149,4 +175,4 @@ def one_gain(file: Path, lufs: float, *filters: str, peak: float = TRUE_PEAK_DB,
         if isinf(missing) or abs(missing) <= MIX_ACCURACY_LU or next_gain == gain:
             break
         gain = next_gain
-    return Track(file, ",".join([*filters, *_gain(gain, peak)]))
+    return Track(file, ",".join([*filters, *_gain(gain, peak)]), gain=round(gain, 2))

@@ -169,6 +169,25 @@ def film_loudness(file: Path) -> float:
     return float(re.findall(r"^\s+I:\s+(\S+) LUFS", report, re.MULTILINE)[-1])
 
 
+def sound_samples(file: Path) -> array[float]:
+    """Return the sound of a file in one channel with 48 000 samples per second."""
+    command = ["ffmpeg", "-v", "error", "-i", str(file), "-ac", "1", "-ar", "48000", "-f", "f32le", "-"]
+    return array("f", subprocess.run(command, capture_output=True, check=True).stdout)
+
+
+def difference_level(file: Path, parts: Iterable[Path]) -> float:
+    """Return how loud the difference between a sound and the sum of its parts is, in dB below the sound."""
+    whole, sounds = sound_samples(file), [sound_samples(part) for part in parts]
+    pairs = [(value, sum(values)) for value, *values in zip(whole, *sounds, strict=False)]
+    noise = statistics.fmean((value - total) ** 2 for value, total in pairs)
+    return 10 * math.log10(noise / statistics.fmean(value * value for value, _ in pairs) + 1e-12)
+
+
+def picture_stream(file: Path) -> str:
+    """Return a hash of the encoded picture, which stays the same only when the picture is copied."""
+    return run("ffmpeg", "-v", "error", "-i", file, "-map", "0:v", "-c", "copy", "-f", "md5", "-").stdout
+
+
 def probe(file: Path) -> dict[str, dict[str, Any]]:
     """Return the streams of a media file by type."""
     result = run("ffprobe", "-v", "error", "-show_streams", "-of", "json", file)

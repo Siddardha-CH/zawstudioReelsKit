@@ -9,14 +9,14 @@ import wave
 from array import array
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import zip_longest
 from math import log10
 from pathlib import Path
 
 from reelskit.delivery.video_input import sound_input
 from reelskit.film.soundtrack import Track, chosen_part, prepare, save_sound, to_target
-from reelskit.film.spec import Audio, FilmSpec
+from reelskit.film.spec import MUSIC, VOICE, Audio, FilmSpec
 from reelskit.sound.loudness import SILENCE_LUFS, TRUE_PEAK_DB
 from reelskit.standards import DUCK_ATTACK_S, DUCK_DB, DUCK_MIN_PAUSE_S, DUCK_RELEASE_S, MUSIC_BELOW_VOICE_DB
 
@@ -28,6 +28,7 @@ CURVE_FULL = 32_767
 LOWEST_CEILING_DB = -24.0
 PEAK_RESERVE_DB = 1.0
 BEYOND_EDGE_S = 1.0
+LOWERED_FILE = "lowered.wav"
 
 type Pause = tuple[float, float]
 
@@ -147,15 +148,19 @@ def save_music(mix: Mix, out: Path) -> None:
 
 
 def _save_mix(mix: Mix, folder: Path) -> Path:
+    """Save the mix, and next to it the lowered music alone."""
     curve, out = folder / "curve.wav", folder / "mix.wav"
     _save_curve(mix, curve)
     graph = (
-        f"[0:a:0]{mix.voice.filters}[voice];{_lowered(mix.music, 1)}[low];[voice][low]amix=inputs=2:normalize=0[out]"
+        f"[0:a:0]{mix.voice.filters}[voice];{_lowered(mix.music, 1)},asplit[low][alone];"
+        "[voice][low]amix=inputs=2:normalize=0[out]"
     )
     command = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"]
     for file in (mix.voice.file, mix.music.file, curve):
         command += sound_input(file)
-    command += ["-filter_complex", graph, "-map", "[out]", "-t", f"{mix.duration:g}", "-c:a", "pcm_f32le", str(out)]
+    command += ["-filter_complex", graph]
+    for label, file in (("[alone]", folder / LOWERED_FILE), ("[out]", out)):
+        command += ["-map", label, "-t", f"{mix.duration:g}", "-c:a", "pcm_f32le", str(file)]
     result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
     if result.returncode != 0:
         raise RuntimeError(f"ffmpeg cannot mix the voice with the music: {result.stderr[-400:]}")
@@ -175,20 +180,28 @@ def _limiter(mixed: Path, lufs: float) -> str:
 
 
 def _limit(ceiling: float) -> str:
-    return f"alimiter=limit={ceiling:.2f}dB:level=false"
+    return f"alimiter=limit={ceiling:.2f}dB:level=false:latency=1"
+
+
+def _only_sound(spec: FilmSpec, root: Path) -> Track | None:
+    """Prepare the sound of a film with one file. ``audio`` counts as music."""
+    for name, sound in spec.sounds.items():
+        return replace(prepare(sound, root, spec.duration_s, spec.lufs), role=VOICE if name == VOICE else MUSIC)
+    return None
 
 
 @contextmanager
 def film_sound(spec: FilmSpec, root: Path) -> Iterator[Track | None]:
     """Yield the own sound of a film, or None. A voice with music is mixed into a file that is deleted afterwards."""
     if spec.voice is None or spec.music is None:
-        sound = next(iter(spec.sounds.values()), None)
-        yield prepare(sound, root, spec.duration_s, spec.lufs) if sound else None
+        yield _only_sound(spec, root)
         return
     mix = plan(spec.voice, spec.music, root, spec.duration_s, spec.duck_db)
     with tempfile.TemporaryDirectory(prefix="reels-mix-") as temporary:
         mixed = _save_mix(mix, Path(temporary))
-        yield to_target(mixed, [_limiter(mixed, spec.lufs)], spec.duration_s, spec.lufs)
+        track = to_target(mixed, [_limiter(mixed, spec.lufs)], spec.duration_s, spec.lufs)
+        voice = Track(mix.voice.file, mix.voice.filters, VOICE)
+        yield track.made_of([voice, Track(mixed.with_name(LOWERED_FILE), "anull", MUSIC)])
 
 
 def voice_over_music(spec: FilmSpec, root: Path) -> float | None:

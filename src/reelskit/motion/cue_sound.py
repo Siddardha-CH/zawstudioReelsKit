@@ -5,13 +5,14 @@ from __future__ import annotations
 from collections.abc import Sequence
 from pathlib import Path
 
-from reelskit.film.soundtrack import save_sound
+from reelskit.film.soundtrack import Track, save_sound
+from reelskit.film.spec import EFFECT
 from reelskit.film.tracks import level_effects
 from reelskit.motion.spec import MotionSpec
 from reelskit.sound.cues import Cue
 
 
-def save_cue_sound(cues: Sequence[Cue], spec: MotionSpec, target: Path) -> Path | None:
+def save_cue_sound(cues: Sequence[Cue], spec: MotionSpec, target: Path) -> Track | None:
     """Save the cues at the loudness of the film, or return None when none of them can be heard."""
     if not cues:
         return None
@@ -26,4 +27,4 @@ def save_cue_sound(cues: Sequence[Cue], spec: MotionSpec, target: Path) -> Path 
     mixed = write_wav(target.with_stem(f"{target.stem}-cues"), bus.data / max(peak, 1))
     track = level_effects(mixed, spec.lufs)
     save_sound(["-i", str(track.file), "-af", track.filters], target)
-    return target
+    return Track(target, "anull", gain=track.gain).made_of([Track(mixed, "anull", EFFECT)])

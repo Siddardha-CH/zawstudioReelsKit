@@ -7,11 +7,15 @@ from typing import Protocol
 from reelskit.delivery.profiles import Quality, Size
 from reelskit.delivery.timing import Span
 from reelskit.film import ffmpeg, hyperframes
+from reelskit.film.soundtrack import SoundReport
 from reelskit.film.spec import FilmSpec
 
 
 class RenderProvider(Protocol):
-    """Backend that turns a film spec into an MP4 file. ``setup`` says how to install its program."""
+    """Backend that turns a film spec into an MP4 file. ``setup`` says how to install its program.
+
+    ``on_sound`` gets the sound of the film before the first frame is drawn, or None for a film without its own sound.
+    """
 
     name: str
     setup: str
@@ -19,7 +23,14 @@ class RenderProvider(Protocol):
     def available(self) -> bool: ...
 
     def render(
-        self, spec: FilmSpec, root: Path, out: Path, size: Size, quality: Quality, span: Span | None = None
+        self,
+        spec: FilmSpec,
+        root: Path,
+        out: Path,
+        size: Size,
+        quality: Quality,
+        span: Span | None = None,
+        on_sound: SoundReport | None = None,
     ) -> Path: ...
 
     def still(self, spec: FilmSpec, root: Path, frame: Span, out: Path, size: Size) -> Path: ...
@@ -35,9 +46,16 @@ class FfmpegProvider:
         return shutil.which("ffmpeg") is not None
 
     def render(
-        self, spec: FilmSpec, root: Path, out: Path, size: Size, quality: Quality, span: Span | None = None
+        self,
+        spec: FilmSpec,
+        root: Path,
+        out: Path,
+        size: Size,
+        quality: Quality,
+        span: Span | None = None,
+        on_sound: SoundReport | None = None,
     ) -> Path:
-        return ffmpeg.render(spec, root, out, size, quality, span)
+        return ffmpeg.render(spec, root, out, size, quality, span, on_sound)
 
     def still(self, spec: FilmSpec, root: Path, frame: Span, out: Path, size: Size) -> Path:
         return ffmpeg.still(spec, root, frame, out, size)
@@ -54,8 +72,17 @@ class HyperframesProvider:
         return all(map(shutil.which, (hyperframes.PROGRAM, "ffmpeg", "ffprobe")))
 
     def render(
-        self, spec: FilmSpec, root: Path, out: Path, size: Size, quality: Quality, span: Span | None = None
+        self,
+        spec: FilmSpec,
+        root: Path,
+        out: Path,
+        size: Size,
+        quality: Quality,
+        span: Span | None = None,
+        on_sound: SoundReport | None = None,
     ) -> Path:
+        if on_sound is not None:
+            raise ValueError("--stems does not work with a composition, because HyperFrames gives one finished sound")
         return hyperframes.render(spec, root, out, size, quality, span)
 
     def still(self, spec: FilmSpec, root: Path, frame: Span, out: Path, size: Size) -> Path:

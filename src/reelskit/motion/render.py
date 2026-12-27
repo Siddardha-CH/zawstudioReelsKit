@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import BinaryIO, cast
 from urllib.parse import quote
@@ -21,6 +21,7 @@ from reelskit.delivery.output import replacing
 from reelskit.delivery.profiles import QUALITIES, SIZES, Quality, Size, Zones
 from reelskit.delivery.sheet import sheet_filter
 from reelskit.delivery.timing import Span
+from reelskit.film.soundtrack import SoundReport, Track
 from reelskit.film.stabilize import SteadyReport
 from reelskit.motion.camera import Camera, MotionError
 from reelskit.motion.clips import ClipPictures, shown_moments
@@ -334,13 +335,20 @@ def _clip_pictures(
 
 
 def compose_score(spec: MotionSpec, root: Path, target: Path, cues: Sequence[Cue] = ()) -> Path | None:
+    track = compose_track(spec, root, target, cues)
+    return None if track is None else track.file
+
+
+def compose_track(spec: MotionSpec, root: Path, target: Path, cues: Sequence[Cue] = ()) -> Track | None:
     """Save the sound of the film: its score, which can take the cues of the page, or the cues alone.
 
-    A score without a chosen target keeps the loudness that ``compose()`` gave it.
+    One finished sound keeps the loudness that ``compose()`` gave it, unless the project chose a target. The kit mixes
+    a dictionary itself, so its sum always gets a target.
     """
     warn_about_late(cues, spec.duration)
     if spec.score is None:
         return save_cue_sound(cues, spec, target)
+    from reelskit.motion.score_tracks import save_mix
     from reelskit.sound.mix import write_wav
 
     score = load_score(root / spec.score, spec.score)
@@ -348,10 +356,12 @@ def compose_score(spec: MotionSpec, root: Path, target: Path, cues: Sequence[Cue
         warn(f"the sounds of cue() in the film page are not heard, write compose(cues) in {spec.score} to get them")
     sound, level = score.sound(cues), spec.chosen_lufs
     try:
+        if isinstance(sound, Mapping):
+            return save_mix(sound, spec.duration, spec.lufs, target)
         composed = write_wav(target if level is None else target.with_stem(f"{target.stem}-composed"), sound)
     except (TypeError, ValueError) as error:
         raise ValueError(f"compose() in {spec.score} returns no usable sound: {error}") from None
-    return composed if level is None else level_score(composed, spec.duration, level, target)
+    return Track(composed if level is None else level_score(composed, spec.duration, level, target), "anull")
 
 
 def render(
@@ -366,6 +376,7 @@ def render(
     on_length: LengthReport | None = None,
     on_steady: SteadyReport | None = None,
     inspect: Inspection[None] | None = None,
+    on_sound: SoundReport | None = None,
 ) -> Path:
     """Render the animated film, or one span of it, with its soundtrack to a social-ready MP4."""
     _require_tools()
@@ -373,13 +384,16 @@ def render(
     with replacing(out) as target, _render_folder() as temporary:
         folder = Path(temporary)
         progress.start("sound")
-        audio = compose_score(spec, root, folder / "score.wav", read_cues(spec, root))
+        audio = compose_track(spec, root, folder / "score.wav", read_cues(spec, root))
+        if on_sound is not None:
+            on_sound(audio)
         progress.start("frames", len(span.frames), later=JOINING_SHARE / spec.samples)
         segments = _capture(spec, span.frames, root, folder, workers, size.scale, out, on_length, on_steady, inspect)
         progress.start("joining", len(span.frames))
         command = [*FFMPEG, "-f", "concat", "-safe", "0", "-i", str(_segment_list(folder, segments))]
         if audio is not None:
-            command += ["-ss", f"{span.start:.6f}", "-i", str(audio), "-c:a", "aac", "-b:a", "320k", "-ar", "48000"]
+            command += ["-ss", f"{span.start:.6f}", "-i", str(audio.file)]
+            command += ["-c:a", "aac", "-b:a", "320k", "-ar", "48000"]
         picture = f"{video_filter(size.width, size.height)},{progress.FRAME_FILTER}"
         command += ["-vf", picture, *video_arguments(spec.fps, size, quality)]
         command += ["-t", f"{span.duration:.6f}", "-movflags", "+faststart", str(target)]

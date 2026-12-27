@@ -295,6 +295,15 @@ class CommandTests(ProjectTestCase):
         self.assertEqual(self.saved().file, "score.py")
         self.read.assert_not_called()
 
+    def test_music_of_a_score_with_separate_sounds_is_used(self) -> None:
+        self.write("motion.json", {"page": "film/film.html", "duration": 6, "score": "score.py"})
+        sounds = b"return {'effect': synth.kick(), 'music': bus.data}"
+        touch(Path("score.py"), SCORE.replace(b"return bus.data", sounds))
+        self.assertIn("score.py, from 0 to 6 s", self.beats())
+        self.assertAlmostEqual(self.saved().bpm, 120, delta=0.3)
+        touch(Path("score.py"), SCORE.replace(b"return bus.data", b"return {'drums': bus.data}"))
+        self.assertIn("a dictionary can hold only 'voice', 'music' and 'effect', not 'drums'", self.beats(code=2))
+
     def test_nothing_is_saved_without_a_beat(self) -> None:
         self.read.return_value = np.zeros(10 * RATE)
         self.assertIn("song.mp3: the sound is silent", self.beats(code=2))

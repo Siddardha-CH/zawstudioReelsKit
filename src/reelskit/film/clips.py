@@ -20,6 +20,7 @@ from reelskit.sound.in_place import IN_PLACE
 COLOR_FILTERS = ("zscale", "tonemap")
 PROGRAMS = ("ffmpeg", "ffprobe")
 SEEK_MARGIN_S = 1.0
+CLIP = "clip"
 FRAME_SHIFT = 0.2
 MEASURABLE_S = 0.5
 _ENTRIES = (
@@ -241,7 +242,8 @@ def _sound_track(part: Part, fps: int, lufs: float, out: Path) -> Track:
         track = prepare(Audio(out.name, volume=part.clip.volume), out.parent, whole, lufs)
     except ValueError as error:
         raise ValueError(f"the used part of {part.source.file.name} is silent, set its volume to 0") from error
-    return Track(track.file, f"{track.filters},adelay={round(part.frames.start / fps * SAMPLE_RATE)}S:all=1")
+    delay = round(part.frames.start / fps * SAMPLE_RATE)
+    return Track(track.file, f"{track.filters},adelay={delay}S:all=1", CLIP)
 
 
 def sound_tracks(parts: Sequence[Part], fps: int, lufs: float, folder: Path) -> list[Track]:

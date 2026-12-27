@@ -9,6 +9,7 @@ from unittest import mock
 from reelskit import standards
 from reelskit.film import tracks
 from reelskit.film.ducking import VOICE_LUFS
+from reelskit.film.soundtrack import Track
 from reelskit.film.spec import FilmSpec
 from reelskit.sound.loudness import TRUE_PEAK_DB, Loudness
 from support import film_spec, scene
@@ -161,6 +162,9 @@ class StemTests(MixCase):
 class FilmMixTests(MixCase):
     def mix(self, peak: float, *results: float) -> str:
         """Return the filters of a mix with this peak, whose loudness is measured with these results."""
+        return self.mixed(film(track("bell")), [], peak, *results).filters
+
+    def mixed(self, spec: FilmSpec, clips: list[Track], peak: float, *results: float) -> Track:
         self.ffmpeg()
         found = [Loudness(value, peak, 1, -40, 0) for value in (-20.0, *results)]
         levels = iter(found)
@@ -168,7 +172,7 @@ class FilmMixTests(MixCase):
             mock.patch.object(tracks, "analyse", side_effect=lambda *_, **__: next(levels)),
             mock.patch("reelskit.film.soundtrack.analyse", side_effect=lambda *_, **__: next(levels)),
         ):
-            return tracks.film_mix(film(track("bell")), Path(), [], self.folder).filters
+            return tracks.film_mix(spec, Path(), clips, self.folder)
 
     def test_mix_reaches_the_target_with_a_reserve_for_its_peaks(self) -> None:
         filters = self.mix(-10, -20, -14)
@@ -179,6 +183,19 @@ class FilmMixTests(MixCase):
     def test_mix_of_sharp_sounds_stays_quieter(self) -> None:
         highest = TRUE_PEAK_DB - 1 + standards.MAX_PEAK_CUT_DB - -3
         self.assertTrue(self.mix(-3, -40, -25).startswith(f"volume={highest:.2f}dB,"))
+
+    def test_mix_keeps_the_sound_of_every_role_and_clip(self) -> None:
+        spec = film(track("bell"), track("song", "music"))
+        clip = Track(Path("clip.wav"), "adelay=480S:all=1", "clip")
+        mix = self.mixed(spec, [clip], -10, -20, -14)
+        self.assertEqual(
+            [(source.role, source.file.name, source.filters) for source in mix.sources],
+            [
+                ("music", "music.wav", "anull,volume=6.0000dB"),
+                ("effect", "effect.wav", "anull,volume=6.0000dB"),
+                ("clip", "clip.wav", "adelay=480S:all=1,volume=6.0000dB"),
+            ],
+        )
 
 
 class BalanceTests(MixCase):

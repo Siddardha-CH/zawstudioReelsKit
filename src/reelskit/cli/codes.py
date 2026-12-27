@@ -33,7 +33,7 @@ CATALOGUE = (
         "argument.no_effect",
         (
             r"^(--(provider|workers|yes) works only with .+|--limit and --yes work only together with --snap"
-            r"|--version works alone or with --note, .+|--keep saves only the whole film, .+|--(from"
+            r"|--version works alone or with --note, .+|--(keep|stems) saves only the whole film, .+|--(from"
             r"|dry-run) needs --shift.+|--shift, --scale and --merge change saved captions: .+"
             r"|--replace belongs to an import: .+)$"
         ),
@@ -262,6 +262,10 @@ CATALOGUE = (
     ),
     ("audio.unreadable", rf"^({_FILE}track \d+: )?cannot read (any sound from|the length of) "),
     ("audio.silent", r"(^the chosen part of .+ is silent| has no sound after second \S+)$"),
+    ("stems.no_sound", r"^the film has no sound of its own, so there are no stems to save\. .+ without --stems$"),
+    ("stems.one_sound", r"^compose\(\) returns one finished sound, so there are no stems to save\. .+: \{[^{}]+\}$"),
+    ("stems.composition", r"^--stems does not work with a composition, because HyperFrames gives one finished sound$"),
+    ("stems.old_file", r" is from an earlier render, so it does not belong to the new film\. Delete it$"),
     ("footage.skipped", r" is left out of the recommendation: "),
     ("footage.unusable", r"^no clip can be used, "),
     ("footage.not_analysed", r"^[\w ]+ not found in PATH, so the footage cannot be analysed$"),

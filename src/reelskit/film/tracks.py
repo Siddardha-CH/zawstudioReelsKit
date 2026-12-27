@@ -158,7 +158,7 @@ def save_stems(spec: FilmSpec, root: Path, folder: Path) -> dict[str, Path]:
     """
     stems = _save_roles(spec, root, folder)
     if VOICE in stems and MUSIC in stems:
-        lowered = folder / "lowered.wav"
+        lowered = folder / ducking.LOWERED_FILE
         ducking.save_music(_under_voice(spec, stems[VOICE], stems[MUSIC]), lowered)
         stems[MUSIC] = lowered
     return stems
@@ -177,10 +177,10 @@ def level_effects(mixed: Path, lufs: float) -> Track:
 
 def film_mix(spec: FilmSpec, root: Path, clips: Sequence[Track], folder: Path) -> Track:
     """Mix all sounds of the film with the prepared sound of its clips and bring the sum to the target."""
-    stems = [Track(file, "anull") for file in save_stems(spec, root, folder).values()]
+    stems = [Track(file, "anull", role) for role, file in save_stems(spec, root, folder).items()]
     mixed = folder / "mix.wav"
     add([*stems, *clips], spec.duration_s, mixed)
-    return level_effects(mixed, spec.expected_lufs)
+    return level_effects(mixed, spec.expected_lufs).made_of([*stems, *clips])
 
 
 def voice_over_music(spec: FilmSpec, root: Path) -> float | None:

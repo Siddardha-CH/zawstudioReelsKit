@@ -44,6 +44,8 @@ class ScoreTests(unittest.TestCase):
             ("def compose(:\n    pass", "film/score.py: SyntaxError: "),
             ("import nothing_like_this", "film/score.py, line 1: ModuleNotFoundError: No module named"),
             ("def compose():\n\n    return synht.kick()", "film/score.py, line 3: NameError: name 'synht'"),
+            ("import sys\ndef compose():\n    sys.exit()", "film/score.py, line 3: SystemExit: a score cannot end"),
+            ("raise SystemExit(0)", "film/score.py, line 1: SystemExit: a score cannot end the render, remove exit()"),
             ("import json\ndef compose():\n    return json.loads('')", "film/score.py, line 3: JSONDecodeError: "),
         ):
             touch(self.file, code.encode())

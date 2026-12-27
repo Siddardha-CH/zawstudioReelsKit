@@ -18,10 +18,11 @@ def _explained(file: Path, name: str) -> Iterator[None]:
     """Give the line and the reason of an error in the user's file, not a traceback."""
     try:
         yield
-    except Exception as error:
+    except (Exception, SystemExit) as error:
         lines = [frame.lineno for frame in traceback.extract_tb(error.__traceback__) if frame.filename == str(file)]
         place = f"{name}, line {lines[-1]}" if lines else name
-        raise ValueError(f"{place}: {type(error).__name__}: {error}") from error
+        reason = "a score cannot end the render, remove exit()" if isinstance(error, SystemExit) else error
+        raise ValueError(f"{place}: {type(error).__name__}: {reason}") from error
 
 
 @dataclass(frozen=True, slots=True)

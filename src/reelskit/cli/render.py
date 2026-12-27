@@ -10,7 +10,7 @@ from functools import partial
 from pathlib import Path
 
 from reelskit import progress
-from reelskit.cli import checks, console, json_data, safe_area, versions
+from reelskit.cli import checks, console, json_data, safe_area, stems, versions
 from reelskit.cli.arguments import Commands, positive
 from reelskit.cli.loop import check_after_render
 from reelskit.cli.loudness import (
@@ -182,19 +182,11 @@ def _render_motion(args: argparse.Namespace, path: Path, out: Path, settings: Se
     warn = partial(_warn_about_length, args.project_dir, spec.fps)
     inspect = None if span else partial(safe_area.warn, spec, settings.platform)
 
+    render = partial(motion_render.render, spec, root, out, size=size, quality=quality, workers=workers, span=span)
+
     def job() -> Path:
-        return motion_render.render(
-            spec,
-            root,
-            out,
-            size=size,
-            quality=quality,
-            workers=workers,
-            span=span,
-            on_length=warn,
-            on_steady=_report_steady,
-            inspect=inspect,
-        )
+        with stems.saving(args, out, _output(args), spec.frames / spec.fps) as on_sound:
+            return render(on_length=warn, on_steady=_report_steady, inspect=inspect, on_sound=on_sound)
 
     _logged(args, "motion", settings, span, job)
     return target if _measures_loudness(args) and (spec.score is not None or has_sound(out)) else None
@@ -238,7 +230,8 @@ def _render_film(args: argparse.Namespace, path: Path, out: Path, settings: Sett
     checks.require_renderable(spec)
     target = loudness_target(args.project_dir)
     spec = with_target(spec, target)
-    require_unused(out, [root / file for file in spec.recordings])
+    recordings = [root / file for file in spec.recordings]
+    require_unused(out, recordings)
     provider = require_provider(spec.provider)
     span = choose_span(args.start, args.end, spec.duration_s, spec.fps) if _is_preview(args) else None
     _warn_about_length(args.project_dir, spec.fps)
@@ -247,7 +240,9 @@ def _render_film(args: argparse.Namespace, path: Path, out: Path, settings: Sett
         _report_voice(spec, root)
         _report_steady_scenes(spec, root)
         _warn_about_loud_clips(spec, root)
-        return provider.render(spec, root, out, settings.size, settings.quality, span)
+        length = round(spec.duration_s * spec.fps) / spec.fps
+        with stems.saving(args, out, _output(args), length, recordings) as on_sound:
+            return provider.render(spec, root, out, settings.size, settings.quality, span, on_sound)
 
     _logged(args, provider.name, settings, span, job)
     return after_volume(target, spec) if _measures_loudness(args) and has_sound(out) else None
@@ -270,6 +265,8 @@ def _refuse_options_without_effect(args: argparse.Namespace, path: Path) -> None
         raise ValueError(f"--provider works only with film.json, and {path} is rendered by the motion engine")
     if path.name == "film.json" and args.workers is not None:
         raise ValueError(f"--workers works only with motion.json, and {path} is rendered by its film provider")
+    if args.stems and _is_preview(args):
+        raise ValueError("--stems saves only the whole film, remove --from and --to")
 
 
 @console.progress()
@@ -361,6 +358,7 @@ def register(commands: Commands) -> None:
     render.add_argument("--to", dest="end", type=float, metavar="SECOND", help="render a preview up to this moment")
     render.add_argument("--workers", type=positive, help=f"browsers for motion.json only (default: {DEFAULT_WORKERS})")
     render.add_argument("--keep", action="store_true", help="also save the film as a version, see reels versions")
+    render.add_argument("--stems", action="store_true", help=stems.HELP)
     render.set_defaults(handler=_render)
 
     frames = commands.add_parser("frames", help="save a review sheet with frames of the film")

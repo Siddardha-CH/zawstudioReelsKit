@@ -2,6 +2,7 @@ import unittest
 import wave
 from array import array
 from collections.abc import Iterable
+from dataclasses import replace
 from itertools import pairwise
 from math import log10
 from pathlib import Path
@@ -150,10 +151,10 @@ class FilmSoundTests(DuckingCase):
         self.ffmpeg()
         with film_sound(self.film(), Path()) as track:
             self.assertIsNone(track)
-        for name in ("audio", "voice", "music"):
+        for name, role in (("audio", "music"), ("voice", "voice"), ("music", "music")):
             sound: dict[str, Any] = {"file": "music.wav", "start_s": 2, "volume": 0.5}
             with self.subTest(name), film_sound(self.film(**{name: sound}), Path()) as track:
-                self.assertEqual(track, prepare(Audio(**sound), Path(), 12, -14))
+                self.assertEqual(track, replace(prepare(Audio(**sound), Path(), 12, -14), role=role))
 
     def test_mix_is_limited_levelled_and_deleted(self) -> None:
         fake = self.ffmpeg(silences=silence((4, 8)))
@@ -161,9 +162,21 @@ class FilmSoundTests(DuckingCase):
         with film_sound(film, Path()) as track:
             assert track is not None
             self.assertTrue(track.file.parent.is_dir())
-            self.assertRegex(track.filters, r"^alimiter=limit=-\d+\.\d\ddB:level=false,loudnorm=I=-14:")
+            self.assertRegex(track.filters, r"^alimiter=limit=-\d+\.\d\ddB:level=false:latency=1,loudnorm=I=-14:")
         self.assertFalse(track.file.parent.exists())
         self.assertAlmostEqual(20 * log10(fake.curve[1000] / fake.curve[6000]), -20, delta=0.01)
+
+    def test_voice_and_lowered_music_get_the_gain_of_the_mix(self) -> None:
+        fake = self.ffmpeg()
+        with film_sound(self.film(voice={"file": "voice.wav"}, music={"file": "music.wav"}), Path()) as track:
+            assert track is not None
+            voice, music = track.sources
+        self.assertEqual((voice.role, voice.file.name), ("voice", "voice.wav"))
+        self.assertEqual((music.role, music.filters), ("music", "anull,volume=1.0000dB"))
+        self.assertTrue(voice.filters.endswith("dB,volume=1.0000dB"), voice.filters)
+        mixed = next(command for command in fake.commands if "amix" in " ".join(command))
+        self.assertIn(str(music.file), mixed)
+        self.assertIn("asplit[low][alone]", mixed[mixed.index("-filter_complex") + 1])
 
     def test_failed_mix_names_the_reason_and_leaves_no_file(self) -> None:
         fake = self.ffmpeg(mix_error="No space left on device")

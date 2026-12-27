@@ -14,7 +14,14 @@ class RenderProvider(Protocol):
     def available(self) -> bool: ...
 
     def render(
-        self, spec: FilmSpec, root: Path, out: Path, size: Size, quality: Quality, span: Span | None = None
+        self,
+        spec: FilmSpec,
+        root: Path,
+        out: Path,
+        size: Size,
+        quality: Quality,
+        span: Span | None = None,
+        on_sound: SoundReport | None = None,
     ) -> Path: ...
 
     def still(self, spec: FilmSpec, root: Path, frame: Span, out: Path, size: Size) -> Path: ...
@@ -25,6 +32,7 @@ class RenderProvider(Protocol):
 `setup` tells the user how to install a missing program. `span` is a range of whole frames for `reels render --from --to`. The sound is cut at the same frames as the picture,
 and its loudness is set for the whole film first, so a quiet part stays quiet in the preview. `still` saves one frame as PNG for `reels cover`, before any video compression.
 `stills` saves many frames for `reels frames`: it gets their numbers, sorted and without duplicates, and returns one PNG of the layout size for each, in the same order.
+`on_sound` gets the sound of the film with the tracks it was made of, for [`reels render --stems`](02-pipeline.md#sound-stems). A provider that cannot give them reports an error before it draws.
 The tiles and the shaded zones are added by `delivery/sheet.py`, which the `motion` engine uses too.
 
 All engines take their encoder settings from `delivery/encoding.py`: H.264 High, `yuv420p`, CRF and preset from the quality,
@@ -76,6 +84,7 @@ A cover from `film.json` keeps the exact hex value, because it never becomes YUV
   With clips that have sound, the finished mix of both is one track next to the tracks of the clips.
 - Several sounds: the used part of every file in `tracks` is cut and measured once. `adelay` moves it to its start, exact to one sample, and `amix` adds the sounds of a role, 32 at a time.
   The kit adds voice, lowered music, effects and clips and brings the sum to the target. The peaks of this mix stay 1 dB lower than those of `audio`, because AAC lifts the sharp peaks of effects.
+- Stems: every sound of the mix keeps its own filters and the gain of the mix, so `film/stems.py` can play the sounds of one role again without the others and without the limiter.
 - Positions and font sizes are multiplied by the output size, so text stays sharp in 4K.
 - Fonts and texts are copied to a temporary folder, so a Windows drive colon cannot break the filter graph.
   Sound and clips are inputs, so they are read from their own place and never copied.

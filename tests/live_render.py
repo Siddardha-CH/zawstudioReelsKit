@@ -30,10 +30,12 @@ from live_support import (
     STRIPES,
     LiveTestCase,
     bright_rows,
+    difference_level,
     film_loudness,
     numbered_clip,
     picture_distance,
     picture_likeness,
+    picture_stream,
     probe,
     raw_picture,
     raw_pictures,
@@ -42,6 +44,7 @@ from live_support import (
     shaky_clip,
     shown_colors,
     sound_levels,
+    sound_samples,
     sound_start,
     stripe_number,
 )
@@ -78,6 +81,15 @@ def compose():
         track.add(synth.kick(), beat * 0.5)
         track.add(synth.pluck(60 + beat), beat * 0.5 + 0.25)
     return mix.master(track.data)
+"""
+SEPARATE_SCORE = """
+import numpy as np
+
+
+def compose():
+    seconds = np.arange(144000) / 48000
+    music = 0.05 * np.sin(2 * np.pi * 220 * seconds)
+    return {"effect": 0.1 * np.sin(2 * np.pi * 900 * seconds) * (seconds >= 1), "music": music}
 """
 
 
@@ -1335,6 +1347,30 @@ class TextFilmTests(PaletteTestCase):
             music = self.tone_levels(3000)
             self.assertAlmostEqual(music[60] - music[250], 12, delta=0.5)
 
+    def test_stems_have_the_length_of_the_film_and_add_up_to_its_sound(self) -> None:
+        self.track("voice.wav", "volume=0:enable='between(t,1,2)'", seconds=3, frequency=300)
+        self.track("music.mp3", "anull", frequency=3000)
+        self.track("bell.wav", "atrim=end=0.2", seconds=1, frequency=700)
+        clip = ["-f", "lavfi", "-i", "color=gray:s=180x320:r=30:d=2", "-f", "lavfi", "-i", "sine=1200:d=2"]
+        run("ffmpeg", "-v", "error", *clip, "-c:v", "libx264", "-pix_fmt", "yuv420p", self.root / "clip.mp4")
+        voice, music = {"file": "voice.wav"}, {"file": "music.mp3"}
+        scenes = [self.film["scenes"][0] | {"clip": {"file": "clip.mp4", "volume": 0.3}}, self.film["scenes"][1]]
+        bell = {"file": "bell.wav", "role": "effect", "at": 3.5, "volume": 0.5}
+        for sounds, roles in (
+            ({"voice": voice, "music": music}, ("voice", "music")),
+            ({"voice": voice, "music": music, "scenes": scenes}, ("voice", "music", "clip")),
+            ({"voice": voice, "music": music, "tracks": [bell]}, ("voice", "music", "effect")),
+        ):
+            self.write("work/projects/text/data/film.json", self.film | sounds)
+            output = self.reels("render", self.project, "--stems", "--quality", "draft", "--size", "720p")
+            film, other = (self.project / f"out/text{name}.mp4" for name in ("", ".no-music"))
+            stems = [film.with_suffix(f".{role}.wav") for role in roles]
+            with self.subTest(roles=roles):
+                self.assertEqual({len(sound_samples(stem)) for stem in stems}, {4 * 48000})
+                self.assertLess(difference_level(film, stems), -35, output)
+                self.assertLess(difference_level(other, [stem for stem in stems if "music" not in stem.name]), -35)
+                self.assertEqual(picture_stream(film), picture_stream(other))
+
     def tone_levels(self, tone: int) -> list[float]:
         band = ",".join([f"bandpass=f={tone}:width_type=q:w=6"] * 3)
         return sound_levels(self.project / "out/text.mp4", band)
@@ -1985,6 +2021,18 @@ class MotionFilmTests(LiveTestCase):
             with self.subTest(target=target):
                 self.assertIn(target, self.reels("render", self.project, *options, code=code))
                 self.assertAlmostEqual(film_loudness(self.project / "out/motion.mp4"), lufs, delta=0.6)
+
+    def test_score_with_separate_sounds_gives_their_mix_and_their_stems(self) -> None:
+        score = "work/projects/motion/film/score.py"
+        self.write(score, SEPARATE_SCORE)
+        self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 3, "score": score})
+        options = ("--stems", "--quality", "draft", "--size", "720p", "--workers", "2")
+        self.assertRegex(self.reels("render", self.project, *options), r"\[OK\] loudness .*target -14")
+        film = self.project / "out/motion.mp4"
+        stems = [film.with_suffix(f".{role}.wav") for role in ("music", "effect")]
+        self.assertEqual({len(sound_samples(stem)) for stem in stems}, {144000})
+        self.assertLess(difference_level(film, stems), -35)
+        self.assertAlmostEqual(sound_start(stems[1]), 1, delta=0.01)
 
     def test_score_that_prints_does_not_break_the_json(self) -> None:
         score = "work/projects/motion/film/score.py"

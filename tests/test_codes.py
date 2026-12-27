@@ -168,6 +168,7 @@ NAMED = (
         "Look at the clip in the film, a calmer recording gives a steadier picture",
     ),
     ("clip.stabilized", "{}: stabilized, zoom 8%"),
+    ("stems.old_file", "{} is from an earlier render, so it does not belong to the new film. Delete it"),
     ("beats.none", "{}: no clear beat, the sound has no hits that stand out"),
     ("versions.film_missing", "{} is missing, --remove 3 deletes its description"),
     ("versions.film_changed", "{} is not the saved film any more, another program changed it"),

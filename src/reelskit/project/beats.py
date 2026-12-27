@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, replace
 from itertools import pairwise
 from pathlib import Path
@@ -136,13 +137,14 @@ def _page_cues(project_dir: Path) -> tuple[Cue, ...]:
 
 def _score_sound(name: str, project_dir: Path) -> Curve:
     """Return the sound of a score. The browser opens the film page only for a score that takes its cues."""
+    from reelskit.motion.score_tracks import music_of
     from reelskit.sound.beats import halved
     from reelskit.sound.mix import as_stereo
 
     score = load_score(Path.cwd() / name, name)
     sound = score.sound(_page_cues(project_dir) if score.takes_cues else ())
     try:
-        return halved(as_stereo(sound))
+        return halved(music_of(sound) if isinstance(sound, Mapping) else as_stereo(sound))
     except (TypeError, ValueError) as error:
         raise ValueError(f"compose() in {name} returns no usable sound: {error}") from None
 

@@ -540,7 +540,7 @@ class RenderEventTests(unittest.TestCase):
         events = self.render(lambda *arguments: arguments[2], "--from", "1", "--to", "3", "--fps", "30")
         self.assertEqual(self.code, 0)
         self.assertEqual(self.job.call_args.args[2], full.with_name("reel.preview.mp4"))
-        self.assertEqual(self.job.call_args.args[-1], Span(30, 90, 30))
+        self.assertEqual(self.job.call_args.args[5], Span(30, 90, 30))
         details = events[-1]["properties"]
         self.assertEqual((details["preview"], details["from"], details["to"]), (True, 1, 3))
 
