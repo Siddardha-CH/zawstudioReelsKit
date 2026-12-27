@@ -41,6 +41,7 @@ def _profiles(_: argparse.Namespace) -> int:
             _limit(item.max_mbps, "Mbps"),
             _limit(item.max_megabytes, "MB"),
             f"{item.zones.top} / {item.zones.bottom} px",
+            _limit(item.target_lufs, "LUFS"),
         )
         for item in PLATFORMS.values()
     ]
@@ -48,15 +49,17 @@ def _profiles(_: argparse.Namespace) -> int:
         console.table(("Content", "fps", "Why"), content),
         console.table(("Size", "Pixels", "Peak bitrate"), sizes),
         console.table(("Quality", "CRF", "Use it for"), qualities),
-        console.table(("Platform", "Max width", "Max bitrate", "Max file", "Covered top / bottom"), platforms),
+        console.table(
+            ("Platform", "Max width", "Max bitrate", "Max file", "Covered top / bottom", "Loudness"), platforms
+        ),
     )
     values = {"content": CONTENT, "sizes": SIZES, "qualities": QUALITIES, "platforms": PLATFORMS}
     console.show("\n\n".join(tables), **values)
     return 0
 
 
-def _limit(value: int | None, unit: str) -> str:
-    return "not stated" if value is None else f"{value} {unit}"
+def _limit(value: float | None, unit: str) -> str:
+    return "not stated" if value is None else f"{value:g} {unit}"
 
 
 def register(commands: Commands) -> None:

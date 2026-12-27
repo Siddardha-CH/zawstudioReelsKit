@@ -15,8 +15,9 @@ from reelskit.film import spec as film_spec
 from reelskit.project import versions
 from reelskit.project.sources import Sources, differences, not_compared, snapshot
 from reelskit.project.versions import Description, RenderSettings, SavedVersion
+from reelskit.sound.target import LoudnessTarget
 
-type Engine = Callable[[argparse.Namespace, Path, Path, Settings], float | None]
+type Engine = Callable[[argparse.Namespace, Path, Path, Settings], LoudnessTarget | None]
 
 SHOWN_DIFFERENCES = 5
 RENDER_OPTIONS = ("provider", "fps", "size", "quality", "workers")
@@ -63,7 +64,7 @@ def _snapshot(project: Path) -> Sources:
 
 def run_engine(
     engine: Engine, name: str, args: argparse.Namespace, path: Path, out: Path, settings: Settings
-) -> float | None:
+) -> LoudnessTarget | None:
     """Render the film, and save it as a version when the user or the project asks for it.
 
     A version is rendered to its numbered file. The finished film then gets its usual name as well, so two renders at

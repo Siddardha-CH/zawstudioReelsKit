@@ -53,6 +53,14 @@ class ReviewCommandTests(unittest.TestCase):
         self.assertEqual(self.review("--film", "cut.mp4", "--out", "pages/client.html"), 0)
         self.assertEqual(Path("pages/client.html").read_text("utf-8"), "cut.mp4 1080")
 
+    def test_project_with_a_mistake_still_gets_its_page(self) -> None:
+        film = touch(self.project / "out" / "reel.mp4")
+        config = default_config("reel") | {"duration_s": 4, "fps": 31}
+        touch(self.project / "data" / "reel.json", json.dumps(config).encode())
+        self.assertEqual(self.review(), 0)
+        self.assertIn("[WARN] reel.json: fps must be one of: ", self.errors.getvalue())
+        self.assertTrue(film.with_name("reel.review.html").is_file())
+
     def test_missing_film_is_never_rendered(self) -> None:
         self.assertEqual(self.review(), 2)
         self.assertIn("run `reels render reel` first or name a finished film with --film", self.errors.getvalue())

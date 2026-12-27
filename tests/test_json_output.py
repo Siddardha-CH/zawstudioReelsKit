@@ -275,6 +275,7 @@ class DataTests(JsonTestCase):
         self.assertEqual((data["settings"]["fps"], data["settings"]["fps_source"]), (30, "recommended"))
 
     def test_loudness_gives_the_measured_value_and_the_target(self) -> None:
+        target = {"target_lufs": -14, "target_source": "your choice", "tolerance_lu": 1}
         for measured, code in ((-14.23, 0), (-9.5, 1)):
             levels = SoundLevels(measured, -3.4, None, (Moment(0, measured),))
             with self.subTest(measured=measured), mock.patch("reelskit.cli.loudness.measure", return_value=levels):
@@ -284,7 +285,7 @@ class DataTests(JsonTestCase):
                     {
                         "file": "a.mp4",
                         "loudness_lufs": measured,
-                        "target_lufs": -14,
+                        **target,
                         "true_peak_db": -3.4,
                         "loudness_range_lu": None,
                         "moments": [{"start": 0, "lufs": measured}],
@@ -298,7 +299,7 @@ class DataTests(JsonTestCase):
         ):
             with self.subTest(message), mock.patch("reelskit.cli.loudness.measure", side_effect=error):
                 content = self.run_json("loudness", "a.mp4", "--target", "-14", code=1)
-                self.assertEqual(content["data"], {"file": "a.mp4", "loudness_lufs": None, "target_lufs": -14})
+                self.assertEqual(content["data"], {"file": "a.mp4", "loudness_lufs": None, **target})
                 self.assertEqual([found["code"] for found in content["messages"]], [message])
 
     def test_doctor_gives_every_check(self) -> None:

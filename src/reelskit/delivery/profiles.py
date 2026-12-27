@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from math import ceil
 
-from reelskit.standards import LAYOUT_SIZE
+from reelskit.standards import LAYOUT_SIZE, LOUDNESS_TOLERANCE_LU
 
 AUTO = "auto"
 
@@ -65,7 +65,10 @@ class Zones:
 
 @dataclass(frozen=True, slots=True)
 class Platform:
-    """Upload limits and covered zones of a platform. ``None`` means that its documentation names no limit."""
+    """Upload limits, covered zones and loudness of a platform. ``None`` means that its documentation names no number.
+
+    ``tolerance_lu`` is how far a finished film may be from the loudness target of its project.
+    """
 
     name: str
     max_width: int | None
@@ -74,6 +77,8 @@ class Platform:
     prefers_4k: bool
     zones: Zones
     note: str
+    target_lufs: float | None = None
+    tolerance_lu: float = LOUDNESS_TOLERANCE_LU
 
     def conflicts(self, size: Size) -> list[str]:
         """Return the reasons why the platform would refuse this output size."""

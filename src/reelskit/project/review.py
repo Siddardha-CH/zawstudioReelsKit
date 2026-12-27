@@ -12,8 +12,9 @@ from reelskit.film import spec as film
 from reelskit.motion import spec as motion
 from reelskit.project import captions
 from reelskit.project.config import check_project, film_length, warnings
-from reelskit.sound.loudness import NoSoundTrackError, analyse, within_target
-from reelskit.standards import MAX_DURATION_S, MIN_DURATION_S, TARGET_LUFS
+from reelskit.project.loudness_target import finished_target
+from reelskit.sound.loudness import NoSoundTrackError, analyse
+from reelskit.standards import MAX_DURATION_S, MIN_DURATION_S
 
 FILM_ID_LENGTH = 12
 LENGTH_TOLERANCE_S = 0.25
@@ -97,28 +98,28 @@ def _length(project: Path, clip: Clip) -> Check:
     return Check("Length", note or f"{clip.duration:.1f} s", note is None)
 
 
-def _planned_sound(project: Path) -> tuple[float, bool]:
-    """Return the loudness target and whether the project says that the film has sound."""
+def _has_planned_sound(project: Path) -> bool:
+    """Say whether the project names a sound for the film."""
     path = engine_file(project)
     if path is None:
-        return TARGET_LUFS, False
-    if path.name == "motion.json":
-        animation = motion.load_spec(path)
-        return animation.audio_lufs, animation.score is not None
-    text = film.load_spec(path)
-    return text.expected_lufs, text.audio is not None
+        return False
+    return (
+        motion.load_spec(path).score is not None
+        if path.name == "motion.json"
+        else film.load_spec(path).audio is not None
+    )
 
 
 def _sound(project: Path, path: Path) -> Check:
-    target, planned = _planned_sound(project)
+    target, planned = finished_target(project), _has_planned_sound(project)
     try:
         measured = analyse(path).integrated
     except NoSoundTrackError:
         return Check("Sound", "none, but the project has sound" if planned else "none, as planned", not planned)
     if math.isinf(measured):
         return Check("Sound", "the sound track is silent", False)
-    result = f"loudness {measured:.1f} LUFS, the target is {round(target, 1):g} LUFS"
-    return Check("Sound", result, within_target(measured, target))
+    result = f"loudness {measured:.1f} LUFS, the target is {round(target.lufs, 1):g} LUFS"
+    return Check("Sound", result, target.met_by(measured))
 
 
 def _file_size(project: Path, path: Path) -> Check:

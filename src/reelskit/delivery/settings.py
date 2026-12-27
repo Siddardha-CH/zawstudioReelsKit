@@ -22,6 +22,7 @@ from reelskit.delivery.profiles import (
     pick,
 )
 from reelskit.schema import SpecError, read_object
+from reelskit.sound.target import target_problems
 from reelskit.standards import FRAME_RATES
 
 ENGINE_FILES = ("motion.json", "film.json")
@@ -81,6 +82,7 @@ def problems(config: Mapping[str, Any]) -> list[str]:
         found.append(f"fps must be one of: {AUTO}, {', '.join(map(str, FRAME_RATES))}")
     if not isinstance(config.get("loop", False), bool):
         found.append("loop must be true or false")
+    found += target_problems("target_lufs", config.get("target_lufs"))
     for check in (
         lambda: parse_size(config.get("resolution", AUTO), "resolution"),
         lambda: _content(config),

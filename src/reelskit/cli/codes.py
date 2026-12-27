@@ -22,7 +22,13 @@ CATALOGUE = (
     ("command.help", r"^usage: reels[^\n:]* \[-h\]"),
     ("argument.missing", r"^the following arguments are required: \S+(, \S+)*$"),
     ("argument.unknown", r"^unrecognized arguments: .+$"),
-    ("argument.invalid", r"^((argument \S+|ambiguous option): .+|--limit must be above 0 seconds, not \S+)$"),
+    (
+        "argument.invalid",
+        (
+            r"^((argument \S+|ambiguous option): .+|--limit must be above 0 seconds, not \S+"
+            r"|--target must be (a number|from \S+ to \S+, not \S+))$"
+        ),
+    ),
     (
         "argument.no_effect",
         (
@@ -115,7 +121,14 @@ CATALOGUE = (
         "setting.layout_size",
         rf"^{_FILE}(width and height|size is the layout and) must be 1080 x 1920, choose the output with --size$",
     ),
-    ("setting.loudness", rf"^{_FILE}audio_lufs must be from \S+ to \S+, not \S+$"),
+    (
+        "setting.loudness",
+        (
+            rf"^{_FILE}((target|audio)_lufs must be from \S+ to \S+, not \S+"
+            r"|target_lufs and audio_lufs are two names for the same loudness, keep only target_lufs)$"
+        ),
+    ),
+    ("setting.no_effect", rf"^{_FILE}loudness_lufs has no effect, write .+ instead of it$"),
     ("setting.motion_blur", rf"^{_FILE}(samples must be 1 or more|shutter must be from 0 to 1)$"),
     (
         "margin.left",
@@ -303,7 +316,8 @@ CATALOGUE = (
     ("picture.not_checked", r"^the film was not checked for black, frozen and silent parts: .+$"),
     ("frames.incomplete", r"^\w+ drew \d+ of \d+ frames$"),
     ("file.saved", r"^saved .+?: (?P<file>[^\n]+)"),
-    ("loudness.measured", r"^loudness .+ LUFS \(target "),
+    ("loudness.target", r"^loudness target \S+ LUFS \(.+\)$"),
+    ("loudness.measured", r"^loudness \S+ LUFS, target \S+ LUFS \("),
     (
         "loudness.peak",
         r"^true peak \S+ dB \(limit \S+\): the highest point of the sound wave, also between two samples$",

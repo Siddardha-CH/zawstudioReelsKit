@@ -12,7 +12,8 @@ from reelskit.delivery.timing import first_frame
 from reelskit.film.layout import TextBlock, grown, place_problem, placed
 from reelskit.project import theme
 from reelskit.schema import SpecError, build, read_object
-from reelskit.standards import LAYOUT_SIZE, TARGET_LUFS
+from reelskit.sound.target import TargetFields
+from reelskit.standards import LAYOUT_SIZE
 
 CLIP_FITS = ("cover", "contain")
 COMPOSITION_DEFAULTS = {
@@ -164,7 +165,7 @@ class Captions:
 
 
 @dataclass(frozen=True, slots=True)
-class FilmSpec:
+class FilmSpec(TargetFields):
     """Text film made of scenes, or a HyperFrames film whose picture and sound come from its ``composition``."""
 
     duration_s: float
@@ -174,7 +175,8 @@ class FilmSpec:
     scenes: tuple[Scene, ...]
     fps: int = 30
     provider: str = "ffmpeg"
-    audio_lufs: float = TARGET_LUFS
+    target_lufs: float | None = None
+    audio_lufs: float | None = None
     logo: str | None = None
     audio: Audio | None = None
     captions: Captions | None = None
@@ -196,14 +198,19 @@ class FilmSpec:
         return [*clips, *(sound.file for sound in self.sounds.values())]
 
     @property
-    def expected_lufs(self) -> float:
-        """Loudness of the finished film, lowered by the volume of the loudest of its sounds.
+    def volume_db(self) -> float:
+        """Difference between the finished film and its target, which is the volume of the loudest of its sounds.
 
         The volumes of a voice and music only set the balance between both, so their mix counts as one full sound.
         """
         volumes = [scene.clip.volume for scene in self.scenes if scene.clip and scene.clip.volume]
         volumes += [1] if self.voice and self.music else [sound.volume for sound in self.sounds.values()]
-        return self.audio_lufs + 20 * log10(max(volumes, default=1))
+        return 20 * log10(max(volumes, default=1))
+
+    @property
+    def expected_lufs(self) -> float:
+        """Loudness of the finished film."""
+        return self.lufs + self.volume_db
 
     @property
     def blocks(self) -> dict[str, Scene]:

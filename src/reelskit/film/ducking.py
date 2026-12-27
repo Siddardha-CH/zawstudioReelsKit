@@ -163,12 +163,12 @@ def film_sound(spec: FilmSpec, root: Path) -> Iterator[Track | None]:
     """Yield the own sound of a film, or None. A voice with music is mixed into a file that is deleted afterwards."""
     if spec.voice is None or spec.music is None:
         sound = next(iter(spec.sounds.values()), None)
-        yield prepare(sound, root, spec.duration_s, spec.audio_lufs) if sound else None
+        yield prepare(sound, root, spec.duration_s, spec.lufs) if sound else None
         return
     mix = plan(spec.voice, spec.music, root, spec.duration_s, spec.duck_db)
     with tempfile.TemporaryDirectory(prefix="reels-mix-") as temporary:
         mixed = _save_mix(mix, Path(temporary))
-        yield to_target(mixed, [_limiter(mixed, spec.audio_lufs)], spec.duration_s, spec.audio_lufs)
+        yield to_target(mixed, [_limiter(mixed, spec.lufs)], spec.duration_s, spec.lufs)
 
 
 def voice_over_music(spec: FilmSpec, root: Path) -> float | None:

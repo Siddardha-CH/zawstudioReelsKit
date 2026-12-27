@@ -3,8 +3,9 @@ from __future__ import annotations
 from collections.abc import Sequence
 from pathlib import Path
 
-from reelskit.cli import console
-from reelskit.sound.loudness import TRUE_PEAK_DB, NoSoundTrackError, within_target
+from reelskit.cli import console, json_data
+from reelskit.project.loudness_target import measured_target, project_of
+from reelskit.sound.loudness import TRUE_PEAK_DB, NoSoundTrackError
 from reelskit.sound.meter import (
     NOTICEABLE_LU,
     RANGE_S,
@@ -15,11 +16,25 @@ from reelskit.sound.meter import (
     loudest_and_quietest,
     measure,
 )
+from reelskit.sound.target import CHOICE, LoudnessTarget, target_problems
 
 
-def measure_or_explain(file: Path, target: float) -> SoundLevels | None:
+def target_of(file: Path, choice: float | None) -> LoudnessTarget:
+    """Return the target given on the command line, or the one of the project that made the file."""
+    if found := target_problems("--target", choice):
+        raise ValueError(found[0])
+    if choice is not None:
+        return LoudnessTarget(choice, CHOICE)
+    project = project_of(file)
+    target, problems = measured_target(project) if project else (LoudnessTarget(), [])
+    for problem in problems:
+        console.warning(problem)
+    return target
+
+
+def measure_or_explain(file: Path, target: LoudnessTarget) -> SoundLevels | None:
     """Measure a finished file, or print why it has no loudness."""
-    console.provide(loudness_lufs=None, target_lufs=target)
+    console.provide(loudness_lufs=None, **json_data.loudness_target(target))
     try:
         sound = measure(file)
     except (NoSoundTrackError, NoLoudnessError) as error:
@@ -29,13 +44,13 @@ def measure_or_explain(file: Path, target: float) -> SoundLevels | None:
     return sound
 
 
-def print_loudness(lufs: float, target: float, meaning: str = "") -> int:
-    ok = within_target(lufs, target)
-    print(console.status(ok, f"loudness {lufs:.1f} LUFS (target {target:g}){meaning}"))
+def print_loudness(lufs: float, target: LoudnessTarget, meaning: str = "") -> int:
+    ok = target.met_by(lufs)
+    print(console.status(ok, f"loudness {lufs:.1f} LUFS, {target}{meaning}"))
     return 0 if ok else 1
 
 
-def warn_about_peak(sound: SoundLevels, target: float) -> bool:
+def warn_about_peak(sound: SoundLevels, target: LoudnessTarget) -> bool:
     """Warn about a peak above the limit of mastering, and say whether it was too high."""
     excess = sound.peak - TRUE_PEAK_DB
     if excess <= 0:
@@ -43,8 +58,8 @@ def warn_about_peak(sound: SoundLevels, target: float) -> bool:
     quieter = sound.integrated - excess
     advice = (
         f", or make the whole sound at least {excess:.1f} dB quieter"
-        if quieter > target or within_target(quieter, target)
-        else f". A quieter whole sound would miss the target of {target:g} LUFS"
+        if quieter > target.lufs or target.met_by(quieter)
+        else f". A quieter whole sound would miss the target of {target.lufs:g} LUFS"
     )
     console.warning(
         f"true peak {sound.peak:.1f} dB is above the limit of {TRUE_PEAK_DB:g} dB, so the sound can distort when an "
@@ -53,7 +68,7 @@ def warn_about_peak(sound: SoundLevels, target: float) -> bool:
     return True
 
 
-def print_report(file: Path, target: float) -> int:
+def print_report(file: Path, target: LoudnessTarget) -> int:
     """Print every level of a finished file. Only the integrated loudness decides about the exit code."""
     console.provide(file=file)
     sound = measure_or_explain(file, target)

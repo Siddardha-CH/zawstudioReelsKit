@@ -245,7 +245,8 @@ The workflow `pages.yml` can publish the schemas on the project page. The number
 | `elements` | yes | items with `name`, `x` and `width`, checked against the 130 px margins; with `y` and `height` also against the [covered zones](13-render-settings.md#covered-zones) |
 | `lines` | no | list of texts, a note for you and your agent; no command reads it |
 | `allowed_parts` | no | black, frozen or silent parts that belong in the film, see [below](#checks-after-a-render) |
-| `loudness_lufs` | no | a number that older versions wrote; no command reads it |
+| `target_lufs` | no | [loudness](#loudness-target) of the finished film, from −70 to −5 |
+| `loudness_lufs` | no | a number that older versions wrote; no command reads it, and `reels check` says so when it is not −14 |
 
 `reels check` refuses unknown fields and wrong types. For a typing error it names the closest field, also in the other files below:
 
@@ -253,9 +254,31 @@ The workflow `pages.yml` can publish the schemas on the project page. The number
 [FAIL] reel.json: unknown field platfrom, did you mean platform?
 ```
 
-The loudness target of a film is `audio_lufs` in `motion.json` or `film.json`.
-
 [13-render-settings.md](13-render-settings.md) explains how `auto` is resolved.
+
+### Loudness target
+
+One number decides how loud the finished film is. The first place that holds it wins:
+
+1. `target_lufs` in the film file, `motion.json` or `film.json`
+2. `target_lufs` in `reel.json`
+3. the [platform](13-render-settings.md#platform-limits) of the project, when its documentation states a loudness
+4. the default, −14 LUFS
+
+`reels check`, `render` and `loudness` ask the same function, and each of them prints the number with its place:
+
+```text
+[OK] loudness target -16 LUFS (from reel.json)
+[OK] loudness -16.0 LUFS, target -16 LUFS (from reel.json)
+```
+
+- A finished film may be up to 1 LU away from the target.
+- In a text film the kit brings the sound to the target. A `volume` below 1 makes the film quieter on purpose, so the target is lowered with it: `target -20 LUFS (default, lowered by its volume)`.
+- In an animated film the sound comes from `score.py`. With a target of your own, the kit brings it there with one gain, measured over the length of the film, and limits the peaks.
+  With the default the sound stays as `compose()` returns it.
+- `reels loudness` finds the project of a film in its `out/` folder. Any other file is compared with the default, and `--target` replaces both.
+- `reels loudness` and `reels review` look at a finished film, so other mistakes in `reel.json` do not stop them. When `loudness` cannot use the film file, for example because of an unknown field
+  or two names of the target, it prints `[WARN]` with the reason and takes the next place of the list.
 
 ## Checks after a render
 
@@ -302,7 +325,7 @@ The warning shows an example that you can copy. Its times may differ by 0.2 s fr
 | `width`, `height` | no | layout of the page, always 1080 and 1920 |
 | `samples` | no | shots per frame averaged into motion blur, default from the quality |
 | `shutter` | no | fraction of the frame with an open shutter, from 0 to 1 |
-| `audio_lufs` | no | from −70 to −5, default −14 |
+| `target_lufs` | no | [loudness](#loudness-target) of the finished film, from −70 to −5; `audio_lufs` is its older name and still works |
 | `allow_network` | no | list of addresses outside the film that the page may use, such as `["https://example.com"]`, default none, see [network access](11-security-privacy.md#network-access-of-a-film-page) |
 | `allow_folders` | no | list of folders outside the project that the page may read, paths from the folder where you run `reels`, see [what a film page can read](11-security-privacy.md#what-a-film-page-can-read) |
 
@@ -341,7 +364,7 @@ A composition is drawn by [HyperFrames](03-providers.md#hyperframes-optional-tes
 | `scenes` | yes | list of at least one scene, see below |
 | `logo` | no | relative path to a picture, best a PNG; an animation shows its first frame |
 | `provider` | no | default `ffmpeg` |
-| `audio_lufs` | no | from −70 to −5, default −14 |
+| `target_lufs` | no | [loudness](#loudness-target) of the finished film, from −70 to −5; `audio_lufs` is its older name and still works |
 | `audio` | no | your own music or voice, see below; a film without any own sound and without the sound of a clip gets a plain tone |
 | `voice`, `music` | no | a voice with music under it, instead of `audio`, see [below](#a-voice-with-music) |
 | `duck_db` | no | how much the music is lowered while the voice speaks, from 0 to 40 dB, default 12 |
@@ -442,10 +465,10 @@ The checks look at each text and name it, for example `scene 1, text 2`.
 |---|---|
 | `file` | WAV, MP3 or another file that ffmpeg reads, path from the repository root |
 | `start_s` | the second of the track at which the film starts, default 0 |
-| `volume` | above 0, at most 1; applied after `audio_lufs`, so 0.5 makes the film 6 dB quieter on purpose |
+| `volume` | above 0, at most 1; applied after the [target](#loudness-target), so 0.5 makes the film 6 dB quieter on purpose |
 | `fade_in_s`, `fade_out_s` | length of the fades, default 0 |
 
-The track is cut to the film, measured with the same `ebur128` filter as the finished film, and brought to `audio_lufs` with one constant gain when its peaks allow it. A shorter track ends in silence.
+The track is cut to the film, measured with the same `ebur128` filter as the finished film, and brought to the target with one constant gain when its peaks allow it. A shorter track ends in silence.
 `reels check` reports a missing file and prints `[WARN]` when the track has no license in the nearest `manifest.json`.
 
 ### A voice with music
@@ -462,10 +485,10 @@ Give the two files separately, and the music goes down while the voice speaks. B
 A film with only one of the two treats it exactly like `audio`.
 
 - **Balance:** both files are measured and brought to a known loudness, so it does not matter how loud they were saved. In a pause the music is 2 dB below the voice,
-  and under the voice `duck_db` lower. `volume` of either file changes only the balance, because the finished mix is brought to `audio_lufs`.
+  and under the voice `duck_db` lower. `volume` of either file changes only the balance, because the finished mix is brought to the target.
 - **Timing:** the music goes down within 0.1 s and is already low when the voice starts. It returns within 0.5 s, and only in a pause of at least 1 s, so it does not pump between words.
 - **Noise:** a pause is a part of the recording whose peaks stay 14 dB below the loudness of the voice. Loud noise in the pauses keeps the music down, so clean such a recording first.
-- **Peaks** of the mix are limited before it is brought to `audio_lufs`. The whole film can then get one constant gain, and the music keeps the same level in every pause.
+- **Peaks** of the mix are limited before it is brought to the target. The whole film can then get one constant gain, and the music keeps the same level in every pause.
 
 `reels render` measures both files where the voice speaks and prints `[OK] voice is 14 dB above the music`. Below 10 dB it prints `[WARN]` and says what to change.
 The limit comes from a listening test with commentary in TV films, whose authors recommend a difference of at least 10 LU to music
@@ -497,8 +520,8 @@ The video plays at its normal speed and changes only on the frames of the film, 
 Its sound follows its own time stamps, also when the frame rate changes or the microphone runs a little faster than the camera, so a long clip stays in sync to the end.
 The colors are converted to BT.709. [03-providers.md](03-providers.md#ffmpeg-ready-tested) says how this works for HDR recordings.
 
-`volume` works after the loudness target. Every clip with sound is first brought to `audio_lufs`, so recordings made at different distances are equally loud, and then lowered by its `volume`.
-The sound of the clips is mixed with your own `audio`, or with `voice` and `music`, and the whole mix is brought to `audio_lufs` with one gain, which keeps the balance.
+`volume` works after the loudness target. Every clip with sound is first brought to the target, so recordings made at different distances are equally loud, and then lowered by its `volume`.
+The sound of the clips is mixed with your own `audio`, or with `voice` and `music`, and the whole mix is brought to the target with one gain, which keeps the balance.
 A film in which every sound is quieter than 1 stays quieter, as with `audio`: the loudest `volume` counts, and a voice with music counts as 1.
 Only the music goes down under the voice. A clip keeps its `volume` there, so give it a low one: 0.2 leaves its sound 14 dB below the voice with music.
 The plain tone plays only when the film has no `audio`, `voice` or `music` and every clip has `volume` 0.
@@ -582,7 +605,7 @@ A difference above one frame gives a `[WARN]` with every place and its value. Th
 `reels loudness <file>` measures a finished film, or another file with sound, in one pass of the `ebur128` filter of ffmpeg:
 
 ```text
-[OK] loudness -14.1 LUFS (target -14): the average of the whole file, also called integrated loudness
+[OK] loudness -14.1 LUFS, target -14 LUFS (default): the average of the whole file, also called integrated loudness
 [OK] true peak -3.4 dB (limit -1.5): the highest point of the sound wave, also between two samples
 Loudness range: 1.3 LU between the quiet and the loud parts, only a hint in a film under 2 minutes
 Highest short-term loudness: -13.3 LUFS in the loudest 3 seconds
@@ -590,7 +613,7 @@ Loudest moment: 3.9 to 6.9 s (-13.3 LUFS)
 Quietest moment: 9.0 to 12.0 s (-15.5 LUFS)
 ```
 
-- **Loudness** is the only value that decides about the exit code: 0 within ±1 LU of `--target`, default −14, and 1 outside of it.
+- **Loudness** is the only value that decides about the exit code: 0 within ±1 LU of the [target](#loudness-target), and 1 outside of it.
 - **True peak** above −1.5 dB gives `[WARN]` with advice. It offers a quieter whole sound only when the film then still reaches the target. The kit keeps the sound below this limit, but the AAC encoder can lift a peak above it afterwards.
   In `film.json` an audio `volume` of 0.9 makes the film 0.9 dB quieter.
 - **Loudness range** needs 3.4 seconds with sound. The EBU calls it not useful for short-form content, up to about 2 minutes,

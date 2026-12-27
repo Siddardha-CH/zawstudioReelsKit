@@ -118,19 +118,24 @@ def _gain(gain: float) -> list[str]:
 
 
 def mix(tracks: Sequence[Track], duration: float, lufs: float, out: Path) -> Track:
-    """Play tracks together and bring the sum to the target with one gain, which keeps the balance between them.
-
-    The limiter takes away some loudness, so the gain grows until the result fits.
-    """
+    """Play tracks together and bring the sum to the target with one gain, which keeps the balance between them."""
     inputs = [argument for track in tracks for argument in sound_input(track.file)]
     parts = [f"[{index}:a:0]{track.filters}[t{index}]" for index, track in enumerate(tracks)]
     labels = "".join(f"[t{index}]" for index, _ in enumerate(tracks))
     total = f"{labels}amix=inputs={len(tracks)}:normalize=0,apad=whole_dur={duration:g}"
     save_sound([*inputs, "-filter_complex", ";".join([*parts, total]), "-t", f"{duration:g}"], out)
+    return one_gain(out, lufs)
+
+
+def one_gain(file: Path, lufs: float, *filters: str) -> Track:
+    """Bring a finished sound to the target with one gain, and measure it after the given filters.
+
+    The limiter takes away some loudness, so the gain grows until the result fits.
+    """
     gain = 0.0
     for _ in range(MIX_ATTEMPTS):
-        missing = lufs - analyse(out, *_gain(gain), target=lufs).integrated
+        missing = lufs - analyse(file, *filters, *_gain(gain), target=lufs).integrated
         if isinf(missing) or abs(missing) <= MIX_ACCURACY_LU:
             break
         gain += missing
-    return Track(out, ",".join(_gain(gain)))
+    return Track(file, ",".join([*filters, *_gain(gain)]))

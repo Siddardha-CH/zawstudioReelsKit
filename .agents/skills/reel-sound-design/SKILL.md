@@ -28,7 +28,7 @@ Goal: music that leads the edit and effects that give the picture weight. A cons
 
 6. Match effects to movement: `whoosh` for transitions, `click` for clicks, `bell` for numbers and the logo, `zap` for fast elements.
 7. Let the music give way to the kick with `sidechain(...)` on bass and chords.
-8. Finish with `mix.master(..., target_lufs=-14)`.
+8. Finish with `mix.master(...)`. For another loudness write `target_lufs` in `data/reel.json`, and the render brings the score there.
 
 ## Rules
 
@@ -42,6 +42,6 @@ Goal: music that leads the edit and effects that give the picture weight. A cons
 
 ## Checking
 
-- Loudness −14 LUFS (±1), true peak at most −1.5 dB, no clicks at the cuts.
+- Loudness within ±1 LU of the target that `reels check` prints, −14 LUFS by default, true peak at most −1.5 dB, no clicks at the cuts.
 - `reels loudness work/projects/<slug>/out/<slug>.mp4`.
 - A measurement does not replace the ear. Ask the owner to listen on a phone and in headphones.

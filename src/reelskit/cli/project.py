@@ -13,6 +13,7 @@ from reelskit.delivery.profiles import AUTO, CONTENT, PLATFORMS
 from reelskit.motion.spec import load_spec
 from reelskit.project import workspace
 from reelskit.project.config import check_project, warnings
+from reelskit.project.loudness_target import planned_target
 from reelskit.project.scaffold import path_from_run_folder, run_folder, scaffold
 
 
@@ -50,11 +51,14 @@ def _check(args: argparse.Namespace) -> int:
     notes = [] if problems else warnings(args.project_dir)
     for note in notes:
         console.warning(note)
+    target = None if problems else planned_target(args.project_dir)
+    if target:
+        console.success(f"loudness {target}")
     if args.beats and not problems:
         show_distances(args.project_dir)
     if args.deep and not problems:
         problems = safe_area.film_problems(args.project_dir)
-    console.provide(**json_data.checked_project(args.project_dir, problems, notes))
+    console.provide(**json_data.checked_project(args.project_dir, problems, notes, target))
     record_check(args.project_dir, problems)
     return console.report(problems, "configuration and margins are valid")
 

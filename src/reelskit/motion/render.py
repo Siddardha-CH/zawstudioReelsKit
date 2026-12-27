@@ -23,7 +23,7 @@ from reelskit.delivery.sheet import sheet_filter
 from reelskit.delivery.timing import Span
 from reelskit.motion.camera import Camera, MotionError
 from reelskit.motion.clips import ClipPictures, shown_moments
-from reelskit.motion.score import run_score
+from reelskit.motion.score import level_score, run_score
 from reelskit.motion.server import serve
 from reelskit.motion.spec import MotionSpec
 
@@ -319,16 +319,19 @@ def _clip_pictures(
 
 
 def compose_score(spec: MotionSpec, root: Path, target: Path) -> Path | None:
+    """Save the sound of the film. Without a chosen target it keeps the loudness that ``compose()`` gave it."""
     if spec.score is None:
         return None
     progress.start("sound")
     from reelskit.sound.mix import write_wav
 
     sound = run_score(root / spec.score, spec.score)
+    level = spec.chosen_lufs
     try:
-        return write_wav(target, sound)
+        score = write_wav(target if level is None else target.with_stem(f"{target.stem}-composed"), sound)
     except (TypeError, ValueError) as error:
         raise ValueError(f"compose() in {spec.score} returns no usable sound: {error}") from None
+    return score if level is None else level_score(score, spec.duration, level, target)
 
 
 def render(

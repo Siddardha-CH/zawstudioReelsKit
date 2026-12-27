@@ -81,7 +81,7 @@ def _project_sound(spec: MotionSpec | FilmSpec, root: Path, target: Path) -> Pat
             raise RuntimeError(f"missing package: {error.name}. Run: {packages_fix()}") from None
     with soundtrack(spec, root, clips.read_parts(spec, root)) as track:
         if track is None:
-            source, graph = [], ";".join(tone(spec.duration_s, spec.audio_lufs))
+            source, graph = [], ";".join(tone(spec.duration_s, spec.lufs))
         else:
             source, graph = sound_input(track.file), f"[0:a:0]{track.filters}[aout]"
         run_ffmpeg(*source, "-filter_complex", graph, "-map", "[aout]", "-t", f"{spec.duration_s:g}", target)

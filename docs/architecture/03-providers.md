@@ -58,7 +58,7 @@ A cover from `film.json` keeps the exact hex value, because it never becomes YUV
   Boxes are filters of their own below all lines of the caption, so a box never covers the letters of the line above it.
 - Long films: Windows limits a command to 32,767 characters. A filter graph above 30,000 characters, or 120,000 on other systems, goes to ffmpeg in a file.
   The option for it, [`-/filter_complex`](https://ffmpeg.org/ffmpeg.html#Options), needs ffmpeg 7.0 or newer (checked on 2026-12-25). Shorter graphs also work with older versions.
-- Sound: your own track from `audio` and the clips with a `volume` above 0, each measured first and then brought to `audio_lufs`. A mix gets one gain and a limiter at the end.
+- Sound: your own track from `audio` and the clips with a `volume` above 0, each measured first and then brought to the [loudness target](02-pipeline.md#loudness-target). A mix gets one gain and a limiter at the end.
   Without any own sound, two sine waves at 110 and 165 Hz.
 - Voice with music: `silencedetect` finds the pauses of `voice`, the kit writes a volume curve with one value per millisecond, and `amultiply` applies it to `music`.
   A compressor (`sidechaincompress`) is not used, because its depth changes with the loudness of every word and it reacts only after the voice has started.
@@ -80,7 +80,7 @@ flowchart LR
     page[Film page] --> workers[Several headless browsers]
     workers --> blur[Average of samples = motion blur]
     blur --> segments[Segments]
-    score[score.py] --> wav[WAV at −14 LUFS]
+    score[score.py] --> wav[WAV at the loudness target]
     segments --> mp4[MP4]
     wav --> mp4
 ```
@@ -201,7 +201,7 @@ Renders films made with [HyperFrames](https://github.com/heygen-com/hyperframes)
 - **Layout:** the root element is 1080 × 1920. HyperFrames draws 4K itself; 720p is scaled down.
 - **Encoding:** HyperFrames writes a nearly lossless file, and the kit encodes it with the settings of every other engine.
   The file is always SDR. An HDR clip in the page is converted to SDR by HyperFrames, so the colors around it stay the same.
-- **Sound** comes from the `<audio>` elements of the page. A whole film is brought to `audio_lufs`. A preview keeps its own volume, because the rest of the film is unknown.
+- **Sound** comes from the `<audio>` elements of the page. A whole film is brought to the loudness target. A preview keeps its own volume, because the rest of the film is unknown.
 - **Length:** a composition longer than `duration_s` is cut there. A shorter one gives an error with both lengths.
 - **Progress** counts the captured frames, but it has no time left: HyperFrames encodes the frames afterwards, and that can take longer than the capture.
 - `scenes`, `logo`, `audio`, `voice`, `music` and `captions` are not used with a composition, and its page does not get the variables of the brand theme.

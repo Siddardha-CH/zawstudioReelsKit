@@ -5,6 +5,8 @@ import traceback
 from pathlib import Path
 from typing import Any
 
+from reelskit.film.soundtrack import one_gain, save_sound
+
 
 def run_score(file: Path, name: str) -> Any:
     """Return the sound of ``compose()``. An error in the user's file gives its line and reason, not a traceback."""
@@ -20,3 +22,10 @@ def run_score(file: Path, name: str) -> Any:
     if sound is None:
         raise ValueError(f"compose() in {name} returns nothing, end it with return and the sound")
     return sound
+
+
+def level_score(score: Path, duration: float, lufs: float, out: Path) -> Path:
+    """Bring a score to the target of its project with one gain. Sound after the end of the film does not count."""
+    track = one_gain(score, lufs, f"atrim=duration={duration:g}")
+    save_sound(["-i", str(track.file), "-af", track.filters], out)
+    return out

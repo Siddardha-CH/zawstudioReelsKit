@@ -19,10 +19,8 @@ from reelskit.standards import (
     LAYOUT_SIZE,
     MAX_DUCK_DB,
     MAX_DURATION_S,
-    MAX_LUFS,
     MAX_TEXT_SIZE,
     MIN_DURATION_S,
-    MIN_LUFS,
     MIN_TEXT_SIZE,
 )
 
@@ -35,9 +33,7 @@ def _shared_problems(spec: FilmSpec) -> list[str]:
         problems.append("size is the layout and must be 1080 x 1920, choose the output with --size")
     if not MIN_DURATION_S <= spec.duration_s <= MAX_DURATION_S:
         problems.append(f"film length must be from {MIN_DURATION_S} to {MAX_DURATION_S} seconds")
-    if not MIN_LUFS <= spec.audio_lufs <= MAX_LUFS:
-        problems.append(f"audio_lufs must be from {MIN_LUFS:g} to {MAX_LUFS:g}, not {spec.audio_lufs:g}")
-    return problems
+    return problems + spec.loudness_problems()
 
 
 def _composition_problems(spec: FilmSpec, page: Path) -> list[str]:

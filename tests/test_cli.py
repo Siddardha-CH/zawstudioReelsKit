@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -375,6 +376,13 @@ class CommandTests(unittest.TestCase):
         for name in ("gaming", "talking-head", "4k", "master", "youtube"):
             self.assertIn(name, self.output.getvalue())
 
+    def test_profiles_show_the_loudness_of_a_platform(self) -> None:
+        with mock.patch.dict(PLATFORMS, {"youtube": replace(PLATFORMS["youtube"], target_lufs=-13.5)}):
+            self.assertEqual(main(["profiles"]), 0)
+        platforms = self.output.getvalue().split("Loudness\n")[1].splitlines()
+        self.assertRegex(platforms[-1], r"^youtube .*  -13\.5 LUFS$")
+        self.assertRegex(platforms[-2], r"^tiktok .*  not stated$")
+
     def test_events_show_only_the_requested_number(self) -> None:
         log = EventLog(workspace.EVENTS)
         for name in ("one", "two", "three"):
@@ -569,7 +577,9 @@ class RenderEventTests(unittest.TestCase):
                 contextlib.redirect_stderr(io.StringIO()) as errors,
             ):
                 self.assertEqual(main(["render", str(workspace.PROJECTS / "reel")]), 0)
-                self.assertEqual(output.getvalue().splitlines()[-1], "[OK] loudness -14.2 LUFS (target -14)")
+                self.assertEqual(
+                    output.getvalue().splitlines()[-1], "[OK] loudness -14.2 LUFS, target -14 LUFS (default)"
+                )
                 self.assertEqual(errors.getvalue().count("[WARN] true peak -0.7 dB is above the limit"), warnings)
 
     def test_project_in_the_current_folder_keeps_its_name(self) -> None:

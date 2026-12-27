@@ -29,6 +29,7 @@ reel-loudness  Measures the loudness of a finished file
 ## Sample output
 
 ```text
+[OK] loudness target -14 LUFS (default)
 [OK] configuration and margins are valid
 [FAIL] scene 2: right edge at 980 px, maximum is 950 px
 ```
@@ -114,7 +115,10 @@ reels check work/projects/my-film --json
       "right": 950,
       "top": 288,
       "bottom": 1248
-    }
+    },
+    "target_lufs": null,
+    "target_source": null,
+    "tolerance_lu": null
   }
 }
 ```
@@ -136,20 +140,20 @@ reels check work/projects/my-film --json
 
 | Command | `data` |
 |---|---|
-| `check` | `project`, number of `problems` and `warnings`, `film_file`, `reel` with the values from `reel.json`, and `safe_area` with the edges in layout pixels |
+| `check` | `project`, number of `problems` and `warnings`, `film_file`, `reel` with the values from `reel.json`, `safe_area` with the edges in layout pixels, and the loudness as `target_lufs`, `target_source` and `tolerance_lu`, null when there are problems or no sound is planned |
 | `check --deep` | also `texts_outside` with `text`, `side`, `outside_px` and `at_s`, or null when the page was not measured |
 | `check --beats` | also `beat_distances` with `second`, `change` and `late_s`, which is below 0 for a change before its beat |
 | `schema` | `schemas` with `file` and `schema_file`; with the name of a file its `schema`; with `--out` only the saved `files` |
 | `list` | `projects` with the facts of every project, full names and times, and a `status`: `damaged`, `failed`, `outdated`, `unchecked` or `passed` |
 | `recommend` | `recommended` with `fps`, `size`, `width`, `height` and a reason for both, and `settings` with what a render would use |
-| `render` | `project`, `film_file`, `settings`, `engine`, `preview` with `from_s` and `to_s`; for a whole film also `file_size_mb`, `max_file_size_mb`, `loudness_lufs`, `target_lufs`, `true_peak_db` and `unexpected_parts` with `kind`, `start` and `end`. A text film also gives `voice_over_music_db`, null when it has no voice or no music. With `"loop": true` also `loop`, as below |
+| `render` | `project`, `film_file`, `settings`, `engine`, `preview` with `from_s` and `to_s`; for a whole film also `file_size_mb`, `max_file_size_mb`, `loudness_lufs`, `target_lufs`, `target_source`, `tolerance_lu`, `true_peak_db` and `unexpected_parts` with `kind`, `start` and `end`. A text film also gives `voice_over_music_db`, null when it has no voice or no music. With `"loop": true` also `loop`, as below |
 | `versions` | `versions`, or one `version` with `--version`: `number`, `film`, `rendered_at`, `kit_version`, `note`, `settings`, `measured`, `commit`, `uncommitted_changes`, `sources` and `differences`; `--remove` and `--keep-last` give `to_remove` |
 | `preview-image` | `part` with `from_s` and `to_s`, `draft_reason`, `reductions`, `file_size_mb`, `max_file_size_mb`, `width`, `height`, `fps`, `detail` |
 | `review` | `film`, `file_size_mb`, `width`, `height` |
 | `notes` | `notes_file`, `about`, `kind`, and `notes` with `second`, `text`, `scene` and `scene_text` |
 | `flashing` | `film`, `limit_per_s`, and `moments` with `start_s`, `end_s`, `flashes`, `red` and `loops`; `--soften` also gives `softened` with the `film` and `moments` of the copy |
 | `loop` | `loop` with `film`, `smooth`, and the results for `picture` and `sound` |
-| `loudness` | `file`, `loudness_lufs`, `target_lufs`, `true_peak_db`, `loudness_range_lu`, and `moments` with `start` and `lufs` |
+| `loudness` | `file`, `loudness_lufs`, `target_lufs`, `target_source`, `tolerance_lu`, `true_peak_db`, `loudness_range_lu`, and `moments` with `start` and `lufs` |
 | `wave` | `sound_source`, `scene_changes`, `change_source`, and `places` with `start`, `end`, `label` and `reason` |
 | `beats` | `music` with `file`, `from_s` and `to_s`, `tempo_bpm`, `confidence`, `beats`, `bars`; `--snap` gives `plan` with `second`, `new_second`, `change`, `frames` and `obstacle`, and the others only when it finds the beats itself |
 | `credits` | `post` with the text for the post, and `credits` with `file`, `license`, `title`, `kind`, `author` and `source` |
@@ -230,7 +234,8 @@ A new command needs no code for this, because every message that it prints with 
 | `setting.fps` | `reel.json: fps must be one of: auto, 24, 25, 30, 50, 60` |
 | `setting.duration` | `reel.json: duration_s must be a number from 3 to 180` |
 | `setting.layout_size` | `motion.json: width and height must be 1080 x 1920, choose the output with --size` |
-| `setting.loudness` | `motion.json: audio_lufs must be from -70 to -5, not 0` |
+| `setting.loudness` | `reel.json: target_lufs must be from -70 to -5, not 0` |
+| `setting.no_effect` | `reel.json: loudness_lufs has no effect, write "target_lufs": -16 instead of it` |
 | `setting.motion_blur` | `motion.json: samples must be 1 or more` |
 | `margin.left` | `title: left edge at 100 px, minimum is 130 px` |
 | `margin.right` | `title: right edge at 980 px, maximum is 950 px` |
@@ -317,7 +322,8 @@ A new command needs no code for this, because every message that it prints with 
 | `picture.not_checked` | `the film was not checked for black, frozen and silent parts: ffmpeg was not found in PATH. Install it and try again.` |
 | `frames.incomplete` | `hyperframes drew 2 of 3 frames` |
 | `file.saved` | `saved the cover, 1080p (1080 x 1920): out/cover.png` |
-| `loudness.measured` | `loudness -14.1 LUFS (target -14)` |
+| `loudness.target` | `loudness target -16 LUFS (from reel.json)` |
+| `loudness.measured` | `loudness -14.1 LUFS, target -14 LUFS (default)` |
 | `loudness.peak` | `true peak -1.5 dB (limit -1): the highest point of the sound wave, also between two samples` |
 | `loudness.peak_high` | `true peak -0.2 dB is above the limit of -1 dB, so the sound can distort when an app compresses it again: lower its loudest moments, or make the whole sound at least 0.8 dB quieter` |
 | `loudness.too_short` | `the sound track is shorter than 0.4 seconds, too short to measure: my-film.mp4` |

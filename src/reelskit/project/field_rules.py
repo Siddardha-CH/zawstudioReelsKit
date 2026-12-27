@@ -100,10 +100,11 @@ FIELDS: dict[type, dict[str, Schema]] = {
         "loop": _about("true checks after each full render if the film loops smoothly.", type="boolean"),
         "lines": _about("Texts of the film, a note for you and your agent. No command reads it."),
         "allowed_parts": _about("Black, frozen or silent parts that belong in the film."),
+        "target_lufs": _about("Loudness target of the film in LUFS.", _LOUDNESS, type=["number", "null"]),
         "loudness_lufs": _about(
             "Older versions wrote this number.",
             default=None,
-            deprecationMessage="No command reads loudness_lufs. The target is audio_lufs in the film file.",
+            deprecationMessage="No command reads loudness_lufs. The target is target_lufs here or in the film file.",
         ),
     },
     Element: {
@@ -129,7 +130,8 @@ FIELDS: dict[type, dict[str, Schema]] = {
             "Pictures per frame that make the motion blur. Without it the quality decides.", minimum=1, default=None
         ),
         "shutter": _about("Part of each frame with an open shutter. More of it blurs more.", minimum=0, maximum=1),
-        "audio_lufs": _about("Loudness target of the film in LUFS.", _LOUDNESS),
+        "target_lufs": _about("Loudness target of the film in LUFS.", _LOUDNESS),
+        "audio_lufs": _about("Older name of target_lufs.", _LOUDNESS),
         "allow_network": _about("Addresses outside the film that the page may use, such as https://example.com."),
         "allow_folders": _about(f"Folders outside the project that the page may read, each a {_RUN_FOLDER}."),
     },
@@ -141,7 +143,8 @@ FIELDS: dict[type, dict[str, Schema]] = {
         "scenes": _about("Parts of the film with their texts."),
         "fps": _about("Frames per second. Without it reel.json or the recommendation decides.", _fps(FRAME_RATES)),
         "provider": _about("Program that draws the film.", enum=list(PROVIDERS)),
-        "audio_lufs": _about("Loudness target of the film in LUFS.", _LOUDNESS),
+        "target_lufs": _about("Loudness target of the film in LUFS.", _LOUDNESS),
+        "audio_lufs": _about("Older name of target_lufs.", _LOUDNESS),
         "logo": _about(f"Picture of the logo, {_RUN_FOLDER}, or a brand logo such as brand.logo."),
         "audio": _about("Your own music or voice. Use voice and music for both together."),
         "captions": _about("Captions shown over the film."),

@@ -100,6 +100,7 @@ Read on 2026-12-22. Check the source before you rely on a limit.
 | YouTube | no limits stated; recommends the recorded frame rate, 8 or 12 Mbps for 1080p and 35 to 68 Mbps for 4K | [Upload settings](https://support.google.com/youtube/answer/1722171?hl=en) |
 
 The Instagram and TikTok limits describe uploads through their APIs. The apps may behave differently.
+None of the three pages states a loudness (checked on 2026-12-25), so every platform uses the [target of the project](02-pipeline.md#loudness-target) or −14 LUFS.
 A size that breaks a limit gives a note before the render. A file that is too large fails the check after it.
 
 ## Covered zones
@@ -152,4 +153,4 @@ visible.
 
 ## Adding a choice
 
-Add an entry to `CONTENT`, `SIZES`, `QUALITIES` or `PLATFORMS` in `delivery/profiles.py`, a test, and a row here. A platform limit or zone needs an official source.
+Add an entry to `CONTENT`, `SIZES`, `QUALITIES` or `PLATFORMS` in `delivery/profiles.py`, a test, and a row here. A platform limit, zone or loudness (`target_lufs`, `tolerance_lu`) needs an official source.

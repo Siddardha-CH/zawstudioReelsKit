@@ -9,6 +9,7 @@ from reelskit.delivery.file_type import require_type
 from reelskit.delivery.settings import Choice, resolve
 from reelskit.film import spec as film
 from reelskit.motion import spec as motion
+from reelskit.project.loudness_target import loudness_target, with_target
 from reelskit.project.marks import find_marks
 from reelskit.project.sound_picture import save_picture
 from reelskit.project.timeline import read_timeline
@@ -22,6 +23,7 @@ def _wave(args: argparse.Namespace) -> int:
     require_type(out, ".png")
     spec = motion.load_spec(path) if path.name == "motion.json" else film.load_spec(path)
     checks.require_renderable(spec)
+    spec = with_target(spec, loudness_target(project))
     fps = resolve(project, Choice(size="1080p")).fps
     timeline = read_timeline(project, path, spec)
     console.show(f"Sound: {timeline.sound_source}", sound_source=timeline.sound_source)

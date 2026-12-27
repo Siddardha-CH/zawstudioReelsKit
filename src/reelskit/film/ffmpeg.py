@@ -104,7 +104,7 @@ def _picture(spec: FilmSpec, finish: str, parts: Sequence[Part]) -> list[str]:
 
 def build_filter_graph(spec: FilmSpec, track: Track | None = None, parts: Sequence[Part] = ()) -> str:
     if track is None:
-        sound = tone(spec.duration_s, spec.audio_lufs)
+        sound = tone(spec.duration_s, spec.lufs)
     else:
         sound = [f"[{_logo_inputs(spec) + len(parts)}:a:0]{track.filters}[aout]"]
     return ";".join([*_picture(spec, f"{video_filter(*spec.size)},{progress.FRAME_FILTER}", parts), *sound])
@@ -178,7 +178,7 @@ def soundtrack(spec: FilmSpec, root: Path, parts: Sequence[Part]) -> Iterator[Tr
     """Yield the own sound of the film mixed with the sound of the clips. A film without both gets the plain tone."""
     with film_sound(spec, root) as own, tempfile.TemporaryDirectory(prefix="reels-sound-") as temporary:
         folder = Path(temporary)
-        if videos := clips.sound_tracks(parts, spec.fps, spec.audio_lufs, folder):
+        if videos := clips.sound_tracks(parts, spec.fps, spec.lufs, folder):
             tracks = [own, *videos] if own else videos
             yield mix(tracks, spec.duration_s, spec.expected_lufs, folder / "mix.wav")
         else:

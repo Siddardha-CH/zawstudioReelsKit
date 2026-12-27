@@ -82,8 +82,8 @@ def _sound(raw: Path, spec: FilmSpec, whole: bool) -> list[str]:
     if not has_sound(raw):
         return []
     arguments = ["-map", "0:a:0", "-c:a", "aac", "-b:a", "192k", "-ar", "48000"]
-    if whole and not isinf((measured := analyse(raw, target=spec.audio_lufs)).integrated):
-        arguments += ["-af", f"{loudnorm_after(measured, spec.audio_lufs)},aresample=48000"]
+    if whole and not isinf((measured := analyse(raw, target=spec.lufs)).integrated):
+        arguments += ["-af", f"{loudnorm_after(measured, spec.lufs)},aresample=48000"]
     return arguments
 
 

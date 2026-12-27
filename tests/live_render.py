@@ -29,6 +29,7 @@ from live_support import (
     STRIPES,
     LiveTestCase,
     bright_rows,
+    film_loudness,
     numbered_clip,
     picture_distance,
     picture_likeness,
@@ -708,6 +709,19 @@ class TextFilmTests(PaletteTestCase):
         empty = raw_picture(out, 1, (180, 40), "iw:ih*200/1920:0:ih*1200/1920")
         self.assertLess(max(empty) - min(empty), 10, "the second scene shows too early")
         self.assertIn("render_finished", self.reels("events"))
+
+    def test_one_number_in_the_project_changes_the_film_and_every_check(self) -> None:
+        run("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=duration=4", self.root / "song.wav")
+        film = self.film | {"audio": {"file": "song.wav"}}
+        for reel, own, lufs, source in (
+            (None, None, -14, "default"),
+            (-20, None, -20, "from reel.json"),
+            (-20, -17, -17, "from film.json"),
+        ):
+            self.write("work/projects/text/data/film.json", film | {"target_lufs": own})
+            self.set_reel(self.project, target_lufs=reel)
+            with self.subTest(source=source):
+                self.assert_target_everywhere(self.project, lufs, source)
 
     def test_own_sound_that_grows_louder_passes_the_check_of_the_film(self) -> None:
         self.write("work/projects/text/data/film.json", self.film | {"duration_s": 6, "audio": {"file": "song.wav"}})
@@ -1768,6 +1782,20 @@ class MotionFilmTests(LiveTestCase):
         self.assertEqual((streams["video"]["width"], streams["video"]["nb_frames"]), (720, "90"))
         self.assertEqual(streams["audio"]["channels"], 2)
         self.assertGreater(picture_distance((out, 0), (out, 1.5)), 2)
+
+    def test_score_is_brought_to_a_chosen_loudness_and_otherwise_kept(self) -> None:
+        score = "work/projects/motion/film/score.py"
+        self.write(score, SCORE.replace("(track.data)", "(track.data, target_lufs=-18)"))
+        self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 3, "score": score})
+        options = ("--quality", "draft", "--size", "720p", "--workers", "2")
+        for reel, code, target, lufs in (
+            (None, 1, "target -14 LUFS (default)", -18),
+            (-22, 0, "target -22 LUFS (from reel.json)", -22),
+        ):
+            self.set_reel(self.project, target_lufs=reel)
+            with self.subTest(target=target):
+                self.assertIn(target, self.reels("render", self.project, *options, code=code))
+                self.assertAlmostEqual(film_loudness(self.project / "out/motion.mp4"), lufs, delta=0.6)
 
     def test_score_that_prints_does_not_break_the_json(self) -> None:
         score = "work/projects/motion/film/score.py"
