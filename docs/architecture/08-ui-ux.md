@@ -310,9 +310,11 @@ A new command needs no code for this, because every message that it prints with 
 | `footage.soft_crop` | `clip.mov: a full-screen vertical crop is enlarged 1.8 times and looks soft` |
 | `footage.no_recording` | `no recording to show in work/projects/my-film/video, copy your videos to this folder` |
 | `footage.not_shown` | `video/clip.mov is left out of the contact sheet (cannot read clip.mov, it is damaged, not fully copied or not a video)` |
+| `footage.not_graded` | `no grade for scene 4, 7, ffmpeg cannot read the pictures` |
 | `footage.threshold` | `--threshold must be above 0 and at most 100, not 250` |
 | `footage.scenes_saved` | `14 scenes saved: work/projects/my-film/out/footage/scenes.json` |
 | `footage.sheet_saved` | `contact sheet saved: work/projects/my-film/out/footage/sheet-01.png` |
+| `footage.grades` | `The grades rate the picture and the sound, not the content. Look at the contact sheet before you choose.` |
 | `footage.next_step` | `` Copy the scenes that you want to data/cuts.json, `reels cut` joins them to one clip. `` |
 | `clip.missing` | `film.json: scene 1: missing clip file: work/assets/video/shop.mp4 (put it in work/assets/video)` |
 | `clip.too_short` | `film.json: scene 1: the clip shop.mp4 is shorter than its scene: 2.00 s are left after from_s 0, the scene lasts 4 s. Shorten the scene, lower from_s or use a longer clip` |

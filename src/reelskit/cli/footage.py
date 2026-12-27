@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import argparse
 import shutil
-from collections.abc import Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from itertools import count
 from pathlib import Path
+from typing import Any
 
 from reelskit.cli import console
 from reelskit.cli.arguments import Commands
@@ -12,6 +13,8 @@ from reelskit.delivery.cut_clip import MARK
 from reelskit.delivery.footage import find_videos
 from reelskit.delivery.output import replacing
 from reelskit.delivery.recording import Recording, file_comment, read_recording
+from reelskit.delivery.scene_grades import GradedScene, grade_scenes
+from reelskit.delivery.scene_measures import Measures
 from reelskit.delivery.scenes import Scene, find_cuts, find_cuts_with_scenedetect, split
 from reelskit.film.clips import PROGRAMS
 from reelskit.project.captions import clock
@@ -21,6 +24,7 @@ from reelskit.project.scene_sheet import save_sheets
 THRESHOLD, MAX_THRESHOLD = 10.0, 100.0
 FFMPEG, SCENEDETECT = "ffmpeg", "scenedetect"
 HEADERS = ("recording", "length", "scenes")
+GRADE_HEADERS = ("scene", "grade", "recording", "from", "why")
 
 
 def _threshold(args: argparse.Namespace) -> float:
@@ -65,18 +69,65 @@ def _find_scenes(recordings: dict[str, Recording], detector: str, threshold: flo
     return scenes
 
 
-def _show(recordings: dict[str, Recording], scenes: Sequence[Scene], sheets: dict[Path, tuple[Scene, ...]]) -> None:
+def _recordings_table(recordings: Mapping[str, Recording], scenes: Sequence[Scene]) -> str:
     rows = []
     for name, recording in recordings.items():
         numbers = [scene.number for scene in scenes if scene.file == name]
         shown = f"{numbers[0]}" if len(numbers) == 1 else f"{numbers[0]} to {numbers[-1]}"
         rows.append((name, clock(recording.duration), shown))
-    places = [
-        {"number": scene.number, "file": scene.file, "from": scene.start, "to": scene.end, "sheet": sheet}
-        for sheet, page in sheets.items()
-        for scene in page
-    ]
-    console.show(console.table(HEADERS, rows), scenes=places)
+    return console.table(HEADERS, rows)
+
+
+def _grade_row(graded: GradedScene) -> tuple[str, ...]:
+    scene, reasons = graded.scene, "; ".join(map(str, graded.flaws))
+    return str(scene.number), graded.grade, scene.file, clock(scene.start), reasons
+
+
+def _measured(measures: Measures) -> dict[str, float | None]:
+    """Return the numbers behind a grade for programs. None is a number that this scene does not have."""
+    sound = measures.sound
+    numbers = {
+        "dark_percent": measures.dark,
+        "bright_percent": measures.bright,
+        "edge_px": measures.edge,
+        "shake_percent": measures.shake,
+        "speech_db": sound.speech if sound else None,
+        "noise_db": sound.noise if sound else None,
+        "low_tones_db": sound.low if sound else None,
+        "deep_tones_db": sound.deep if sound else None,
+    }
+    return {name: None if number is None else round(number, 2) for name, number in numbers.items()}
+
+
+def _values(graded: GradedScene, sheet: Path) -> dict[str, Any]:
+    scene, measures = graded.scene, graded.measures
+    place = {"number": scene.number, "file": scene.file, "from": scene.start, "to": scene.end, "sheet": sheet}
+    rating = {"grade": graded.grade, "reasons": [str(flaw) for flaw in graded.flaws]}
+    return place | rating | {"measured": _measured(measures) if measures else None}
+
+
+def _cut(graded: GradedScene) -> Cut:
+    scene = graded.scene
+    return Cut(scene.file, scene.start, scene.end, note=f"scene {scene.number}, {graded.summary}")
+
+
+def _save_list(scenes: Sequence[GradedScene], target: Path) -> None:
+    """Write the scenes in the order of the recordings, because neighbors of a good scene often belong to it."""
+    parts = [_cut(graded) for graded in sorted(scenes, key=lambda graded: graded.scene.number)]
+    with replacing(target) as unfinished:
+        unfinished.write_text(to_text(parts), encoding="utf-8", newline="\n")
+
+
+def _report(scenes: Sequence[GradedScene], sheets: Iterable[Path], listed: Path) -> None:
+    if missing := [str(graded.scene.number) for graded in scenes if graded.measures is None]:
+        console.warning(f"no grade for scene {', '.join(missing)}, ffmpeg cannot read the pictures")
+    for sheet in sheets:
+        console.success(f"contact sheet saved: {sheet}")
+    console.success(f"{len(scenes)} {'scene' if len(scenes) == 1 else 'scenes'} saved: {listed}")
+    console.show(
+        "The grades rate the picture and the sound, not the content. Look at the contact sheet before you choose."
+    )
+    console.show("Copy the scenes that you want to data/cuts.json, `reels cut` joins them to one clip.")
 
 
 def _footage(args: argparse.Namespace) -> int:
@@ -91,21 +142,19 @@ def _footage(args: argparse.Namespace) -> int:
         if not scenes:
             raise FileNotFoundError(f"no recording to show in {project / 'video'}, copy your videos to this folder")
         shown = {scene.file: recordings[scene.file] for scene in scenes}
-        sheets = save_sheets(scenes, shown, folder, f"Scenes of {project.resolve().name}")
-    _show(shown, scenes, sheets)
-    parts = [Cut(scene.file, scene.start, scene.end, note=f"scene {scene.number}") for scene in scenes]
+        graded = grade_scenes(scenes, shown)
+        sheets = save_sheets(graded, shown, folder, f"Scenes of {project.resolve().name}")
+    values = [_values(scene, sheet) for sheet, page in sheets.items() for scene in page]
+    grades = console.table(GRADE_HEADERS, [_grade_row(scene) for scene in graded])
+    console.show(f"{_recordings_table(shown, scenes)}\n\n{grades}\n", scenes=values)
     listed = folder / "scenes.json"
-    with replacing(listed) as unfinished:
-        unfinished.write_text(to_text(parts), encoding="utf-8", newline="\n")
-    for sheet in sheets:
-        console.success(f"contact sheet saved: {sheet}")
-    console.success(f"{len(scenes)} {'scene' if len(scenes) == 1 else 'scenes'} saved: {listed}")
-    console.show("Copy the scenes that you want to data/cuts.json, `reels cut` joins them to one clip.")
+    _save_list(graded, listed)
+    _report(graded, sheets, listed)
     return 0
 
 
 def register(commands: Commands) -> None:
-    footage = commands.add_parser("footage", help="split recordings into scenes and save a contact sheet of them")
+    footage = commands.add_parser("footage", help="split recordings into scenes, grade them and save a contact sheet")
     footage.add_argument("project_dir", type=Path, help="project folder with your recordings in video/")
     footage.add_argument(
         "--threshold", type=float, help=f"change of the picture that makes a cut, up to 100 (default: {THRESHOLD:g})"

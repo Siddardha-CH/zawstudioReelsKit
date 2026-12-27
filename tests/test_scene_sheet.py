@@ -6,6 +6,8 @@ from typing import Any
 from unittest import mock
 
 from reelskit.delivery.recording import Recording
+from reelskit.delivery.scene_grades import Flaw, GradedScene
+from reelskit.delivery.scene_measures import Measures
 from reelskit.delivery.scenes import Scene
 from reelskit.film.clips import Source
 from reelskit.project import scene_sheet
@@ -14,14 +16,19 @@ from reelskit.project.scene_sheet import Layout, layout, save_sheets, shown_size
 from support import touch
 
 PICTURE = "#0A141E"
+CLEAR = Measures(dark=8, bright=75, edge=4.5, shake=0.2, sound=None)
 
 
 def recording(name: str, size: tuple[int, int] = (720, 1280)) -> Recording:
     return Recording(Source(Path(name), size, 60.0, has_sound=True), size, Fraction(30), 2)
 
 
-def scenes(count: int, file: str = "video/talk.mp4") -> list[Scene]:
-    return [Scene(number, file, (number - 1) * 2, number * 2) for number in range(1, count + 1)]
+def graded(number: int, file: str, start: float, end: float, *flaws: Flaw) -> GradedScene:
+    return GradedScene(Scene(number, file, start, end), CLEAR, flaws)
+
+
+def scenes(count: int, file: str = "video/talk.mp4") -> list[GradedScene]:
+    return [graded(number, file, (number - 1) * 2, number * 2) for number in range(1, count + 1)]
 
 
 class LayoutTests(unittest.TestCase):
@@ -40,7 +47,7 @@ class LayoutTests(unittest.TestCase):
 
     def test_few_scenes_give_a_narrow_sheet(self) -> None:
         self.assertEqual([layout([recording("a.mp4")], count).columns for count in (1, 5, 500)], [3, 5, 8])
-        self.assertEqual(Layout(200, 300, 3, 2).place(4), (232, 348))
+        self.assertEqual(Layout(200, 300, 3, 2).place(4), (232, 372))
 
 
 class SheetTests(unittest.TestCase):
@@ -64,8 +71,9 @@ class SheetTests(unittest.TestCase):
         pixels = int(width) * int(height)
         return bytes([0x14]) * pixels + bytes([0x1E]) * pixels + bytes([0x0A]) * pixels
 
-    def draw(self, *parts: Scene, sizes: Any = None) -> Canvas:
-        recordings = {scene.file: recording(scene.file, (sizes or {}).get(scene.file, (720, 1280))) for scene in parts}
+    def draw(self, *parts: GradedScene, sizes: Any = None) -> Canvas:
+        files = {part.scene.file for part in parts}
+        recordings = {file: recording(file, (sizes or {}).get(file, (720, 1280))) for file in files}
         drawn: list[Canvas] = []
 
         def save(canvas: Canvas, out: Path, _: Path) -> Path:
@@ -82,7 +90,7 @@ class SheetTests(unittest.TestCase):
     def test_every_picture_has_its_time_below_it(self) -> None:
         canvas = self.draw(*scenes(5))
         cells = layout([recording("video/talk.mp4")], 5)
-        times = [label for label in canvas.labels if " to " in label.text]
+        times = [label for label in canvas.labels if label.text.startswith("0:")]
         self.assertEqual([label.text for label in times][:2], ["0:00.000 to 0:02.000", "0:02.000 to 0:04.000"])
         self.assertEqual(len(times), 5)
         for index, label in enumerate(times):
@@ -101,12 +109,35 @@ class SheetTests(unittest.TestCase):
 
     def test_file_name_is_shown_only_when_there_are_several_files(self) -> None:
         self.assertNotIn("video/talk.mp4", self.texts(self.draw(*scenes(2))))
-        other = Scene(3, "video/dzień 1/pokój.mov", 0, 2)
-        texts = self.texts(self.draw(*scenes(2), other, sizes={other.file: (1920, 1080)}))
-        self.assertEqual((texts.count("video/talk.mp4"), texts.count(other.file)), (2, 1))
+        other = "video/dzień 1/pokój.mov"
+        texts = self.texts(self.draw(*scenes(2), graded(3, other, 0, 2), sizes={other: (1920, 1080)}))
+        self.assertEqual((texts.count("video/talk.mp4"), texts.count(other)), (2, 1))
+
+    def test_order_and_colors_show_the_grades(self) -> None:
+        dark, soft = Flaw("too dark", "bright parts at 9 %", 1.8), Flaw("soft", "edges 7.4 pixels wide", 0.2)
+        unread = GradedScene(Scene(4, "video/talk.mp4", 6, 8), None)
+        canvas = self.draw(graded(3, "video/talk.mp4", 4, 6), graded(1, "video/talk.mp4", 0, 2, soft, dark), unread)
+        cells = layout([recording("video/talk.mp4")], 3)
+        for index, (number, color, text) in enumerate(
+            (("3", "#1A7F37", "good"), ("1", "#CF222E", "poor: soft, too dark"), ("4", "#57606A", "not graded"))
+        ):
+            x, _ = cells.place(index)
+            texts = [label for label in canvas.labels if x <= label.x < x + cells.width and label.baseline > 56]
+            self.assertEqual((texts[0].text, texts[-1].text, texts[-1].color), (number, text, color))
+        self.assertIn(scene_sheet.HINT, self.texts(canvas))
+
+    def test_many_reasons_stay_in_their_cell(self) -> None:
+        flaws = [Flaw(name, "", 1) for name in ("too dark", "out of focus", "shaky", "loud wind or rumble")]
+        canvas = self.draw(graded(1, "video/talk.mp4", 0, 2, *flaws), *scenes(8))
+        reasons = [label for label in canvas.labels if label.color == "#CF222E"]
+        self.assertEqual(len(reasons), 2)
+        cells = layout([recording("video/talk.mp4")], 9)
+        for label in reasons:
+            self.assertLessEqual(text_width(label.text, scene_sheet.TEXT_SIZE), cells.width)
+            self.assertLess(label.baseline, cells.place(cells.columns)[1])
 
     def test_long_path_keeps_its_end_and_fits(self) -> None:
-        long = Scene(1, f"video/{'very long folder/' * 9}take 12.mp4", 0, 2)
+        long = graded(1, f"video/{'very long folder/' * 9}take 12.mp4", 0, 2)
         name = next(text for text in self.texts(self.draw(long, *scenes(1))) if text.startswith("…"))
         self.assertTrue(name.endswith("take 12.mp4"))
         self.assertLessEqual(text_width(name, scene_sheet.TEXT_SIZE), 225)
@@ -117,7 +148,7 @@ class SheetTests(unittest.TestCase):
         self.assertIn(("talk.mp4", "1.999"), self.read)
 
     def test_unreadable_picture_is_marked_and_the_others_are_kept(self) -> None:
-        texts = self.texts(self.draw(Scene(1, "video/broken.mp4", 0, 2), Scene(2, "video/talk.mp4", 0, 2)))
+        texts = self.texts(self.draw(graded(1, "video/broken.mp4", 0, 2), graded(2, "video/talk.mp4", 0, 2)))
         self.assertEqual(texts.count("no picture"), 1)
         self.assertEqual(texts.count("0:00.000 to 0:02.000"), 2)
 

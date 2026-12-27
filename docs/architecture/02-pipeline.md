@@ -21,7 +21,7 @@ flowchart LR
 | `reels list` | overview | shows every project with its length, last render and last check, see [below](#list-of-projects) |
 | `reels profiles` | settings | lists the content, size, quality and platform choices |
 | `reels recommend <folder>` | settings | recommends fps and size with reasons |
-| `reels footage <folder>` | footage | splits the recordings in `video/` into [scenes](#scenes-of-your-recordings) and saves a contact sheet with one picture and the time of each scene |
+| `reels footage <folder>` | footage | splits the recordings in `video/` into [scenes](#scenes-of-your-recordings), [grades](#grades-of-the-scenes) their picture and sound and saves a contact sheet that starts with the best ones |
 | `reels cut <folder>` | footage | joins the parts of your recordings that [`data/cuts.json`](#datacutsjson) names to one clip, `video/cut-01.mp4`, and moves their captions; the recordings stay as they are |
 | `reels cut <folder> --remove-silence` | footage | takes [long pauses](#long-pauses) out of the cut list, or makes the list from a recording; you read it before the next `reels cut` |
 | `reels captions <folder> <file>` | captions | imports an SRT, WebVTT or ASS file to `data/captions.json` and checks its timing; without a file it checks the saved captions |
@@ -954,22 +954,31 @@ def compose():
 
 ## Scenes of your recordings
 
-A long recording is hard to search. `reels footage <folder>` looks for the places where the picture changes at once, and shows every scene between them:
+A long recording is hard to search. `reels footage <folder>` looks for the places where the picture changes at once, grades every scene between them and shows the best ones first:
 
 ```text
-recording       length     scenes
---------------  ---------  --------
-video/oven.mov  0:41.300   1 to 6
-video/talk.mp4  10:03.133  7 to 21
+recording       length    scenes
+--------------  --------  ------
+video/oven.mov  0:41.300  1 to 3
+video/talk.mp4  1:03.133  4
+
+scene  grade  recording       from      why
+-----  -----  --------------  --------  ----------------------------------------------------------
+2      good   video/oven.mov  0:12.400
+4      fair   video/talk.mp4  0:00.000  loud background (quiet moments -34 dB, loud ones -21 dB)
+1      fair   video/oven.mov  0:00.000  dark (bright parts at 25 %)
+3      poor   video/oven.mov  0:30.900  shaky (moves by 2.6 % of the picture)
+
 [OK] contact sheet saved: work/projects/launch/out/footage/sheet-01.png
-[OK] 21 scenes saved: work/projects/launch/out/footage/scenes.json
+[OK] 4 scenes saved: work/projects/launch/out/footage/scenes.json
+The grades rate the picture and the sound, not the content. Look at the contact sheet before you choose.
 Copy the scenes that you want to data/cuts.json, `reels cut` joins them to one clip.
 ```
 
 | File in `out/footage/` | Content |
 |---|---|
-| `sheet-01.png`, `sheet-02.png` ... | the picture from the middle of each scene, with its number and its time in the recording. A sheet is at most 2100 pixels wide, and one with many scenes continues on the next |
-| `scenes.json` | the same scenes in the format of a [cut list](#datacutsjson), one in each line, with the number in `note` |
+| `sheet-01.png`, `sheet-02.png` ... | the picture from the middle of each scene, with its number, its time in the recording and its grade, from the best to the worst. A sheet is at most 2100 pixels wide, and one with many scenes continues on the next |
+| `scenes.json` | the same scenes in the format of a [cut list](#datacutsjson), one in each line, with the number and the grade in `note`. They keep the order of the recordings, because the neighbors of a good scene often belong to it |
 
 The scenes of a recording follow each other without a gap. So copy the lines you like to `data/cuts.json`, change their times where needed, and run `reels cut <folder>`.
 
@@ -980,6 +989,32 @@ The scenes of a recording follow each other without a gap. So copy the lines you
 - `--threshold 6` finds more cuts and `--threshold 20` fewer. The default is 10, on the scale from 0 to 100 of the ffmpeg filter [`scdet`](https://ffmpeg.org/ffmpeg-filters.html#scdet-1).
 
 `--detector scenedetect` uses [PySceneDetect](https://www.scenedetect.com) instead. Its [adaptive detector](https://www.scenedetect.com/docs/latest/api/detectors.html) compares each change with the changes around it, which should help where the camera moves fast (checked 2026-12-25). It is not part of the kit. Install it with `python -m pip install "zawstudioReelsKit[scenes]"`.
+
+### Grades of the scenes
+
+A grade is technical. It says how well a scene can be seen and heard, not whether it is interesting, so a person or an agent still looks at the contact sheet and chooses. No recording is changed, moved or deleted.
+
+| Reason | What is measured | `fair` | `poor` |
+|---|---|---|---|
+| `dark`, `too dark` | light of the brightest tenth of the picture | below 30 % | 18 % or less |
+| `very bright` | light of the darkest tenth of the picture | 60 % or more | never, because a white page in a screen recording looks the same |
+| `soft`, `out of focus` | width of the clearest edges, in a picture whose shorter side has 1080 pixels | above 7 pixels | 9 pixels or more |
+| `no clear edges` | the same, when most pictures have no edge at all | | always |
+| `unsteady`, `shaky` | distance of the camera from a calm way, in percent of the picture | above 1 % | 2 % or more |
+| `loud background` | difference between the loud and the quiet moments from 300 to 3400 Hz, where voices are | less than 15 dB | never |
+| `loud wind or rumble` | tones below 80 Hz compared with the loud moments from 300 to 3400 Hz | less than 12 dB below them | never |
+
+A scene without a reason is `good`. Sound alone never makes a scene `poor`, because the film can use other sound. Scenes with the same grade are sorted by the size of their problems, first in the picture and then in the sound.
+
+- **The limits are choices of the kit** from measurements of test recordings, not a standard. They are in `src/reelskit/standards.py`.
+- **Only a part of a long scene is measured,** 20 s from its middle.
+- **A calm pan is no shake.** Somebody who moves close to a camera that stands still can look like shake.
+- **A blurred background is no problem,** because only the clearest edges count. Strong noise in a dark picture can hide that it is out of focus.
+- **Loud background** also means music or a street without a pause.
+- **The bass of music is no wind,** because it has almost nothing below 20 Hz. An almost silent scene gets no reason for its sound.
+- With `--json`, each entry of `scenes` has `grade`, `reasons` and `measured` with all numbers. `null` is a number that the scene does not have, for example the sound of a silent recording.
+
+The measurement needs ffmpeg 5.1 or newer, which has the filter `blurdetect` ([changelog of ffmpeg](https://github.com/FFmpeg/FFmpeg/blob/master/Changelog), checked 2026-12-25).
 
 ## `data/cuts.json`
 

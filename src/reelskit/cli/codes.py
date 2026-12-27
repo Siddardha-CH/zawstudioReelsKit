@@ -278,6 +278,7 @@ CATALOGUE = (
     ("footage.soft_crop", r": a full-screen vertical crop is enlarged \S+ times and looks soft\.?$"),
     ("footage.no_recording", r"^no recording to show in .+, copy your videos to this folder$"),
     ("footage.not_shown", r" is left out of the contact sheet \("),
+    ("footage.not_graded", r"^no grade for scene \d+(, \d+)*, ffmpeg cannot read the pictures$"),
     (
         "footage.threshold",
         (
@@ -287,6 +288,7 @@ CATALOGUE = (
     ),
     ("footage.scenes_saved", r"^\d+ scenes? saved: (?P<file>[^\n]+)"),
     ("footage.sheet_saved", r"^contact sheet saved: (?P<file>[^\n]+)"),
+    ("footage.grades", r"^The grades rate the picture and the sound, not the content\. "),
     ("footage.next_step", r"^Copy the scenes that you want to data/cuts\.json, `reels cut` joins them to one clip\.$"),
     (
         "clip.missing",

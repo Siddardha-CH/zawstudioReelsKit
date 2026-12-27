@@ -1961,16 +1961,50 @@ class SceneTests(LiveTestCase):
         cuts = json.loads((project / "out/footage/scenes.json").read_text(encoding="utf-8"))["cuts"]
         frames = [(round(cut["from"] * 30), round(cut["to"] * 30)) for cut in cuts]
         self.assertEqual(frames, list(itertools.pairwise(self.STARTS)))
-        for index, color in enumerate(self.COLORS):
+        for index, color in enumerate(("red", "gray", "white", "blue", "black")):
             x, sheet = 16 + index * 241, project / "out/footage/sheet-01.png"
-            self.assertEqual(self.shot(raw_picture(sheet, 0, (1, 1), f"9:9:{x + 110}:240", "rgb24")), color)
-            self.assertLess(min(raw_picture(sheet, 0, (225, 18), f"225:18:{x}:450")), 90, "no time below the picture")
+            self.assertEqual(self.shot(raw_picture(sheet, 0, (1, 1), f"9:9:{x + 110}:264", "rgb24")), color)
+            self.assertLess(min(raw_picture(sheet, 0, (225, 18), f"225:18:{x}:474")), 90, "no time below the picture")
         self.write("work/projects/film ż/data/cuts.json", {"cuts": cuts[::-1]})
         self.reels("cut", project, "--quality", "draft")
         shown = [self.shot(pixel) for pixel in raw_pictures(project / "video/cut-01.mp4", (1, 1), "rgb24")]
         backwards = zip(reversed(self.COLORS), reversed(lengths), strict=True)
         self.assertEqual(shown, [color for color, length in backwards for _ in range(length)])
         self.assertTrue(recorded == recording.read_bytes(), "the recording was changed")
+
+    def test_blurred_dark_shaky_and_windy_recordings_get_other_grades_than_a_good_one(self) -> None:
+        """The voice is a row of beeps. The good recording has a loud bass, which is no wind."""
+        project = self.root / "work/projects/clips"
+        self.write("work/projects/clips/data/cuts.json", "{}")
+        still, voice = "testsrc2=s=1280x720:r=30,loop=60:1,trim=end=2", "0.3*sin(6283*t)*lt(mod(t,0.5),0.3)"
+        bass, wind = f"aevalsrc='{voice}+0.3*sin(377*t)':d=2", "anoisesrc=color=brown:seed=1:d=2,lowpass=f=60,volume=4"
+        shake = "pad=1400:840:60:60,crop=1280:720:60+30*sin(25*t):60+20*sin(25*t)"
+        clips = {
+            "blurred": ("gblur=sigma=12", bass),
+            "dark": ("colorlevels=romax=0.25:gomax=0.25:bomax=0.25", bass),
+            "good": ("null", bass),
+            "shaky": (shake, bass),
+            "windy": ("null", f"aevalsrc='{voice}':d=2[a];{wind}[b];[a][b]amix"),
+        }
+        for name, (look, sound) in clips.items():
+            file = self.write(f"work/projects/clips/video/{name}.mp4", "")
+            sources = ("-f", "lavfi", "-i", f"{still},{look}", "-f", "lavfi", "-i", sound)
+            made = run("ffmpeg", "-v", "error", "-y", *sources, "-pix_fmt", "yuv420p", "-preset", "ultrafast", file)
+            self.assertEqual(made.returncode, 0, made.stderr)
+        recorded = {file.name: file.read_bytes() for file in (project / "video").iterdir()}
+        scenes = json.loads(self.reels("footage", project, "--json"))["data"]["scenes"]
+        expected = {
+            "good": ("good", "^$"),
+            "windy": ("fair", r"^loud wind or rumble \(low tones -1\d dB, speech range -\d+ dB\)$"),
+            "dark": ("fair", r"^dark \(bright parts at 22 %\)$"),
+            "shaky": ("poor", r"^shaky \(moves by 2\.\d % of the picture\)$"),
+            "blurred": ("poor", r"^out of focus \(edges \d\d\.\d pixels wide\)$"),
+        }
+        self.assertEqual([Path(scene["file"]).stem for scene in scenes], list(expected))
+        for scene, (grade, reason) in zip(scenes, expected.values(), strict=True):
+            self.assertEqual(scene["grade"], grade)
+            self.assertRegex("; ".join(scene["reasons"]), reason)
+        self.assertTrue(recorded == {file.name: file.read_bytes() for file in (project / "video").iterdir()})
 
 
 class PictureCheckTests(LiveTestCase):

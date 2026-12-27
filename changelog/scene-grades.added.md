@@ -1,0 +1,1 @@
+`reels footage` grades every scene by its light, sharpness, shake and sound, for example `too dark` or `out of focus`, and the contact sheet starts with the best ones. The grade is technical, you still choose the content.

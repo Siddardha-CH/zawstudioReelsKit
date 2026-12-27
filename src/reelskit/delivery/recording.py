@@ -12,7 +12,7 @@ from typing import Any
 
 from reelskit.delivery.frame_rate import RATE_ENTRIES, changing_rate
 from reelskit.delivery.video_input import video_input
-from reelskit.film.clips import Source, read_source
+from reelskit.film.clips import Source, color_problems, read_source, video_colors
 
 RATES = (
     *(Fraction(24000, 1001), Fraction(24), Fraction(25), Fraction(30000, 1001), Fraction(30)),
@@ -98,6 +98,11 @@ def file_tags(file: Path) -> dict[str, str]:
     result = subprocess.run(command, capture_output=True, check=False)
     tags: dict[str, str] = json.loads(result.stdout or b"{}").get("format", {}).get("tags", {})
     return tags
+
+
+def picture_colors(recording: Recording) -> list[str]:
+    """Return the filters that show a recording in usual colors. An ffmpeg that cannot convert HDR shows it pale."""
+    return [] if color_problems(recording.file.name, recording.source) else video_colors(recording.source)
 
 
 def file_comment(file: Path) -> str:
