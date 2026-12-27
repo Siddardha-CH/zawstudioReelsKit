@@ -1,6 +1,8 @@
 import re
 import sys
+import time
 import unittest
+from pathlib import Path
 
 from live_support import LiveTestCase, raw_picture, run
 from reelskit.integrations.events import EventLog
@@ -34,6 +36,17 @@ def save(text):
     (project / "film/film.js").write_text(text, encoding="utf-8")
 
 
+def started_programs():
+    # The browser and its helpers have the mark in their environment, which only Linux shows as files.
+    mark = f"REELS_WATCH_TEST={os.getpid()}".encode()
+    for folder in Path("/proc").glob("[0-9]*"):
+        try:
+            if int(folder.name) != os.getpid() and mark in (folder / "environ").read_bytes().split(b"\\0"):
+                yield folder.name
+        except OSError:
+            pass
+
+
 def work():
     first = next_sheet(b"")
     started = time.monotonic()
@@ -44,6 +57,7 @@ def work():
     time.sleep(3)
     save(film % "#00FF00")
     next_sheet(second)
+    print("started programs:", *started_programs(), flush=True)
     if os.name == "nt":
         signal.raise_signal(signal.SIGINT)
     else:
@@ -55,10 +69,18 @@ def give_up():
     os._exit(9)
 
 
+os.environ["REELS_WATCH_TEST"] = str(os.getpid())
 threading.Thread(target=give_up, daemon=True).start()
 threading.Thread(target=work, daemon=True).start()
 sys.exit(main(["watch", str(project)]))
 """
+
+
+def is_running(process: str) -> bool:
+    try:
+        return "State:\tZ" not in Path("/proc", process, "status").read_text(encoding="utf-8")
+    except OSError:
+        return False
 
 
 class WatchTests(LiveTestCase):
@@ -78,6 +100,14 @@ class WatchTests(LiveTestCase):
         print(measured[0])
         self.assertIn("[FAIL] the film page did not start", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
+        if sys.platform == "linux":
+            programs = re.search(r"started programs:(.*)", result.stdout)
+            assert programs, result.stdout
+            self.assertTrue(programs[1].split())
+            deadline = time.monotonic() + 5
+            while (left := list(filter(is_running, programs[1].split()))) and time.monotonic() < deadline:
+                time.sleep(0.1)
+            self.assertEqual(left, [])
         red, green, blue = raw_picture(project / "out/frames.png", 0, (1, 1), pixels="rgb24")
         self.assertGreater(green, 200)
         self.assertLess(max(red, blue), 60)

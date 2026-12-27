@@ -4,7 +4,7 @@ from pathlib import Path
 from unittest import TestCase, mock
 
 from reelskit.delivery import watching
-from reelskit.delivery.watching import POLL_S, SETTLE_S, ChangedError, Watcher
+from reelskit.delivery.watching import LIST_S, POLL_S, SETTLE_S, ChangedError, Watcher
 from reelskit.project.workspace import THEME
 from support import touch
 
@@ -67,6 +67,37 @@ class WatcherTests(TestCase):
             with self.subTest(name):
                 touch(self.project / name)
                 watcher.require_unchanged()
+
+    def test_code_is_read_again_only_after_a_change(self) -> None:
+        watcher = self.watcher()
+        with mock.patch.object(watching, "inputs", wraps=watching.inputs) as listed:
+            for _ in range(3):
+                watcher.require_unchanged()
+            listed.assert_not_called()
+            self.clock.plan = [(1, self.save("projects/reel/film/index.html", b"new"))]
+            watcher.wait()
+            listed.assert_called_once()
+
+    def test_new_file_in_an_empty_folder_counts(self) -> None:
+        (self.project / "data/captions").mkdir(parents=True)
+        watcher = self.watcher()
+        touch(self.project / "data/captions/en.srt")
+        self.assertRaises(ChangedError, watcher.require_unchanged)
+
+    def test_file_that_new_code_names_is_followed(self) -> None:
+        shared = touch(self.root / "shared/logo.png")
+        watcher = self.watcher()
+        self.clock.plan = [(1, self.save("projects/reel/film/index.html", b'<img src="shared/logo.png">'))]
+        watcher.wait()
+        touch(shared, b"new logo")
+        self.assertRaises(ChangedError, watcher.require_unchanged)
+
+    def test_missing_file_outside_the_project_is_noticed_later(self) -> None:
+        touch(self.page, b'<img src="shared/logo.png">')
+        watcher = self.watcher()
+        self.clock.plan = [(1, self.save("shared/logo.png", b"logo"))]
+        watcher.wait()
+        self.assertEqual(self.clock.now, LIST_S + SETTLE_S)
 
     def test_theme_extra_and_deleted_files_count(self) -> None:
         for name, change in (
