@@ -13,6 +13,7 @@ from unittest import mock
 from reelskit import doctor
 from reelskit.cli import console
 from reelskit.cli.app import main
+from reelskit.cli.codes import identify
 from reelskit.cli.render import _report_steady
 from reelskit.delivery.loop import Loop
 from reelskit.delivery.picture_check import Part, allowed_parts
@@ -706,6 +707,20 @@ class RenderEventTests(unittest.TestCase):
             ):
                 self.render(lambda *arguments: arguments[2], "--from", "0", "--to", "1")
                 self.assertEqual((self.code, read.call_count), (0, expected))
+
+    def test_render_names_the_clips_that_are_too_loud_under_the_voice(self) -> None:
+        shown = io.StringIO()
+        with (
+            contextlib.redirect_stderr(shown),
+            mock.patch("reelskit.cli.render.loud_clips", return_value={2: 6, 3: -1}),
+        ):
+            self.render(lambda *arguments: arguments[2], "--from", "1", "--to", "3")
+        advice = "it needs at least 10 dB to be clear: lower the volume of the clip"
+        messages = [f"voice is 6 dB above the clip in scene 2, {advice}"]
+        messages += [f"voice is 1 dB below the clip in scene 3, {advice}"]
+        self.assertEqual(self.code, 0)
+        self.assertIn("".join(f"[WARN] {message}\n" for message in messages), shown.getvalue())
+        self.assertEqual({identify(message)[0] for message in messages}, {"audio.voice_level"})
 
     def test_unusable_voice_stops_the_render(self) -> None:
         with mock.patch("reelskit.cli.render.voice_over_music", side_effect=ValueError("voice.wav is silent")):

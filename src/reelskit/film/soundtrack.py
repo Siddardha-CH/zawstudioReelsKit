@@ -4,7 +4,7 @@ import re
 import subprocess
 from collections.abc import Sequence
 from dataclasses import dataclass
-from math import isinf
+from math import inf, isinf
 from pathlib import Path
 
 from reelskit import progress
@@ -69,6 +69,11 @@ def _measured_length(file: Path) -> float:
     return max(times) - min(times)
 
 
+def remaining(audio: Audio, root: Path) -> float:
+    """Return how many seconds a track still has after its ``start_s``. The result can be below 0."""
+    return _length((root / audio.file).resolve()) - audio.start_s
+
+
 def cut(audio: Audio, length: float, duration: float) -> list[str]:
     """Return the filters that choose a part of a track and fade its edges."""
     played = min(length - audio.start_s, duration)
@@ -111,31 +116,37 @@ def save_sound(arguments: list[str], out: Path) -> None:
         raise RuntimeError(f"ffmpeg failed: {result.stderr[-400:]}")
 
 
-def _gain(gain: float) -> list[str]:
+def _gain(gain: float, peak: float) -> list[str]:
     """Change the volume and catch the peaks. Four times the sample rate also shows the peaks between two samples."""
-    limiter = f"alimiter=limit={10 ** (TRUE_PEAK_DB / 20):.4f}:level=0:latency=1"
+    limiter = f"alimiter=limit={10 ** (peak / 20):.4f}:level=0:latency=1"
     return [f"volume={gain:.2f}dB", f"aresample={4 * SAMPLE_RATE}", limiter, f"aresample={SAMPLE_RATE}"]
 
 
-def mix(tracks: Sequence[Track], duration: float, lufs: float, out: Path) -> Track:
-    """Play tracks together and bring the sum to the target with one gain, which keeps the balance between them."""
+def add(tracks: Sequence[Track], duration: float, out: Path) -> None:
+    """Save the sum of tracks that play together."""
     inputs = [argument for track in tracks for argument in sound_input(track.file)]
     parts = [f"[{index}:a:0]{track.filters}[t{index}]" for index, track in enumerate(tracks)]
     labels = "".join(f"[t{index}]" for index, _ in enumerate(tracks))
     total = f"{labels}amix=inputs={len(tracks)}:normalize=0,apad=whole_dur={duration:g}"
     save_sound([*inputs, "-filter_complex", ";".join([*parts, total]), "-t", f"{duration:g}"], out)
+
+
+def mix(tracks: Sequence[Track], duration: float, lufs: float, out: Path) -> Track:
+    """Play tracks together and bring the sum to the target, which keeps the balance between them."""
+    add(tracks, duration, out)
     return one_gain(out, lufs)
 
 
-def one_gain(file: Path, lufs: float, *filters: str) -> Track:
-    """Bring a finished sound to the target with one gain, and measure it after the given filters.
+def one_gain(file: Path, lufs: float, *filters: str, peak: float = TRUE_PEAK_DB, highest_gain: float = inf) -> Track:
+    """Bring a finished sound to the target with one gain and no peak above ``peak``, measured after the filters.
 
-    The limiter takes away some loudness, so the gain grows until the result fits.
+    The limiter takes away some loudness, so the gain grows until the result fits or the highest gain is reached.
     """
     gain = 0.0
     for _ in range(MIX_ATTEMPTS):
-        missing = lufs - analyse(file, *filters, *_gain(gain), target=lufs).integrated
-        if isinf(missing) or abs(missing) <= MIX_ACCURACY_LU:
+        missing = lufs - analyse(file, *filters, *_gain(gain, peak), target=lufs).integrated
+        next_gain = min(gain + missing, highest_gain)
+        if isinf(missing) or abs(missing) <= MIX_ACCURACY_LU or next_gain == gain:
             break
-        gain += missing
-    return Track(file, ",".join([*filters, *_gain(gain)]))
+        gain = next_gain
+    return Track(file, ",".join([*filters, *_gain(gain, peak)]))

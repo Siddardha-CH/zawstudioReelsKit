@@ -11,7 +11,9 @@ from reelskit.film.font import Font, FontError, describe, load_font, readable_fo
 from reelskit.film.hyperframes import PROGRAM as HYPERFRAMES
 from reelskit.film.layout import Area, line_widths
 from reelskit.film.picture import picture_size, scaled_height
-from reelskit.film.spec import FilmSpec, Logo, Scene, is_hex_color
+from reelskit.film.spec import MUSIC, VOICE, FilmSpec, Logo, Scene, is_hex_color
+from reelskit.film.track_checks import track_problems
+from reelskit.film.tracks import all_tracks
 from reelskit.project.margins import Element, violations
 from reelskit.standards import (
     DEFAULT_FADE_S,
@@ -42,7 +44,7 @@ def _composition_problems(spec: FilmSpec, page: Path) -> list[str]:
         problems.append(f"composition needs the provider '{HYPERFRAMES}', not '{spec.provider}'")
     if page.suffix.lower() != ".html" or not page.is_file():
         problems.append(f"missing composition: {spec.composition} (give the path to its HTML file)")
-    media = ("scenes", "logo", "audio", "voice", "music", "captions")
+    media = ("scenes", "logo", "audio", "voice", "music", "tracks", "captions")
     if unused := [name for name in media if getattr(spec, name)]:
         problems.append(f"{', '.join(unused)}: not used with a composition, put them in its HTML file")
     return problems
@@ -71,15 +73,16 @@ def _sound_problems(spec: FilmSpec, root: Path) -> list[str]:
             problems.append(f"missing {name} file: {sound.file} (put it in work/assets/music)")
         if sound.fade_in_s + sound.fade_out_s > spec.duration_s:
             problems.append(f"{name}: the fades are longer than the film")
-    if spec.audio is not None and len(spec.sounds) > 1:
+    roles = {track.role for track in all_tracks(replace(spec, audio=None))}
+    if spec.audio is not None and not roles.isdisjoint({VOICE, MUSIC}):
         advice = "use voice and music for a voice with music, or only audio for one sound file"
         problems.append(f"audio cannot be used together with voice or music: {advice}")
     if spec.duck_db is not None:
         if not 0 <= spec.duck_db <= MAX_DUCK_DB:
             problems.append(f"duck_db must be from 0 to {MAX_DUCK_DB:g}, not {spec.duck_db:g}")
-        if spec.voice is None or spec.music is None:
+        if not {VOICE, MUSIC} <= roles:
             problems.append("duck_db lowers the music under a voice, so it needs both voice and music")
-    return problems
+    return problems + track_problems(spec, root)
 
 
 def _logo_problems(index: int, logo: Logo, picture: tuple[int, int] | None) -> list[str]:

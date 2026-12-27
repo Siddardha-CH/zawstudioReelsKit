@@ -1,0 +1,1 @@
+A text film plays several sounds at their own times: `tracks` in `film.json` lists each file with its start, its volume and its role (voice, music or effect), and a sound tied to a scene by name moves with it.

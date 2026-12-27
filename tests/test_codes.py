@@ -75,6 +75,10 @@ QUOTED = (
     ("clip.setting", "film.json: scenes item 1: clip: unknown fill '{}', use one of: blur, color, gradient, image"),
     ("composition.provider", "film.json: composition needs the provider 'hyperframes', not '{}'"),
     ("scene.time", "film.json: scenes item 1: scene '{}': start must be lower than end"),
+    ("scene.name", "film.json: scenes 1 and 3 have the same name '{}', give each scene its own"),
+    ("audio.role", "film.json: tracks item 2: role must be voice, music or effect, not '{}'"),
+    ("audio.scene", "film.json: track 2: no scene has the name '{}', did you mean 'menu'?"),
+    ("audio.scene", "film.json: track 2: no scene has the name 'mneu', the names are: {}"),
     ("captions.no_time", "caption 2, after 0:01.000: text without a time: '{}'"),
     ("assets.path", "asset path is not allowed: {}"),
     ("assets.path", "song: asset path is not allowed: {}"),
@@ -457,6 +461,38 @@ class RealMessagesTests(unittest.TestCase):
         ):
             self.assert_check([({"film": FILM | {"scenes": [scene(size=90, y=900, clip=clip | fill)]}}, codes)])
 
+    def test_tracks(self) -> None:
+        touch(Path("pop.wav"))
+        self.enterContext(mock.patch("shutil.which", return_value="ffprobe"))
+        length = self.enterContext(mock.patch("reelskit.film.soundtrack._length", return_value=1))
+        effect = {"file": "pop.wav", "role": "effect", "at": 1}
+        for changes, code in (
+            ({"role": "sfx"}, "audio.role"),
+            ({"at": -1}, "audio.start"),
+            ({"at": 4}, "audio.start"),
+            ({"scene": "end", "at": -1}, "audio.start"),
+            ({"scene": "ent"}, "audio.scene"),
+            ({"file": "none.wav"}, "audio.missing"),
+            ({"volume": 0}, "audio.volume"),
+            ({"fade_out_s": -1}, "audio.time"),
+            ({"start_s": 1}, "audio.time"),
+            ({"fade_out_s": 3.5}, "audio.fades"),
+        ):
+            film = FILM | {"scenes": [scene(size=90, y=900, name="end")], "tracks": [effect | changes]}
+            self.assert_check([({"film": film}, [code])])
+        self.assert_check(
+            [({"film": FILM | {"tracks": [effect]}}, ["audio.license", "loudness.target", "project.valid"])]
+        )
+        late = FILM | {"tracks": [effect | {"at": 3.5}]}
+        self.assert_check([({"film": late}, ["audio.cut", "audio.license", "loudness.target", "project.valid"])])
+        same = [scene(size=90, y=900, name="end", start=start, end=start + 1) for start in range(2)]
+        self.assert_check([({"film": FILM | {"scenes": same}}, ["scene.name"])])
+        length.side_effect = ValueError("cannot read the length of pop.wav")
+        self.assert_check([({"film": FILM | {"tracks": [effect]}}, ["audio.unreadable"])])
+        with mock.patch("shutil.which", return_value=None):
+            unchecked = ["audio.not_checked", "audio.license", "loudness.target", "project.valid"]
+            self.assert_check([({"film": FILM | {"tracks": [effect]}}, unchecked)])
+
     def test_captions(self) -> None:
         self.assertEqual(self.codes("captions", "none"), ["project.missing"])
         self.assertEqual(self.codes("captions", PROJECT), ["captions.not_imported"])
@@ -645,7 +681,7 @@ class RealMessagesTests(unittest.TestCase):
         self.assertEqual(self.codes("beats", PROJECT, "--snap", "--limit", "0"), ["argument.invalid"])
         self.assertEqual(self.codes("check", PROJECT, "--beats"), ["loudness.target", "beats.missing"])
         self.write(film=FILM | scenes | song)
-        found = beats.Found(beats.BeatFile("song.wav", 60, (1, 2, 3), (1,)), 0, 4, 0.5, 1)
+        found = beats.Found(beats.BeatFile("song.wav", 60, (1, 2, 3), (1,)), 0, beats.Music("song.wav"), 0.5, 1)
         with mock.patch("reelskit.project.beats.find", return_value=found):
             self.assertEqual(self.codes("beats", PROJECT), ["beats.music_short", "beats.bars_guessed", "beats.saved"])
         self.assertIn("beats.near", self.codes("check", PROJECT, "--beats"))
@@ -653,6 +689,8 @@ class RealMessagesTests(unittest.TestCase):
         self.assertEqual(self.codes("beats", PROJECT, "--snap", "--yes"), ["beats.moved"])
         self.assertEqual(self.codes("beats", PROJECT, "--snap", "--yes"), ["beats.nothing_to_move"])
         self.write(film=FILM | scenes | {"audio": {"file": "other.wav"}})
+        self.assertEqual(self.codes("beats", PROJECT, "--snap"), ["beats.other_music", "beats.plan_only"])
+        self.write(film=FILM | scenes | {"tracks": [{"file": "song.wav", "role": "music", "at": 1}]})
         self.assertEqual(self.codes("beats", PROJECT, "--snap"), ["beats.other_music", "beats.plan_only"])
         self.write(film=None, motion=MOTION)
         self.assertEqual(self.codes("beats", PROJECT, "--snap"), ["beats.no_scenes"])
@@ -937,6 +975,10 @@ class RealMessagesTests(unittest.TestCase):
         for found, codes in (
             ([meter.SoundLevels(-14, -3, 1.3, moments)], ["loudness.measured", "loudness.peak"]),
             ([meter.SoundLevels(-9, 0.4, None, ())], ["loudness.measured", "loudness.peak_high"]),
+            (
+                [meter.SoundLevels(-20, -2.4, 1.3, ())],
+                ["loudness.measured", "loudness.peak", "loudness.limited"],
+            ),
             (NoSoundTrackError("the file has no sound track: film.mp4"), ["loudness.no_sound"]),
         ):
             with self.subTest(codes=codes), mock.patch("reelskit.cli.loudness.measure", side_effect=found):

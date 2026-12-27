@@ -109,8 +109,11 @@ class ProjectReviewTests(unittest.TestCase):
         self.write("motion.json", {"page": "film/index.html", "duration": 4, "score": "film/score.py"})
         self.assertFalse(self.checks(NoSoundTrackError())["Sound"].ok)
         (self.project / "data" / "motion.json").unlink()
-        self.write_film(scene(), audio={"file": "track.wav"})
-        self.assertFalse(self.checks(NoSoundTrackError())["Sound"].ok)
+        sound = {"file": "track.wav"}
+        for sounds in ({"audio": sound}, {"voice": sound, "music": sound}, {"tracks": [sound | {"role": "effect"}]}):
+            self.write_film(scene(), **sounds)
+            with self.subTest(sounds=sounds.keys()):
+                self.assertFalse(self.checks(NoSoundTrackError())["Sound"].ok)
 
     def test_page_only_counts_the_messages_for_the_author(self) -> None:
         self.write_film(scene(end=4), font="work/clients/private-name/Main.ttf", background="blue")

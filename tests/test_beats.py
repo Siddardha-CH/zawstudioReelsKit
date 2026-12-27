@@ -159,7 +159,7 @@ class BeatFileTests(ProjectTestCase):
         beats.save(self.project, content)
         saved = json.loads(beats.path_of(self.project).read_text(encoding="utf-8"))
         agreed = {"file": "song.mp3", "bpm": 120.0, "beats": [0.5, 1.0], "bars": [0.5]}
-        self.assertEqual(saved, agreed | {"start_s": 2.5})
+        self.assertEqual(saved, agreed | {"start_s": 2.5, "at": 0})
         self.assertEqual(beats.load(self.project), content)
         self.write("beats.json", agreed)
         self.assertIsNone(beats.load(self.project).start_s)
@@ -191,6 +191,22 @@ class BeatFileTests(ProjectTestCase):
                 self.assertEqual(beats.film_music(self.project), music)
         self.write("motion.json", {"page": "film/film.html", "duration": 8, "score": "film/score.py"})
         self.assertEqual(beats.film_music(self.project), Music("film/score.py"))
+
+    def test_music_in_tracks_starts_at_its_own_time(self) -> None:
+        film = {"duration_s": 8, "size": [1080, 1920], "background": "#000000", "font": "Main.ttf"}
+        film["scenes"] = [scene(), scene(start=2.01, end=8, name="menu")]
+        song, bell = {"file": "song.mp3", "role": "music", "start_s": 2}, {"file": "bell.wav", "role": "effect"}
+        for tracks, music in (
+            ([], None),
+            ([bell], None),
+            ([bell, song | {"at": 1.5}, song], Music("song.mp3", 2, 1.5)),
+            ([song | {"at": -1, "scene": "menu"}], Music("song.mp3", 2, 61 / 30 - 1)),
+        ):
+            self.write("film.json", film | {"tracks": tracks})
+            with self.subTest(tracks):
+                self.assertEqual(beats.film_music(self.project), music)
+        self.write("film.json", film | {"audio": {"file": "other.mp3"}, "tracks": [bell]})
+        self.assertEqual(beats.film_music(self.project), Music("other.mp3"))
 
 
 @unittest.skipUnless(HAS_SOUND, "numpy and scipy are not installed")
@@ -247,6 +263,23 @@ class CommandTests(ProjectTestCase):
         self.read.return_value = self.song[: 6 * RATE]
         self.assertIn("[WARN] the music is 2.0 s shorter than the film and does not repeat", self.beats())
         self.assertLess(self.saved().beats[-1], 6.1)
+
+    def test_beats_of_a_later_track_are_seconds_of_the_film(self) -> None:
+        track = {"file": "song.mp3", "role": "music", "at": 1.25}
+        del self.film["audio"]
+        self.write("film.json", self.film | {"tracks": [track]})
+        output = self.beats("--first-bar", "2.3")
+        self.assertIn("music: song.mp3, from 0 to 6.8 s, starts at 1.25 s of the film", output)
+        content = self.saved()
+        self.assertEqual((content.start_s, content.at), (0, 1.25))
+        for beat, second in zip(content.beats[:3], (1.25, 1.75, 2.25), strict=True):
+            self.assertAlmostEqual(beat, second, delta=0.03)
+        self.assertAlmostEqual(content.bars[0], 2.25, delta=0.03)
+        self.assertLess(content.beats[-1], 8)
+        self.assertNotIn("beats.json counts", self.beats("--snap"))
+        self.write("film.json", self.film | {"tracks": [track | {"at": 2}]})
+        moved = "beats.json counts song.mp3 from second 1.25 of the film, but it starts at 2 s: run `reels beats "
+        self.assertIn(moved, self.beats("--snap"))
 
     def test_other_file_is_read_from_its_start(self) -> None:
         self.beats("other.wav")

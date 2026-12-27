@@ -368,6 +368,7 @@ A composition is drawn by [HyperFrames](03-providers.md#hyperframes-optional-tes
 | `audio` | no | your own music or voice, see below; a film without any own sound and without the sound of a clip gets a plain tone |
 | `voice`, `music` | no | a voice with music under it, instead of `audio`, see [below](#a-voice-with-music) |
 | `duck_db` | no | how much the music is lowered while the voice speaks, from 0 to 40 dB, default 12 |
+| `tracks` | no | several sounds that start at their own times, see [below](#several-sounds-at-their-own-times) |
 | `captions` | no | the lines of a `captions.json` shown over the film, see [captions of a text film](#captions-of-a-text-film) |
 | `composition` | no | path to the `index.html` of a HyperFrames project, see [03-providers.md](03-providers.md#hyperframes-optional-tested) |
 
@@ -379,6 +380,7 @@ Colors, fonts, text sizes, `logo` and `fade_s` can also be names from the [brand
 |---|---|---|
 | `start` | | 0 or more, lower than `end` |
 | `end` | | at most `duration_s` |
+| `name` | none | never shown; a [sound in `tracks`](#several-sounds-at-their-own-times) uses it to follow the scene, so two scenes cannot share a name |
 | `text` | | not empty; only a scene with a `clip` can go without it |
 | `texts` | none | several texts instead of `text`, see [position of the texts](#position-of-the-texts) |
 | `size` | 96 | from 16 to 1464 px: smaller text cannot be read on a phone, and a single larger letter does not fit between the margins |
@@ -496,6 +498,51 @@ The limit comes from a listening test with commentary in TV films, whose authors
 For recordings without a picture, WCAG 2.2 asks for 20 dB at its highest level, AAA
 ([success criterion 1.4.7](https://www.w3.org/WAI/WCAG22/Understanding/low-or-no-background-audio.html)). `"duck_db": 18` gives that. Both pages were checked on 2026-12-25.
 
+### Several sounds at their own times
+
+```json
+{
+  "scenes": [
+    { "start": 0, "end": 3, "text": "Fresh bread" },
+    { "name": "menu", "start": 3, "end": 8, "text": "Every day from 7" }
+  ],
+  "tracks": [
+    { "file": "work/assets/music/theme.mp3", "role": "music", "volume": 0.8, "fade_out_s": 1.5 },
+    { "file": "work/assets/music/voice.wav", "role": "voice", "at": 0.5 },
+    { "file": "work/assets/music/whoosh.wav", "role": "effect", "scene": "menu", "at": -0.3 },
+    { "file": "work/assets/music/bell.wav", "role": "effect", "at": 5.5, "volume": 0.6 }
+  ]
+}
+```
+
+| Field | Rule |
+|---|---|
+| `file`, `start_s`, `volume`, `fade_in_s`, `fade_out_s` | as for `audio`, see [above](#your-own-music-or-voice) |
+| `role` | required: `voice`, `music` or `effect` |
+| `at` | the second of the film at which the sound starts, default 0 |
+| `scene` | the `name` of a scene. `at` then counts from the first frame of this scene, and can be below 0 for a sound that starts before it |
+
+A sound with a `scene` moves with it: change `start` of the scene and nothing else. Every file plays once and does not repeat, and one file can be in the list several times.
+`tracks` can be used next to `voice`, `music` and `audio`. These three start with the film, and `audio` counts as music, so it cannot be used together with a voice or music in `tracks`.
+
+- **Balance:** every used part is measured and brought to the loudness of its role, so it does not matter how loud the file was saved. Voices and effects are equally loud.
+  Music is 2 dB below a voice, and equally loud in a film without a voice. `volume` changes only this balance, because the finished mix is brought to the target.
+- **Short sounds:** a click measures much quieter than it sounds, so the peak of an effect also stays at most 14 dB above the loudness of a voice.
+- **Voice:** all voices together lower all music, exactly as in [a voice with music](#a-voice-with-music). Effects and the sound of clips keep their volume.
+- **Peaks:** the limiter takes at most 12 dB from the highest peak of the mix. A film with only a few short clicks therefore stays quieter than its target.
+  `reels render` and `reels loudness` then say that the loud peaks keep it quiet. Add music or a voice, or choose longer sounds. A lower `volume` of every click changes nothing, because it sets only the balance.
+
+`reels check` names the track by its place in the list:
+
+| `reels check` finds | Result |
+|---|---|
+| a missing file, or one without a sound track | `[FAIL]` |
+| a `scene` that no scene has as its `name` | `[FAIL]` with a similar name |
+| a start before the film or after its end, or a `start_s` after the end of the file | `[FAIL]` with the times |
+| a voice or an effect that the end of the film cuts off without a `fade_out_s` | `[WARN]` with the missing seconds |
+| no license in the nearest `manifest.json` | `[WARN]` |
+| no `ffprobe` on the computer | `[WARN]`, because the length of the files was not checked |
+
 ### Your own video clips
 
 A scene can show a video that you recorded, behind its text, boxes and logo:
@@ -526,10 +573,11 @@ Its sound follows its own time stamps, also when the frame rate changes or the m
 The colors are converted to BT.709. [03-providers.md](03-providers.md#ffmpeg-ready-tested) says how this works for HDR recordings.
 
 `volume` works after the loudness target. Every clip with sound is first brought to the target, so recordings made at different distances are equally loud, and then lowered by its `volume`.
-The sound of the clips is mixed with your own `audio`, or with `voice` and `music`, and the whole mix is brought to the target with one gain, which keeps the balance.
-A film in which every sound is quieter than 1 stays quieter, as with `audio`: the loudest `volume` counts, and a voice with music counts as 1.
+The sound of the clips is mixed with your own `audio`, with `voice` and `music` or with `tracks`, and the whole mix is brought to the target with one gain, which keeps the balance.
+A film in which every sound is quieter than 1 stays quieter, as with `audio`: the loudest `volume` counts, and `tracks` or a voice with music count as 1.
 Only the music goes down under the voice. A clip keeps its `volume` there, so give it a low one: 0.2 leaves its sound 14 dB below the voice with music.
-The plain tone plays only when the film has no `audio`, `voice` or `music` and every clip has `volume` 0.
+`reels render` prints `[WARN]` with the scene when the voice speaks over a clip and is less than 10 dB above it. A loud clip in a pause of the voice is fine.
+The plain tone plays only when the film has no `audio`, `voice`, `music` or `tracks` and every clip has `volume` 0.
 A quiet recording is raised together with its noise. The render stops when the used part of a clip with a `volume` above 0 has no sound at all.
 
 | `reels check` finds | Result |
@@ -689,15 +737,14 @@ A sound shorter than 3 seconds has only the first two lines and a note. A file w
 `reels beats <folder>` listens to the music of the film, prints the tempo and saves the beats:
 
 ```json
-{ "file": "work/assets/music/theme.mp3", "bpm": 120.0, "beats": [0.5, 1.0, 1.5, 2.0, 2.5], "bars": [0.5, 2.5], "start_s": 0 }
+{ "file": "work/assets/music/theme.mp3", "bpm": 120.0, "beats": [0.5, 1.0, 1.5, 2.0, 2.5], "bars": [0.5, 2.5], "start_s": 0, "at": 0 }
 ```
 
-`beats` are seconds of the film, so `start_s` of the track is already counted in. `bars` are the first beats of the bars.
-`start_s` only says from which second of the track the beats were counted. A file that you write by hand may leave it out.
-The music is `audio` in `film.json`, or `music` in a film with a voice, or `score` in `motion.json`. For other music name a sound or film file, which counts from its own start: `reels beats <folder> song.mp3`.
-The sound of a video counts from the start of the video, in the beats and in the render, also when it starts later than the picture.
-The command needs the motion packages (`python -m pip install -e ".[motion]"`), also for a text film. Run it again after you change the track or `start_s`.
-`--beats` and `--snap` print `[WARN]` when `film.json` names another file or another `start_s` than `data/beats.json`.
+`beats` are seconds of the film, so `start_s` and `at` of the track are already counted in. `bars` are the first beats of the bars.
+`start_s` only says from which second of the track the beats were counted, and `at` in which second of the film the track starts. A file that you write by hand may leave both out.
+The music is `audio` in `film.json`, or `music` in a film with a voice, or the first music in `tracks`, or `score` in `motion.json`. For other music name a sound or film file, which counts from its own start: `reels beats <folder> song.mp3`.
+The command needs the motion packages (`python -m pip install -e ".[motion]"`), also for a text film. Run it again after you change the track, `start_s` or `at`.
+`--beats` and `--snap` print `[WARN]` when `film.json` names another file, another `start_s` or another start in the film than `data/beats.json`.
 
 - **Confidence** runs from 0 to 1 and says how well the sound repeats from beat to beat. Below 0.35 the command stops, saves nothing and says why,
   for example for speech, noise, silence or less than 5 s of sound. Music under a voice is usually refused too, so name the file with the music alone.
@@ -1015,7 +1062,7 @@ The command reads the finished film `out/<name>.mp4` when it is up to date, and 
 | Part | Finished film is up to date | Finished film is missing or older |
 |---|---|---|
 | sound of `motion.json` | read from the film | composed again from the score |
-| sound of `film.json` | read from the film | made again as in a render: `audio`, or `voice` with the lowered `music`, and the sound of the clips |
+| sound of `film.json` | read from the film | made again as in a render: `audio`, or `voice` with the lowered `music`, `tracks` and the sound of the clips |
 | sound of a composition | read from the film | the command stops and asks for a render |
 | scene changes of `film.json` with scenes | `start` and `end` of the scenes | `start` and `end` of the scenes |
 | scene changes of any other film | cuts found in the film | unknown, `[WARN]`, and hits are not compared |

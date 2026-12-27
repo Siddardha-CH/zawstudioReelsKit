@@ -103,11 +103,10 @@ def _has_planned_sound(project: Path) -> bool:
     path = engine_file(project)
     if path is None:
         return False
-    return (
-        motion.load_spec(path).score is not None
-        if path.name == "motion.json"
-        else film.load_spec(path).audio is not None
-    )
+    if path.name == "motion.json":
+        return motion.load_spec(path).score is not None
+    text = film.load_spec(path)
+    return bool(text.sounds or text.tracks)
 
 
 def _sound(project: Path, path: Path) -> Check:

@@ -18,7 +18,8 @@ The target is **−14 LUFS**, unless `target_lufs` in the film file or in `reel.
 - **Do not measure a preview.** It may have a different soundtrack.
 - **Speeding up a voice:** use the `atempo` filter in ffmpeg. Algorithms such as rubberband can dull the voice.
 - **Effects must not cover speech.** Check intelligibility separately when the user asks for it.
-- **Music must not cover speech.** For a text film with `voice` and `music`, `reels render` prints how far the voice is above the music. After a `[WARN]`, lower the `volume` of `music` or raise `duck_db`.
+- **Music must not cover speech.** For a text film with a voice and music, `reels render` prints how far the voice is above the music. After a `[WARN]`, lower the `volume` of the music or raise `duck_db`.
+- **Short clicks stay quiet.** When the message says that loud peaks keep the film quiet, add music or a voice, or choose longer sounds. A higher `volume` does not help.
 
 ## Measuring
 

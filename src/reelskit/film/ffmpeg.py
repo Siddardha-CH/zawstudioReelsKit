@@ -19,9 +19,10 @@ from reelskit.film import clips
 from reelskit.film.captions import CaptionScene, caption_layers, with_captions
 from reelskit.film.clip_fill import image_file
 from reelskit.film.clips import Part
-from reelskit.film.ducking import film_sound
+from reelskit.film.ducking import VOICE_LUFS, film_sound
 from reelskit.film.soundtrack import Track, mix, tone
 from reelskit.film.spec import FilmSpec, Scene
+from reelskit.film.tracks import film_mix
 
 BOX_WORK = 2
 LOGO_FILE = "logo.png"
@@ -182,6 +183,12 @@ def _collect_inputs(spec: FilmSpec, root: Path, folder: Path, parts: Sequence[Pa
 @contextmanager
 def soundtrack(spec: FilmSpec, root: Path, parts: Sequence[Part]) -> Iterator[Track | None]:
     """Yield the own sound of the film mixed with the sound of the clips. A film without both gets the plain tone."""
+    if spec.tracks:
+        with tempfile.TemporaryDirectory(prefix="reels-tracks-") as temporary:
+            folder = Path(temporary)
+            videos = clips.sound_tracks(parts, spec.fps, VOICE_LUFS, folder)
+            yield film_mix(spec, root, videos, folder)
+        return
     with film_sound(spec, root) as own, tempfile.TemporaryDirectory(prefix="reels-sound-") as temporary:
         folder = Path(temporary)
         if videos := clips.sound_tracks(parts, spec.fps, spec.lufs, folder):

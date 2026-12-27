@@ -94,6 +94,13 @@ MIXED = {name: FILM[name] for name in ("duration_s", "size", "background", "font
     "duck_db": 12,
     "captions": SHOWN,
 }
+TRACKED = MIXED | {
+    "scenes": [{"start": 0.5, "end": 5, "text": "A", "name": "menu"}],
+    "voice": None,
+    "music": None,
+    "duck_db": None,
+    "tracks": [SOUND | {"role": "effect", "at": 0.5}, SOUND | {"role": "music", "scene": "menu", "at": -0.5}],
+}
 COMPOSITION = {"duration_s": 5, "composition": "reel/page.html"}
 TIMELINE = {"parts": [["intro", 1], ["price", 0.5, {"overlap": 0.2, "gap": 0}]]}
 DOCUMENTS: tuple[tuple[str, dict[str, Any]], ...] = (
@@ -101,6 +108,7 @@ DOCUMENTS: tuple[tuple[str, dict[str, Any]], ...] = (
     ("motion.json", MOTION),
     ("film.json", FILM),
     ("film.json", MIXED),
+    ("film.json", TRACKED),
     ("film.json", COMPOSITION),
     ("captions.json", CAPTIONS),
     ("timeline.json", TIMELINE),
@@ -115,6 +123,7 @@ LEFT_TO_REELS_CHECK = re.compile(
     r"|unknown brand|is a \w+, but|has no value|words must hold|the word|has no words|used twice|first part"
     r"|has no (color|font|size|duration) named|only a scene with a clip can go without it"
     r"|the overlap of|overlaps caption|not in the font|must be .+ of the file"
+    r"|no scene has the name|have the same name|before the film|but the film ends at|Only a sound tied to a scene"
 )
 
 
@@ -229,6 +238,7 @@ class AgreementTests(unittest.TestCase):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.enterContext(contextlib.chdir(self.root))
         self.enterContext(mock.patch("reelskit.film.clips._missing_programs", return_value=["ffmpeg"]))
+        self.enterContext(mock.patch("reelskit.film.soundtrack._length", return_value=10_000))
         self.enterContext(mock.patch("reelskit.schema.get_type_hints", functools.cache(get_type_hints)))
         for name in ("reel/page.html", "score.py", "main.ttf", "logo.png", "walk.mp4", "song.wav", "shared/a.txt"):
             touch(self.root / name)

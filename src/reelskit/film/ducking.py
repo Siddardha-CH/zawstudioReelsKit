@@ -15,7 +15,7 @@ from math import log10
 from pathlib import Path
 
 from reelskit.delivery.video_input import sound_input
-from reelskit.film.soundtrack import Track, chosen_part, prepare, to_target
+from reelskit.film.soundtrack import Track, chosen_part, prepare, save_sound, to_target
 from reelskit.film.spec import Audio, FilmSpec
 from reelskit.sound.loudness import SILENCE_LUFS, TRUE_PEAK_DB
 from reelskit.standards import DUCK_ATTACK_S, DUCK_DB, DUCK_MIN_PAUSE_S, DUCK_RELEASE_S, MUSIC_BELOW_VOICE_DB
@@ -79,7 +79,7 @@ def _layer(audio: Audio, root: Path, duration: float, lufs: float) -> Layer:
     return Layer(file, level, f"{filters},volume={level - measured:.2f}dB")
 
 
-def _pauses(voice: Layer, duration: float) -> tuple[Pause, ...]:
+def find_pauses(voice: Layer, duration: float) -> tuple[Pause, ...]:
     """Find the pauses that are long enough for the music to return. Shorter gaps between words do not count.
 
     A pause at an edge of the film reaches beyond it, so the music does not rise or fall there.
@@ -98,7 +98,12 @@ def plan(voice: Audio, music: Audio, root: Path, duration: float, depth: float |
     """Measure both files. The result does not depend on how loud they are, only on their ``volume``."""
     speech = _layer(voice, root, duration, VOICE_LUFS)
     background = _layer(music, root, duration, VOICE_LUFS - MUSIC_BELOW_VOICE_DB)
-    return Mix(speech, background, _pauses(speech, duration), duration, DUCK_DB if depth is None else depth)
+    return under_voice(speech, background, duration, depth)
+
+
+def under_voice(voice: Layer, music: Layer, duration: float, depth: float | None) -> Mix:
+    """Find the pauses of the voice, in which the music returns."""
+    return Mix(voice, music, find_pauses(voice, duration), duration, DUCK_DB if depth is None else depth)
 
 
 def gain_curve(mix: Mix) -> array[int]:
@@ -124,13 +129,28 @@ def _save_curve(mix: Mix, file: Path) -> None:
         handle.writeframes(gain_curve(mix).tobytes())
 
 
+def _lowered(music: Layer, first_input: int) -> str:
+    """Return the filters that apply the curve, the input after the music, to the music."""
+    return (
+        f"[{first_input}:a:0]{music.filters}[music];"
+        f"[{first_input + 1}:a:0]aresample={SAMPLE_RATE},pan=stereo|c0=c0|c1=c0[curve];"
+        "[music][curve]amultiply"
+    )
+
+
+def save_music(mix: Mix, out: Path) -> None:
+    """Save only the music, lowered while the voice speaks."""
+    curve = out.with_name("curve.wav")
+    _save_curve(mix, curve)
+    inputs = [*sound_input(mix.music.file), *sound_input(curve)]
+    save_sound([*inputs, "-filter_complex", _lowered(mix.music, 0), "-t", f"{mix.duration:g}"], out)
+
+
 def _save_mix(mix: Mix, folder: Path) -> Path:
     curve, out = folder / "curve.wav", folder / "mix.wav"
     _save_curve(mix, curve)
     graph = (
-        f"[0:a:0]{mix.voice.filters}[voice];[1:a:0]{mix.music.filters}[music];"
-        f"[2:a:0]aresample={SAMPLE_RATE},pan=stereo|c0=c0|c1=c0[curve];"
-        "[music][curve]amultiply[low];[voice][low]amix=inputs=2:normalize=0[out]"
+        f"[0:a:0]{mix.voice.filters}[voice];{_lowered(mix.music, 1)}[low];[voice][low]amix=inputs=2:normalize=0[out]"
     )
     command = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"]
     for file in (mix.voice.file, mix.music.file, curve):
@@ -175,8 +195,12 @@ def voice_over_music(spec: FilmSpec, root: Path) -> float | None:
     """Return how many dB the voice is above the lowered music while it speaks, or None without both of them."""
     if spec.voice is None or spec.music is None:
         return None
-    mix = plan(spec.voice, spec.music, root, spec.duration_s, spec.duck_db)
+    return distance(plan(spec.voice, spec.music, root, spec.duration_s, spec.duck_db))
+
+
+def distance(mix: Mix) -> float | None:
+    """Return how many dB the voice is above the music under it, or None when no music plays there."""
     pauses = "+".join(f"between(t,{start:g},{end:g})" for start, end in mix.pauses) or "0"
     spoken = f"asetnsamples=480,aselect='not({pauses})',asetpts=N/SR/TB,apad=pad_dur=1"
     voice, music = (_loudness(layer.file, f"{layer.filters},{spoken}") for layer in (mix.voice, mix.music))
-    return voice - music + mix.depth
+    return voice - music + mix.depth if music > SILENCE_LUFS else None

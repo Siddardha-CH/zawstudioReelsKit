@@ -13,7 +13,14 @@ from reelskit import progress
 from reelskit.cli import checks, console, json_data, safe_area, versions
 from reelskit.cli.arguments import Commands, positive
 from reelskit.cli.loop import check_after_render
-from reelskit.cli.loudness import measure_or_explain, print_loudness, print_report, target_of, warn_about_peak
+from reelskit.cli.loudness import (
+    explain_quiet,
+    measure_or_explain,
+    print_loudness,
+    print_report,
+    target_of,
+    warn_about_peak,
+)
 from reelskit.delivery.file_type import require_type
 from reelskit.delivery.output import require_unused
 from reelskit.delivery.picture_check import FROZEN, Part, unexpected_parts
@@ -22,11 +29,12 @@ from reelskit.delivery.settings import Choice, Settings, read_json, resolve
 from reelskit.delivery.timing import Span, choose_span, frame_at, require_moment
 from reelskit.film import sheet
 from reelskit.film import spec as film
+from reelskit.film.clip_voice import loud_clips
 from reelskit.film.clips import read_parts, steadied
-from reelskit.film.ducking import voice_over_music
 from reelskit.film.providers import PROVIDERS, require_provider
 from reelskit.film.soundtrack import has_sound
 from reelskit.film.stabilize import Plan, strength
+from reelskit.film.tracks import voice_over_music
 from reelskit.integrations.events import Event, EventLog
 from reelskit.motion import render as motion_render
 from reelskit.motion import spec as motion
@@ -55,6 +63,7 @@ def _report_loudness(file: Path, target: LoudnessTarget) -> int:
         return 1
     code = print_loudness(sound.integrated, target)
     warn_about_peak(sound, target)
+    explain_quiet(sound, target)
     return code
 
 
@@ -213,6 +222,15 @@ def _report_steady_scenes(spec: film.FilmSpec, root: Path) -> None:
         _report_steady([(part.clip.file, part.plan) for part in parts if part.plan is not None])
 
 
+def _warn_about_loud_clips(spec: film.FilmSpec, root: Path) -> None:
+    for number, decibels in loud_clips(spec, root).items():
+        side = "above" if decibels >= 0 else "below"
+        console.warning(
+            f"voice is {abs(decibels)} dB {side} the clip in scene {number}, it needs at least "
+            f"{MIN_VOICE_OVER_MUSIC_DB:g} dB to be clear: lower the volume of the clip"
+        )
+
+
 def _render_film(args: argparse.Namespace, path: Path, out: Path, settings: Settings) -> LoudnessTarget | None:
     root = Path.cwd()
     spec = film.load_spec(path)
@@ -228,6 +246,7 @@ def _render_film(args: argparse.Namespace, path: Path, out: Path, settings: Sett
     def job() -> Path:
         _report_voice(spec, root)
         _report_steady_scenes(spec, root)
+        _warn_about_loud_clips(spec, root)
         return provider.render(spec, root, out, settings.size, settings.quality, span)
 
     _logged(args, provider.name, settings, span, job)

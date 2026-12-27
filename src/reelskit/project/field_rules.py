@@ -14,7 +14,7 @@ from reelskit.delivery.profiles import AUTO, CONTENT, PLATFORMS, QUALITIES, SIZE
 from reelskit.film.clip_fill import FILLS
 from reelskit.film.layout import ALIGNMENTS, PLACES, TextBlock
 from reelskit.film.providers import PROVIDERS
-from reelskit.film.spec import CLIP_FITS, Audio, Box, Captions, Clip, FilmSpec, Logo, Scene
+from reelskit.film.spec import CLIP_FITS, TRACK_ROLES, Audio, Box, Captions, Clip, FilmSpec, Logo, Scene, SoundTrack
 from reelskit.motion.spec import MotionSpec
 from reelskit.motion.timeline import TimelineFile
 from reelskit.project.captions import Caption, CaptionFile, Word
@@ -156,6 +156,7 @@ FIELDS: dict[type, dict[str, Schema]] = {
             minimum=0,
             maximum=MAX_DUCK_DB,
         ),
+        "tracks": _about("Sounds that start at their own times: voices, music and effects."),
         "composition": _about(f"index.html of a HyperFrames project, {_RUN_FOLDER}.", _ending("html")),
     },
     TextBlock: {
@@ -176,6 +177,7 @@ FIELDS: dict[type, dict[str, Schema]] = {
         "font": _about(f"Font file of this text, {_RUN_FOLDER}, or a brand font. Without it the font of the film."),
     },
     Scene: {
+        "name": _about("Name that a sound uses to follow this scene. It is never shown."),
         "start": _about("Start of the scene in seconds.", minimum=0),
         "end": _about("End of the scene in seconds, later than start.", exclusiveMinimum=0, maximum=MAX_DURATION_S),
         "text": _about(r"Text on the screen. \n starts a new line. Only a scene with a clip can go without it."),
@@ -234,6 +236,11 @@ FIELDS: dict[type, dict[str, Schema]] = {
         "volume": _about("Volume, above 0 and at most 1 (full).", exclusiveMinimum=0, maximum=1),
         "fade_in_s": _about("Seconds from silence to full sound at the start.", minimum=0),
         "fade_out_s": _about("Seconds from full sound to silence at the end.", minimum=0),
+    },
+    SoundTrack: {
+        "role": _about("What the sound is. The music gets quieter under a voice.", enum=list(TRACK_ROLES)),
+        "at": _about("Second of the film when the sound starts, or seconds after the start of scene."),
+        "scene": _about("Name of the scene that the sound follows. Then at counts from its start."),
     },
     Captions: {
         "file": _about(f"captions.json of the project, {_RUN_FOLDER}.", _ending("json")),

@@ -168,6 +168,7 @@ CATALOGUE = (
     ("composition.no_picture", r"^the composition has no picture at "),
     ("scene.time", rf"^({_FIELD})?scene '.*': start must be lower than end$"),
     ("scene.after_film", rf"^{_FILE}scene \d+ ends after the film \("),
+    ("scene.name", rf"^{_FILE}scenes \d+( and \d+)+ have the same name '.*', give each scene its own$"),
     ("scene.empty", rf"^({_FIELD})?text cannot be empty(, only a scene with a clip can go without it)?$"),
     ("scene.text_time", rf"^({_FIELD})?text \d+: start is \S+, it must be from .+, the time of the scene$"),
     ("scene.unused_fields", rf"^({_FIELD})?[\w, ]+: not used with texts, each of the texts has its own$"),
@@ -204,17 +205,38 @@ CATALOGUE = (
     ("logo.size", rf"^{_FILE}scene \d+: logo w is "),
     ("logo.outside", rf"^{_FILE}the logo in scene \d+ leaves the frame: "),
     ("logo.unreadable", r"^cannot read the logo "),
-    ("audio.missing", rf"^{_FILE}missing (audio|voice|music) file: "),
+    ("audio.missing", rf"^{_FILE}(track \d+: )?missing (audio|voice|music|effect) file: "),
     ("audio.license", r" has no license in an asset manifest, run `reels assets scan` and fill in its license$"),
-    ("audio.volume", rf"^{_FILE}((audio|voice|music): )?volume must be above 0 and at most 1$"),
+    ("audio.volume", rf"^{_FILE}((audio|voice|music|tracks item \d+): )?volume must be above 0 and at most 1$"),
     (
         "audio.time",
         (
-            rf"^({_FILE}((audio|voice|music): )?start_s, fade_in_s and fade_out_s cannot be negative$"
-            r"|audio starts at )"
+            rf"^({_FILE}((audio|voice|music|tracks item \d+): )?start_s, fade_in_s and fade_out_s cannot be negative$"
+            rf"|audio starts at |{_FILE}track \d+: start_s is )"
         ),
     ),
-    ("audio.fades", rf"^{_FILE}(audio|voice|music): the fades are longer than the film$"),
+    (
+        "audio.fades",
+        rf"^{_FILE}((audio|voice|music): the fades are longer than the|track \d+: the fades .+ the rest of the) film$",
+    ),
+    ("audio.role", rf"^({_FIELD})?role must be voice, music or effect, not '.*'$"),
+    ("audio.scene", rf"^{_FILE}track \d+: no scene has the name '.*', (did you mean|the names are:|add) .+$"),
+    (
+        "audio.start",
+        (
+            rf"^({_FILE}track \d+: starts (\S+ s before the film, raise at to \S+ or more"
+            r"|at \S+ s, but the film ends at \S+ s, choose a lower at)"
+            rf"|({_FIELD})?at is \S+, it must be 0 or more\. Only a sound tied to a scene can start before it)$"
+        ),
+    ),
+    (
+        "audio.cut",
+        rf"^{_FILE}track \d+: the film ends \S+ s before the end of .+, start it earlier, or add fade_out_s$",
+    ),
+    (
+        "audio.not_checked",
+        rf"^{_FILE}ffprobe not found in PATH, so the length of the files in tracks was not checked$",
+    ),
     ("audio.together", rf"^{_FILE}audio cannot be used together with voice or music: .+$"),
     (
         "audio.ducking",
@@ -226,11 +248,12 @@ CATALOGUE = (
     (
         "audio.voice_level",
         (
-            r"^voice is \d+ dB (above|below) the music(, it needs at least \S+ dB to be clear: lower the volume "
-            r"of music or raise duck_db in film\.json)?$"
+            r"^voice is \d+ dB (above|below) the (music|clip in scene \d+)"
+            r"(, it needs at least \S+ dB to be clear: lower the volume of (music or raise duck_db in film\.json"
+            r"|the clip))?$"
         ),
     ),
-    ("audio.unreadable", r"^cannot read (any sound from|the length of) "),
+    ("audio.unreadable", rf"^({_FILE}track \d+: )?cannot read (any sound from|the length of) "),
     ("audio.silent", r"(^the chosen part of .+ is silent| has no sound after second \S+)$"),
     ("footage.skipped", r" is left out of the recommendation: "),
     ("footage.unusable", r"^no clip can be used, "),
@@ -342,6 +365,13 @@ CATALOGUE = (
             r"it again: lower its loudest moments.*$"
         ),
     ),
+    (
+        "loudness.limited",
+        (
+            r"^the peaks are already at \S+ dB, so the film cannot be louder: add music or a voice, or, when "
+            r"other sounds play too, lower the volume of the sharpest ones, such as clicks$"
+        ),
+    ),
     ("loudness.too_short", r"^the sound track is shorter than \S+ seconds, too short to measure: "),
     ("loudness.silent", r"^the sound track is silent: "),
     ("loudness.no_sound", r"^the file has no sound track: "),
@@ -415,7 +445,8 @@ CATALOGUE = (
         "beats.other_music",
         (
             r"^beats\.json (is made from .+, but the film plays .+"
-            r"|counts .+, but the film plays it from \S+ s): run `reels beats .+` to use the music of the film$"
+            r"|counts .+, but (the film plays it from|it starts at) \S+ s)"
+            r": run `reels beats .+` to use the music of the film$"
         ),
     ),
     ("beats.near", r"^\d+ of \d+ scene changes are within one frame of a beat at \d+ fps$"),

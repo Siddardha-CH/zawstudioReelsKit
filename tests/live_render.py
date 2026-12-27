@@ -1283,6 +1283,36 @@ class TextFilmTests(PaletteTestCase):
         sounds = {"voice": {"file": "voice.wav"}, "music": {"file": "music.mp3"}}
         self.write("work/projects/text/data/film.json", self.film | {"duration_s": 8} | sounds | changes)
 
+    def test_voice_music_and_ten_effects_play_at_their_own_times(self) -> None:
+        tones = (700, 1000, 1400, 2000, 4200, 5600, 7000, 8500, 10000, 12000)
+        for tone in tones:
+            self.track(f"{tone}.wav", "atrim=end=0.1", seconds=1, frequency=tone)
+        self.track("voice.wav", "anull", seconds=2, frequency=300)
+        self.track("music.mp3", "anull", frequency=3000)
+        self.film["scenes"][1]["name"] = "second"
+        starts = {tone: 0.1 + number * 0.37 for number, tone in enumerate(tones)}
+        tracks = [{"file": f"{tone}.wav", "role": "effect", "at": at} for tone, at in starts.items()]
+        tracks[7] |= {"scene": "second", "at": -0.2}
+        tracks += [{"file": "voice.wav", "role": "voice", "at": 1.5}, {"file": "music.mp3", "role": "music"}]
+        for change in (2, 2.6):
+            self.film["scenes"][0]["end"] = self.film["scenes"][1]["start"] = change
+            self.write("work/projects/text/data/film.json", self.film | {"tracks": tracks})
+            output = self.reels("render", self.project, "--quality", "draft", "--size", "720p")
+            self.assertIn("[OK] voice is 14 dB above the music", output)
+            self.assertRegex(output, r"\[OK\] loudness .*target -14")
+            for tone, start in (starts | {8500: change - 0.2, 300: 1.5}).items():
+                with self.subTest(scene_starts=change, tone=tone):
+                    levels = self.tone_levels(tone)
+                    heard = [step / 100 for step, level in enumerate(levels) if level > max(levels) - 12]
+                    self.assertAlmostEqual(heard[0], start, delta=0.02)
+                    self.assertAlmostEqual(len(heard) / 100, 2 if tone == 300 else 0.1, delta=0.03)
+            music = self.tone_levels(3000)
+            self.assertAlmostEqual(music[60] - music[250], 12, delta=0.5)
+
+    def tone_levels(self, tone: int) -> list[float]:
+        band = ",".join([f"bandpass=f={tone}:width_type=q:w=6"] * 3)
+        return sound_levels(self.project / "out/text.mp4", band)
+
     def test_scene_changes_land_on_the_beats_of_the_music(self) -> None:
         clicks = "aevalsrc='0.5*sin(5500*t)*exp(-12*mod(t+0.4,0.6))':duration=12"
         run("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", clicks, self.write("song.wav", ""))
@@ -1693,6 +1723,12 @@ class ClipTests(LiveTestCase):
                 for start in (0.3, 2.5)
             )
             self.assertAlmostEqual(before - under, lowered, delta=0.5, msg=f"{tone} Hz")
+        pause = {"start": 0, "end": 1.5, "clip": {"file": clip, "volume": 1}}
+        speech = {"start": 1.5, "end": 4, "clip": {"file": clip, "from_s": 1.5, "volume": 0.5}}
+        self.film(pause, speech, voice=sounds["voice"])
+        output, _ = self.render("--from", "0", "--to", "0.5", *self.DRAFT)
+        self.assertIn("[WARN] voice is 6 dB above the clip in scene 2, it needs at least 10 dB", output)
+        self.assertNotIn("scene 1", output)
 
     def test_sound_made_for_the_picture_is_the_sound_of_the_render(self) -> None:
         clip = self.talk("bell.mp4", "sine=frequency=8000:duration=4,volume=0:enable='lt(t,3)'")

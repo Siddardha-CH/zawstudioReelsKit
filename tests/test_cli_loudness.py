@@ -75,6 +75,21 @@ class LoudnessReportTests(unittest.TestCase):
             with self.subTest(integrated=integrated):
                 self.assertIn(advice, self.report(SoundLevels(integrated, -0.3, 3, MOMENTS))[2])
 
+    def test_film_that_its_peaks_keep_quiet_is_explained(self) -> None:
+        advice = (
+            "[WARN] the peaks are already at -2.6 dB, so the film cannot be louder: add music or a voice, or, when "
+            "other sounds play too, lower the volume of the sharpest ones, such as clicks\n"
+        )
+        for integrated, peak, explained in (
+            (-19, -2.6, True),
+            (-14.5, -2.6, False),
+            (-19, -8, False),
+            (-9, -2.6, False),
+        ):
+            with self.subTest(integrated=integrated, peak=peak):
+                warnings = self.report(SoundLevels(integrated, peak, 3, MOMENTS))[2]
+                self.assertEqual(advice in warnings, explained)
+
     def test_only_the_integrated_loudness_decides_about_the_exit_code(self) -> None:
         for integrated, target, code in ((-16, -14, 1), (-16, -16, 0), (-14.96, -14, 0), (-15.04, -14, 1)):
             with self.subTest(integrated=integrated, target=target):

@@ -18,6 +18,8 @@ from reelskit.sound.meter import (
 )
 from reelskit.sound.target import CHOICE, LoudnessTarget, target_problems
 
+NEAR_PEAK_DB = 2.0
+
 
 def target_of(file: Path, choice: float | None) -> LoudnessTarget:
     """Return the target given on the command line, or the one of the project that made the file."""
@@ -68,6 +70,16 @@ def warn_about_peak(sound: SoundLevels, target: LoudnessTarget) -> bool:
     return True
 
 
+def explain_quiet(sound: SoundLevels, target: LoudnessTarget) -> None:
+    """Say why a film stays below its target although nothing is wrong with the render."""
+    if sound.integrated > target.lufs or target.met_by(sound.integrated) or sound.peak < TRUE_PEAK_DB - NEAR_PEAK_DB:
+        return
+    console.warning(
+        f"the peaks are already at {sound.peak:.1f} dB, so the film cannot be louder: add music or a voice, or, when "
+        "other sounds play too, lower the volume of the sharpest ones, such as clicks"
+    )
+
+
 def print_report(file: Path, target: LoudnessTarget) -> int:
     """Print every level of a finished file. Only the integrated loudness decides about the exit code."""
     console.provide(file=file)
@@ -78,6 +90,7 @@ def print_report(file: Path, target: LoudnessTarget) -> int:
     if not warn_about_peak(sound, target):
         meaning = "the highest point of the sound wave, also between two samples"
         console.success(f"true peak {sound.peak:.1f} dB (limit {TRUE_PEAK_DB:g}): {meaning}")
+    explain_quiet(sound, target)
     values = {"loudness_range_lu": sound.spread, "moments": sound.moments}
     console.show("\n".join(describe_changes(sound)), **values)
     return code

@@ -35,6 +35,9 @@ def _saved_beats(project_dir: Path) -> tuple[float, ...]:
     elif content.start_s not in (None, music.start_s):
         moved = f"counts {music.file} from {content.start_s:g} s, but the film plays it from {music.start_s:g} s"
         console.warning(f"{beats.FILE_NAME} {moved}: {advice}")
+    elif content.at != music.at:
+        moved = f"counts {music.file} from second {content.at:g} of the film, but it starts at {music.at:g} s"
+        console.warning(f"{beats.FILE_NAME} {moved}: {advice}")
     return content.beats
 
 
@@ -104,9 +107,11 @@ def _snap(project_dir: Path, spec: FilmSpec, limit: float, confirmed: bool) -> i
 def _find(args: argparse.Namespace) -> None:
     per_bar = args.beats_per_bar or beats.BEATS_PER_BAR
     found = beats.find(args.project_dir, args.file, args.first_bar, per_bar)
-    content, end = found.content, found.start_s + found.seconds
-    music = {"file": content.file, "from_s": found.start_s, "to_s": end}
-    console.show(f"music: {content.file}, from {found.start_s:g} to {end:g} s", music=music)
+    content, played = found.content, found.music
+    end = played.start_s + found.seconds
+    music = {"file": content.file, "from_s": played.start_s, "to_s": end, "at_s": played.at}
+    start = f", starts at {played.at:g} s of the film" if played.at else ""
+    console.show(f"music: {content.file}, from {played.start_s:g} to {end:g} s{start}", music=music)
     tempo = f"tempo: {content.bpm:.1f} BPM, confidence {found.confidence:.2f} on a scale from 0 to 1"
     console.show(tempo, tempo_bpm=content.bpm, confidence=found.confidence)
     console.provide(beats=content.beats, bars=content.bars)
