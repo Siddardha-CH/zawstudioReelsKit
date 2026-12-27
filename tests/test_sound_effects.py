@@ -4,6 +4,7 @@ import unittest
 import warnings
 from typing import TYPE_CHECKING
 
+from reelskit.sound import library
 from reelskit.sound.cues import Cue
 from support import ROOT
 
@@ -39,6 +40,13 @@ class EffectTests(unittest.TestCase):
         """Return the middle of the loudest 50 ms."""
         window = np.ones(RATE // 20)
         return float(np.convolve((sound**2).sum(axis=1), window, "same").argmax()) / RATE
+
+    def test_effects_of_the_library_are_heard_at_their_cue(self) -> None:
+        for name in library.EFFECTS.keys() - EFFECTS.keys():
+            sound = self.play(Cue(2, name))
+            heard = float(np.abs(sound).max(axis=1).nonzero()[0][0]) / RATE
+            with self.subTest(name):
+                self.assertAlmostEqual(self.loudest(sound) if name in library.SWELLING else heard, 2, delta=0.06)
 
     def test_every_effect_is_heard_at_its_cue(self) -> None:
         for name in EFFECTS:
@@ -83,13 +91,17 @@ class EffectTests(unittest.TestCase):
         )
         self.assertEqual(
             self.warnings_of("Kick"),
-            ["no effect has the name 'Kick', so its cue at 1 s is not heard, did you mean 'kick' or 'click'?"],
+            [
+                "no effect has the name 'Kick', so its cue at 1 s is not heard, "
+                "did you mean 'kick' or 'tick' or 'click'?"
+            ],
         )
         self.assertEqual(
             self.warnings_of("trumpet"),
             [
                 "no effect has the name 'trumpet', so its cue at 1 s is not heard, the names are: "
-                "bell, boom, clap, click, crash, hat, kick, pluck, riser, whoosh, zap"
+                "bell, boom, camera, clap, click, crash, error, glitch, hat, hit, kick, notification, paper, pluck, "
+                "pop, rise, riser, sparkle, success, swipe, tick, typing, whoosh, zap"
             ],
         )
 

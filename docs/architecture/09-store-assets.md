@@ -11,6 +11,7 @@ work/
     data/              reel.json, motion.json
     film/              scenes, animation, music
     assets/            images used only by this reel
+    assets/sfx/kit/    built-in sound effects with their own manifest.json
     video/             source footage
     out/               finished films, their versions and previews
     .cache/            pictures of video clips, only during a render
@@ -210,6 +211,7 @@ The command knows the licenses below in their common spellings, for example `CC 
 | [CC0](https://creativecommons.org/publicdomain/zero/1.0/), [public domain](https://creativecommons.org/publicdomain/mark/1.0/) | no | yes | yes | lists the file |
 | [SIL Open Font License](https://openfontlicense.org/ofl-faq/) in a film | no | yes | yes | lists the file |
 | `own work` | no | yes | yes | lists the file |
+| `MIT (ZAWStudio Reels Kit)`, written by [`reels sfx add`](02-pipeline.md#built-in-sound-effects) | no | yes | yes | lists the file |
 | any other text | not known | not known | not known | lists the file and asks you to read the license; names it in the post when `author` is filled in |
 
 - **NonCommercial (NC)** always gives a warning, because the project files do not say whether a film is commercial.

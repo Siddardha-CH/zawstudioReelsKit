@@ -1,6 +1,6 @@
 import unittest
 
-from reelskit.project.licenses import LICENSES, VERSIONS, read_license
+from reelskit.project.licenses import KIT_LICENSE, LICENSES, VERSIONS, read_license
 
 CC = "https://creativecommons.org"
 
@@ -59,6 +59,7 @@ class LicenseTests(unittest.TestCase):
         ofl = ("OFL", "OFL-1.1", "SIL Open Font License 1.1", "SIL OFL 1.1", "Open Font Licence")
         self.assert_license("SIL Open Font License 1.1", font, *ofl)
         self.assert_license("own work", "", "own work", "Own", "my own work, all rights reserved")
+        self.assert_license(KIT_LICENSE, "https://opensource.org/license/mit", KIT_LICENSE)
 
     def test_other_texts_are_unknown_and_kept(self) -> None:
         texts = (

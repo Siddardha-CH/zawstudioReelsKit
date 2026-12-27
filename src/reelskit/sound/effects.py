@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from reelskit.sound import synth
+from reelskit.sound import library, recipes, synth
 from reelskit.sound.cues import Cue, moments, warn
 from reelskit.sound.mix import Bus, as_stereo, loudness
 from reelskit.standards import EFFECT_PEAK_OVER_VOICE_DB
@@ -42,6 +42,15 @@ EFFECTS = {
     "whoosh": Effect(lambda random: synth.whoosh(random, WHOOSH_S, WHOOSH_PEAK), WHOOSH_S * WHOOSH_PEAK),
     "zap": Effect(lambda _: synth.zap()),
 }
+NAMES = tuple(sorted(EFFECTS.keys() | library.EFFECTS.keys()))
+
+
+def find_effect(name: str) -> Effect:
+    """Return an effect of this module, or one of ``reels sfx``, which is loudest at its cue when it swells."""
+    if name in EFFECTS:
+        return EFFECTS[name]
+    sound = recipes.effect(name)
+    return Effect(lambda _: sound, recipes.loudest(sound) if name in library.SWELLING else 0)
 
 
 def _levelled(effect: Effect) -> synth.Audio:
@@ -56,8 +65,8 @@ def _levelled(effect: Effect) -> synth.Audio:
 
 
 def _warn_about_unknown(name: str, cues: Sequence[Cue]) -> None:
-    similar = " or ".join(f"'{match}'" for match in difflib.get_close_matches(name.lower(), EFFECTS))
-    hint = f"did you mean {similar}?" if similar else f"the names are: {', '.join(EFFECTS)}"
+    similar = " or ".join(f"'{match}'" for match in difflib.get_close_matches(name.lower(), NAMES))
+    hint = f"did you mean {similar}?" if similar else f"the names are: {', '.join(NAMES)}"
     warn(f"no effect has the name '{name}', so its cue at {moments(cues)} is not heard, {hint}")
 
 
@@ -67,9 +76,10 @@ def play(bus: Bus, cues: Iterable[Cue], gain: float = 1) -> None:
     for cue in cues:
         by_name.setdefault(cue.sound, []).append(cue)
     for name, group in by_name.items():
-        if name not in EFFECTS:
+        if name not in NAMES:
             _warn_about_unknown(name, group)
             continue
-        sound = _levelled(EFFECTS[name])
+        effect = find_effect(name)
+        sound = _levelled(effect)
         for cue in group:
-            bus.add(sound, cue.at - EFFECTS[name].lead, gain * cue.strength)
+            bus.add(sound, cue.at - effect.lead, gain * cue.strength)

@@ -30,7 +30,7 @@ from reelskit.integrations.events import Event, EventLog
 from reelskit.motion import safe_area
 from reelskit.motion.camera import MotionError
 from reelskit.motion.score import load_score
-from reelskit.project import beats, workspace
+from reelskit.project import beats, sfx, workspace
 from reelskit.project.timeline import Beats, Timeline
 from reelskit.sound import meter
 from reelskit.sound.levels import Hit, Levels
@@ -836,6 +836,33 @@ class RealMessagesTests(unittest.TestCase):
             ):
                 self.assertEqual(self.codes("wave", PROJECT), codes)
         self.assertEqual(self.codes("wave", PROJECT, "--out", "wave.jpg"), ["output.file_type"])
+
+    def test_sfx(self) -> None:
+        self.write(film=FILM)
+        saved = sfx.SavedEffect("whoosh", 1, PROJECT / "assets/sfx/kit/whoosh-1.wav", 0.77, 0.53)
+        self.assertEqual(self.codes("sfx", "add", "woosh", PROJECT), ["name.unknown"])
+        self.assertEqual(self.codes("sfx", "add", "whoosh", "none"), ["project.missing"])
+        with mock.patch("reelskit.project.sfx.add", return_value=saved):
+            self.assertEqual(self.codes("sfx", "add", "whoosh", PROJECT), ["file.saved", "sfx.start", "sfx.film_line"])
+        other = FileExistsError(
+            "click-1.wav is another file and stays as it is, choose another --seed or rename that file"
+        )
+        with mock.patch("reelskit.project.sfx.add", side_effect=other):
+            self.assertEqual(self.codes("sfx", "add", "click", PROJECT), ["sfx.other_file"])
+        self.write(film=None, motion=MOTION)
+        with mock.patch("reelskit.project.sfx.add", return_value=saved):
+            self.assertIn("sfx.film_line", self.codes("sfx", "add", "whoosh", PROJECT))
+        with mock.patch("shutil.which", return_value=None):
+            self.assertEqual(self.codes("sfx", "play", "click"), ["sfx.no_player"])
+        for code, codes in ((0, ["sfx.played"]), (1, ["program.failed"])):
+            result = subprocess.CompletedProcess([], code, b"", b"no sound card")
+            with (
+                self.subTest(codes=codes),
+                mock.patch("shutil.which", return_value="ffplay"),
+                mock.patch("reelskit.project.sfx.write", return_value=saved),
+                mock.patch("subprocess.run", return_value=result),
+            ):
+                self.assertEqual(self.codes("sfx", "play", "click"), codes)
 
     def test_preview_image(self) -> None:
         self.replace_ffmpeg()

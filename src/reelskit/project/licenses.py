@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass, replace
 
 OWN_WORK = "own work"
+KIT_LICENSE = "MIT (ZAWStudio Reels Kit)"
 _CREATIVE_COMMONS = "https://creativecommons.org"
 
 
@@ -48,6 +49,7 @@ LICENSES = {
         License("public domain"),
         License("SIL Open Font License 1.1", "https://openfontlicense.org/open-font-license-official-text/"),
         License(OWN_WORK),
+        License(KIT_LICENSE, "https://opensource.org/license/mit"),
     )
 }
 VERSIONS = ("1.0", "2.0", "2.5", "3.0", "4.0")
@@ -70,6 +72,7 @@ _OTHERS = {
     r"^(?!.*\bno[nt](?:\W+\w+){0,2}\W+public\b).*\bpublic\W?domain\b": "public domain",
     r"\bofl\b|\bopen font licen[cs]e\b": "SIL Open Font License 1.1",
     r"^(?:my |our )?own(?: work\b.*)?$": OWN_WORK,
+    r"^mit \(zawstudio reels kit\)$": KIT_LICENSE,
 }
 
 

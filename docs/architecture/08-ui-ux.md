@@ -155,6 +155,8 @@ reels check work/projects/my-film --json
 | `loop` | `loop` with `film`, `smooth`, and the results for `picture` and `sound` |
 | `loudness` | `file`, `loudness_lufs`, `target_lufs`, `target_source`, `tolerance_lu`, `true_peak_db`, `loudness_range_lu`, and `moments` with `start` and `lufs` |
 | `wave` | `sound_source`, `scene_changes`, `change_source`, and `places` with `start`, `end`, `label` and `reason` |
+| `sfx list` | `effects` with `name` and `moment` |
+| `sfx add` | `effects` with `name`, `seed`, `file`, `length_s` and `loudest_s`, the time of its loudest part after its start |
 | `beats` | `music` with `file`, `from_s`, `to_s` and `at_s`, `tempo_bpm`, `confidence`, `beats`, `bars`; `--snap` gives `plan` with `second`, `new_second`, `change`, `frames` and `obstacle`, and the others only when it finds the beats itself |
 | `credits` | `post` with the text for the post, and `credits` with `file`, `license`, `title`, `kind`, `author` and `source` |
 | `theme import` | `tokens` with `name`, `type`, `variable`, `value` and `file` |
@@ -392,6 +394,11 @@ A new command needs no code for this, because every message that it prints with 
 | `wave.no_changes` | `` scene changes are unknown, because my-film.mp4 is missing: render the film with `reels render` to compare the hits with them `` |
 | `wave.no_sound` | `the film has no sound to show: motion.json has no score, a Python file with compose(), and the page has no cue()` |
 | `wave.no_font` | `no font for the labels of the picture was found, install DejaVu Sans and try again` |
+| `sfx.played` | `played click, seed 2` |
+| `sfx.no_player` | `` no program that plays sound was found: install ffmpeg with ffplay, or save the effect with `reels sfx add` and open the file `` |
+| `sfx.other_file` | `work/projects/my-film/assets/sfx/kit/click-1.wav is another file and stays as it is, choose another --seed or rename that file` |
+| `sfx.start` | `whoosh-1 is loudest 0.53 s after its start, so start it 0.53 s before its moment` |
+| `sfx.film_line` | `In film.json: "tracks": [{"file": "work/projects/my-film/assets/sfx/kit/click-1.wav", "role": "effect", "scene": "name of the scene", "at": 0}]` |
 | `image.source` | `Source: a new draft of 0 to 3 s, because the finished film my-film.mp4 does not exist` |
 | `image.no_encoder` | `this ffmpeg has no libwebp_anim encoder, so it cannot save WebP: use --format gif or --format apng, or install an ffmpeg build that has it` |
 | `image.setting` | `--fps 60 is too high: choose 30 or less, as in the film` |

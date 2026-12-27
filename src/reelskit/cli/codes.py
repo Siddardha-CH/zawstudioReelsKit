@@ -45,7 +45,10 @@ CATALOGUE = (
     ("program.missing", r"^\w+( and \w+)? (was )?not found in PATH"),
     (
         "program.failed",
-        r"^((ffmpeg|ffprobe|hyperframes) failed(: |$)|ffmpeg cannot (make the small film|mix the voice) .+: ).*$",
+        (
+            r"^((ffmpeg|ffprobe|ffplay|afplay|paplay|aplay|hyperframes) failed(: |$)"
+            r"|ffmpeg cannot (make the small film|mix the voice) .+: ).*$"
+        ),
     ),
     ("cue.unknown", r"^no effect has the name '.*', so its cue at .+ is not heard, .+$"),
     ("cue.outside", r"^the cue '.*' at \S+ s comes after the end of the film \(\S+ s\)$"),
@@ -74,7 +77,7 @@ CATALOGUE = (
     (
         "name.unknown",
         (
-            rf"^({_FIELD})?unknown (content|platform|quality|resolution|size|provider|agent|align"
+            rf"^({_FIELD})?unknown (content|platform|quality|resolution|size|provider|agent|align|effect"
             r"|place) '.*'(\. Available: |, use one of: ).+$"
         ),
     ),
@@ -480,6 +483,11 @@ CATALOGUE = (
         ),
     ),
     ("wave.no_font", r"^no font for the labels of the picture was found, "),
+    ("sfx.played", r"^played \w+, seed \d+$"),
+    ("sfx.no_player", r"^no program that plays sound was found: "),
+    ("sfx.other_file", r" is another file and stays as it is, choose another --seed or rename that file$"),
+    ("sfx.start", r"^\w+-\d+ is loudest \S+ s after its start, .+$"),
+    ("sfx.film_line", r"^(In film\.json: \"tracks\": \[.+\]|An animated film plays effects from its score\.py: .+)$"),
     ("image.source", r"^Source: (a new draft of \S+ to \S+ s, because .+|\S+ to \S+ s of .+)$"),
     (
         "image.no_encoder",

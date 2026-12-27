@@ -37,6 +37,9 @@ flowchart LR
 | `reels notes <folder> notes.json` | review | checks and prints the notes that a client saved on that page |
 | `reels loudness <file>` | sound | measures loudness, true peak and loudness range, and names the loudest and quietest moments, see [Loudness report](#loudness-report) |
 | `reels wave <folder>` | sound | saves the sound with scene changes, captions, beats and places to check as `out/wave.png` |
+| `reels sfx list` | sound | lists the [built-in sound effects](#built-in-sound-effects) and the moments that they fit |
+| `reels sfx play <name>` | sound | plays an effect on this computer; `--seed 1 2 3` plays three variants of it |
+| `reels sfx add <name> <folder>` | sound | saves an effect as WAV with its license to `assets/sfx/kit/` of the project |
 | `reels flashing <file or folder>` | review | searches a finished film for [dangerous flashing](08-ui-ux.md#flashing-light) and saves frames of it; `--soften` offers a copy with weaker flashes |
 | `reels skills list` | agents | shows the skills and header problems |
 | `reels skills sync --agent claude-code` | agents | copies the skills to `.claude/skills/` |
@@ -545,6 +548,43 @@ A sound with a `scene` moves with it: change `start` of the scene and nothing el
 | a voice or an effect that the end of the film cuts off without a `fade_out_s` | `[WARN]` with the missing seconds |
 | no license in the nearest `manifest.json` | `[WARN]` |
 | no `ffprobe` on the computer | `[WARN]`, because the length of the files was not checked |
+
+### Built-in sound effects
+
+The kit makes 20 effects itself, from the same synthesizer that `score.py` uses. There are no recordings in them, and nothing is downloaded.
+They need the motion packages (`python -m pip install -e ".[motion]"`), also for a text film. `reels sfx list` works without them.
+
+```text
+> reels sfx add whoosh work/projects/shop --seed 1 2
+[OK] saved whoosh, seed 1, 0.77 s: work/projects/shop/assets/sfx/kit/whoosh-1.wav
+[OK] saved whoosh, seed 2, 0.68 s: work/projects/shop/assets/sfx/kit/whoosh-2.wav
+whoosh-1 is loudest 0.53 s after its start, so start it 0.53 s before its moment
+whoosh-2 is loudest 0.49 s after its start, so start it 0.49 s before its moment
+In film.json: "tracks": [{"file": "work/projects/shop/assets/sfx/kit/whoosh-1.wav", "role": "effect", "scene": "name of the scene", "at": -0.53}]
+```
+
+- **Variants:** every `--seed` is another variant of the same effect, so a click that comes back ten times does not sound like a copy. Without it the seed is 1.
+- **The same name and seed give the same sound**, on condition that the versions of NumPy and SciPy are the same. The film plays the saved file, so an update of the kit does not change it.
+- **Start:** `whoosh`, `swipe` and `rise` get louder first, and the command says how long. All other effects start at their moment.
+  The moment of these three must be at least that long after the start of the film, about half a second for `whoosh` and 1.5 seconds for `rise`.
+- **Your files are safe:** when `assets/sfx/kit/` holds another file with this name, the command stops and keeps it. Running the same command again changes nothing.
+- **License:** the folder `kit` gets its own `manifest.json`, so `reels check` and `reels credits` know the effects. They are covered by the MIT license of the kit and need no credit in the post.
+  Save sounds of other people outside this folder, for example in `assets/sfx/`: their entries in another manifest stay valid there.
+- **Playing** needs `ffplay` from the FFmpeg project, or `afplay`, `paplay` or `aplay` of the system.
+
+A text film plays the saved file through `tracks`. An animated film makes the same sound in its `score.py`:
+
+```python
+from reelskit.sound.mix import Bus, master
+from reelskit.sound.recipes import effect
+
+
+def compose():
+    track = Bus(4)
+    track.add(effect("whoosh"), at=0.67)
+    track.add(effect("click", seed=2), at=2.5)
+    return master(track.data)
+```
 
 ### Your own video clips
 
@@ -1071,8 +1111,10 @@ When `motion.json` has no `score`, the cues are played with these built-in effec
 | `whoosh` | air of a fast movement, 0.7 s | around the cue, it is loudest there |
 | `zap` | falling electric tone | from the cue |
 
+The other names of [`reels sfx list`](#built-in-sound-effects) work too, such as `pop`, `camera` and `success`. A `swipe` and a `rise` are loudest at their cue.
+
 The effects are equally loud at the same `strength`, only very short ones stay a little quieter. The same name always gives the same sound.
-A name that is not in the table gives a warning with similar names, and the film is made without that sound:
+Any other name gives a warning with similar names, and the film is made without that sound:
 
 ```
 [WARN] no effect has the name 'woosh', so its cue at 1.2 s is not heard, did you mean 'whoosh'?
