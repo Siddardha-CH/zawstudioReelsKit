@@ -3,7 +3,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from reelskit.cli import console, json_data
+from reelskit.cli import console, json_data, ratio
 from reelskit.cli.arguments import Commands
 from reelskit.delivery.profiles import CONTENT, PLATFORMS, QUALITIES, SIZES
 from reelskit.delivery.settings import Choice, recommend, resolve
@@ -13,10 +13,11 @@ def _recommend(args: argparse.Namespace) -> int:
     project: Path = args.project_dir
     if not project.is_dir():
         raise FileNotFoundError(f"no such project: {project}")
-    advice = recommend(project, args.content, args.platform)
+    shape = ratio.chosen(args)
+    advice = recommend(project, args.content, args.platform, shape)
     for problem in advice.footage_warnings:
         console.warning(problem)
-    settings = resolve(project, Choice(), advice)
+    settings = resolve(project, Choice(ratio=shape.name), advice)
     rows = [
         ("fps", str(advice.fps), str(settings.fps), settings.fps_source),
         ("size", str(advice.size), str(settings.size), settings.size_source),
@@ -67,6 +68,7 @@ def register(commands: Commands) -> None:
     advice.add_argument("project_dir", type=Path)
     advice.add_argument("--content", choices=tuple(CONTENT), help="try another kind of film")
     advice.add_argument("--platform", choices=tuple(PLATFORMS), help="try another platform")
+    ratio.add_option(advice)
     advice.set_defaults(handler=_recommend)
 
     profiles = commands.add_parser("profiles", help="list the content, size, quality and platform choices")

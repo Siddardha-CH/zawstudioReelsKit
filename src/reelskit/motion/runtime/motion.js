@@ -1,7 +1,9 @@
+import { film } from './film.js';
 import { loaded } from './loading.js';
 
 export * from './cues.js';
 export * from './easing.js';
+export * from './film.js';
 export * from './timeline.js';
 
 export const clamp = (v, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
@@ -160,6 +162,7 @@ export { lottie } from './lottie.js';
 
 export function createFilm({ duration, scenes, always, ready }) {
   window.film = {
+    ...film,
     duration,
     ready: loaded(ready),
     seek(t) {

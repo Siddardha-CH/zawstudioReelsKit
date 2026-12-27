@@ -34,7 +34,7 @@ Every `render_started` is followed by `render_finished` or `render_failed`. A st
 Events of renders and checks have `folder`, the path of the project from the folder where `reels` runs, so that two projects with the same name are not mixed up.
 For a project outside of that folder it is only the name of its own folder. [`reels list`](02-pipeline.md#list-of-projects) reads these events. `reels ci` records no checks.
 
-A preview of a range also records `preview`, `from` and `to`.
+A preview of a range also records `preview`, `from` and `to`. A render in another [shape](13-render-settings.md#shape) than the one of the project records it as `ratio`.
 
 `reason` is one of: `stopped by the user`, `missing file`, `no access to a file`, `file error`, `invalid film`, `engine error`, `unexpected error`. The full message appears only in the terminal, because it can hold file paths.
 

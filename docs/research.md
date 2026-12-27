@@ -96,6 +96,7 @@ and check the finished film in the app.
 
 - An ad with a disclaimer or an extra link needs more space: about 40% at the bottom on Instagram and from 812 to 1015 px on TikTok.
 - The side margin of 130 px stays larger than the 6% that Instagram asks for.
+- For 4:5, 1:1 and 16:9 the zones are [calculated from these values](architecture/13-render-settings.md#other-shapes), not taken from a source.
 
 ## To verify before a decision
 

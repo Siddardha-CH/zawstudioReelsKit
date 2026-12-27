@@ -111,6 +111,7 @@ flowchart LR
 - A frame depends only on time, so segments are rendered in parallel and in any order.
 - `duration` in `motion.json` sets the length. A page with another `duration` gives a warning before the first frame, see [one film length](02-pipeline.md#one-film-length).
 - The animation library `motion/runtime/motion.js` is available to the page as `/@reelskit/motion.js`.
+- The page knows its [shape](#shape-of-the-page) before it draws anything.
 - Its helpers `sequence` and `stagger` place named parts one after another and move a group in turn, see [`data/timeline.json`](02-pipeline.md#datatimelinejson).
 - `cue(1.2, 'whoosh')` in the page names a sound and its time, for the built-in effects or for `compose(cues)` in `score.py`, see [sound cues](02-pipeline.md#sound-cues).
 - The page gets the colors, fonts, sizes and logos of the [brand theme](09-store-assets.md#brand-theme) as CSS variables such as `--brand-accent`.
@@ -125,6 +126,29 @@ flowchart LR
 - The page cannot reach the internet or another local server, unless `allow_network` in `motion.json` names the address, see [network access](11-security-privacy.md#network-access-of-a-film-page).
 - Ctrl+C ends a render within five seconds: the workers stop, the browsers and `ffmpeg` of the render are closed, and the temporary files are removed. When one worker fails, the others stop too.
 - It needs `ffmpeg`, `numpy`, `scipy`, `playwright` and Chromium.
+
+### Shape of the page
+
+`window.film` has `width`, `height` and `ratio` from the first line of the page, and `motion.js` exports the same object, so a layout can change with the [shape](13-render-settings.md#shape):
+
+```js
+import { createFilm, film } from 'motion';
+
+const columns = film.ratio === '16:9' ? 3 : 1;
+const middle = film.height / 2;
+```
+
+| Ratio | `film.width` | `film.height` |
+|---|---|---|
+| `9:16` | 1080 | 1920 |
+| `4:5` | 1080 | 1350 |
+| `1:1` | 1080 | 1080 |
+| `16:9` | 1920 | 1080 |
+
+The window of the browser has the same size, so CSS can do it alone: `width: 100vw`, `height: 100vh`, `top: 50%` or `@media (aspect-ratio: 16/9) { … }`.
+The page of `reels init` is written like that and fits all four shapes. A page with `width: 1080px; height: 1920px` shows only its upper part in the other ones.
+`reels check <folder> --ratio all --deep` opens the page in every shape and finds text outside the safe area. It prints `[WARN]` for a text that is in the picture of the first shape and in no moment of another.
+A page that you open without the kit gets the values of `9:16` from `motion.js`.
 
 ### Curves and springs
 
@@ -275,7 +299,9 @@ Renders films made with [HyperFrames](https://github.com/heygen-com/hyperframes)
 - **Setup:** Node.js 22.19 or newer, then `npm install -g hyperframes@0.10.63`. The kit never installs it for you, and the other engines work without it.
   HyperFrames keeps its own copy of Chrome and downloads it when it is missing. `reels doctor` shows whether the engine is ready.
 - **License:** [Apache 2.0](https://github.com/heygen-com/hyperframes/blob/main/LICENSE), which allows this use. Checked on 2026-12-22 for version 0.10.63.
-- **Layout:** the root element is 1080 × 1920. HyperFrames draws 4K itself; 720p is scaled down.
+- **Layout:** the root element is 1080 × 1920, or the `size` in `film.json` for a page of another [shape](13-render-settings.md#shape). HyperFrames draws 4K itself; 720p is scaled down.
+  The kit passes its presets `portrait`, `square` and `landscape`, and `-4k` for 4K ([commands](https://hyperframes.heygen.com/packages/cli),
+  [4K](https://hyperframes.heygen.com/guides/4k-rendering.md), checked on 2026-12-25). There is no preset for 4:5, so such a page is always drawn at 1080 × 1350 and scaled.
 - **Encoding:** HyperFrames writes a nearly lossless file, and the kit encodes it with the settings of every other engine.
   The file is always SDR. An HDR clip in the page is converted to SDR by HyperFrames, so the colors around it stay the same.
 - **Sound** comes from the `<audio>` elements of the page. A whole film is brought to the loudness target. A preview keeps its own volume, because the rest of the film is unknown.

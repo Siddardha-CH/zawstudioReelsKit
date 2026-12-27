@@ -22,6 +22,8 @@ Apps draw their buttons and descriptions over the top and bottom of the video. T
 | `tiktok` | y 240 to 1260 |
 | `youtube`, `all` | y 288 to 1248 |
 
+For a film in 4:5, 1:1 or 16:9 the free height is y 130 to 963, 828 and 950. In 16:9 the safe area runs from x 130 to 1790.
+
 ## Checking
 
 1. List the frame elements in `data/reel.json` under `elements` with `name`, `x`, `width`, `y` and `height` in pixels.
@@ -31,6 +33,8 @@ Apps draw their buttons and descriptions over the top and bottom of the video. T
 4. In an animated film run `reels check work/projects/<slug> --deep`, which finds text that stays outside the safe area for half a
    second, and give `data-decor` only to elements that are decoration.
 5. Run `reels frames work/projects/<slug> --zones` as well and look for pictures and canvas text in the shaded places.
+
+Add `--ratio all` to the commands of step 2 and 4 when the user wants the film in more than one shape, and `--ratio 4:5` to step 5.
 
 ## Exceptions
 

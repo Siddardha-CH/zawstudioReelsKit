@@ -53,6 +53,10 @@ class PlanTests(unittest.TestCase):
     def test_other_shapes_share_a_vertical_picture(self) -> None:
         clip = plan([(recording((3840, 2160)), 0, 1, 1), (recording((1080, 1350)), 0, 1, 1)])
         self.assertEqual(clip.size, (1080, 1920))
+        self.assertEqual(
+            plan([(recording((3840, 2160)), 0, 1, 1), (recording((1080, 1350)), 0, 1, 1)], layout=(1080, 1080)).size,
+            (1080, 1080),
+        )
         self.assertFalse(has_one_shape(clip))
 
     def test_every_second_part_is_enlarged_only_where_one_recording_jumps(self) -> None:

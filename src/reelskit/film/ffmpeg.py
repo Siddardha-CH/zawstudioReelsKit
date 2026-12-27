@@ -81,7 +81,7 @@ def _scene_layers(spec: FilmSpec) -> list[str]:
             layers.append(
                 f"drawtext=fontfile={spec.fonts[block.font or spec.font]}:textfile={_line_file(index, line_index)}"
                 f":expansion=none:fontsize={block.size}:fontcolor={_color(block.color)}"
-                f":x={block.drawn_left(spec.size[0])}:y={y}{_fade_in(block, spec.fps)}"
+                f":x={block.drawn_left(spec.size)}:y={y}{_fade_in(block, spec.fps)}"
                 f":enable={_visible(block, spec.fps)}"
             )
     return layers

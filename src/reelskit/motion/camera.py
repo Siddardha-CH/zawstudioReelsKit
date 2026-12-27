@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import json
 import posixpath
 import sys
 from collections.abc import Callable, Sequence
@@ -31,6 +32,8 @@ for (const type of ['error', 'unhandledrejection']) {
   addEventListener(type, (event) => { window.filmFailed ||= event instanceof ErrorEvent || type !== 'error' });
 }
 """
+_SHAPE = "window.film = {...window.film, ...%s};"
+_STARTED = "window.film?.seek !== undefined"
 _READY = """limit => Promise.race([
   Promise.resolve(window.film.ready).then(() => true),
   new Promise((resolve) => setTimeout(resolve, limit, false)),
@@ -137,6 +140,8 @@ class Camera:
         self._page.add_init_script(_WATCH_ERRORS)
         if brand := theme.page_script(Path.cwd()):
             self._page.add_init_script(brand)
+        shape = {**viewport, "ratio": spec.ratio.name}
+        self._page.add_init_script(_SHAPE % json.dumps(shape))
         self._open_requests: set[Any] = set()
         self._page.on("request", self._open_requests.add)
         self._page.on("requestfinished", self._open_requests.discard)
@@ -145,8 +150,8 @@ class Camera:
         self._hear_page()
         self._require_files("the film page did not start")
         try:
-            self._page.wait_for_function("window.film !== undefined || window.filmFailed", timeout=START_TIMEOUT_MS)
-            self._page.evaluate("if (window.film === undefined) throw new Error('window.film is missing')")
+            self._page.wait_for_function(f"{_STARTED} || window.filmFailed", timeout=START_TIMEOUT_MS)
+            self._page.evaluate(f"if (!({_STARTED})) throw new Error('window.film is missing')")
             self._wait_until_ready()
             self._page.evaluate("window.filmCues?.close()")
         except Exception as error:

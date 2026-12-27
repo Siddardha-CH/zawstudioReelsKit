@@ -1,16 +1,18 @@
 from __future__ import annotations
 
 import re
-from dataclasses import asdict, dataclass, fields, replace
+from collections.abc import Mapping
+from dataclasses import dataclass, field, fields, replace
 from math import log10
 from pathlib import Path
 from typing import Any
 
-from reelskit.delivery.profiles import PLATFORMS, Platform
-from reelskit.delivery.settings import read_json
+from reelskit.delivery.profiles import PLATFORMS, VERTICAL, Platform, Ratio, ratio_of
+from reelskit.delivery.settings import own_ratio, read_json
 from reelskit.delivery.timing import first_frame
 from reelskit.film.clip_fill import Fill
-from reelskit.film.layout import TextBlock, grown, place_problem, placed
+from reelskit.film.layout import Position, TextBlock, grown, place_problem, placed, require_known
+from reelskit.film.ratios import Change
 from reelskit.film.stabilize import strength
 from reelskit.project import theme
 from reelskit.schema import SpecError, build, read_object
@@ -83,6 +85,14 @@ class Clip(Fill):
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class ScenePosition(Position):
+    """Values that a scene has only in one ratio. Its ``boxes`` replace all boxes of the scene."""
+
+    boxes: tuple[Box, ...] | None = None
+    logo: Logo | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class Scene(TextBlock):
     """Part of a film with one text of its own, or with several ``texts``. Only a scene with a clip needs no text.
 
@@ -97,6 +107,7 @@ class Scene(TextBlock):
     boxes: tuple[Box, ...] = ()
     logo: Logo | None = None
     clip: Clip | None = None
+    ratios: Mapping[str, ScenePosition] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not self.text.strip() and not self.texts and self.clip is None:
@@ -110,11 +121,12 @@ class Scene(TextBlock):
             self.check_layout()
         if not is_hex_color(self.color):
             raise ValueError(f"invalid color: {self.color}")
+        self.check_ratios()
 
     def _check_texts(self) -> None:
-        own = {field.name for field in fields(TextBlock)} - {"start"}
+        own = {item.name for item in fields(TextBlock)} - {"start", "ratios"}
         if unused := [
-            field.name for field in fields(self) if field.name in own and getattr(self, field.name) != field.default
+            item.name for item in fields(self) if item.name in own and getattr(self, item.name) != item.default
         ]:
             raise ValueError(f"{', '.join(unused)}: not used with texts, each of the texts has its own")
         for number, block in enumerate(self.texts, start=1):
@@ -128,13 +140,14 @@ class Scene(TextBlock):
     def blocks(self) -> tuple[Scene, ...]:
         """Return each text as a scene of its own. A scene with one text is its only block, a clip alone has none."""
         times: dict[str, Any] = {"start": self.start, "end": self.end}
-        own = ({name: value for name, value in asdict(block).items() if value is not None} for block in self.texts)
-        return tuple(Scene(**times | values) for values in own) or ((self,) if self.text.strip() else ())
+        own = ({item.name: getattr(block, item.name) for item in fields(block)} for block in self.texts)
+        given = ({name: value for name, value in values.items() if value is not None} for values in own)
+        return tuple(Scene(**times | values) for values in given) or ((self,) if self.text.strip() else ())
 
-    def placed(self, platform: Platform) -> Scene:
+    def placed(self, platform: Platform, ratio: Ratio = VERTICAL) -> Scene:
         if self.texts:
-            return replace(self, texts=tuple(placed(block, platform) for block in self.texts))
-        return placed(self, platform)
+            return replace(self, texts=tuple(placed(block, platform, ratio) for block in self.texts))
+        return placed(self, platform, ratio)
 
     def grown(self, factor: float) -> Scene:
         if self.texts:
@@ -184,6 +197,14 @@ class SoundTrack(Audio):
             )
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CaptionPosition:
+    """Values that the captions have only in one ratio."""
+
+    size: int | None = None
+    y: int | None = None
+
+
 @dataclass(frozen=True, slots=True)
 class Captions:
     """Captions of a text film from a ``captions.json`` file. ``y`` is the top of the first line, as for a scene."""
@@ -194,8 +215,10 @@ class Captions:
     y: int = 1100
     font: str | None = None
     box_color: str | None = None
+    ratios: Mapping[str, CaptionPosition] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
+        require_known(self.ratios)
         for name, value in (("color", self.color), ("box_color", self.box_color)):
             if value is not None and not is_hex_color(value):
                 raise ValueError(f"invalid {name}: {value}")
@@ -222,6 +245,11 @@ class FilmSpec(TargetFields):
     duck_db: float | None = None
     composition: str | None = None
     tracks: tuple[SoundTrack, ...] = ()
+
+    @property
+    def ratio(self) -> Ratio:
+        """Return the shape of the film. A wrong size has its own message, so it counts as 9:16 here."""
+        return ratio_of(*self.size) or VERTICAL
 
     @property
     def sounds(self) -> dict[str, Audio]:
@@ -262,13 +290,29 @@ class FilmSpec(TargetFields):
         }
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any], platform: Platform = PLATFORMS["all"]) -> FilmSpec:
-        """Read ``film.json``. A film with a composition needs no background, font or scenes."""
+    def from_dict(
+        cls, data: dict[str, Any], platform: Platform = PLATFORMS["all"], ratio: Ratio | None = None
+    ) -> FilmSpec:
+        """Read ``film.json`` for one ratio, or for the one of its ``size``.
+
+        A film with a composition needs no background, font or scenes.
+        """
         spec = build(cls, COMPOSITION_DEFAULTS | data if data.get("composition") else data, "film.json")
-        problems = {name: place_problem(block, platform) for name, block in spec.blocks.items()}
+        if spec.size == spec.ratio.layout:
+            spec = spec.reshaped(Change(spec.ratio, ratio or spec.ratio, platform))
+        problems = {name: place_problem(block, platform, spec.ratio) for name, block in spec.blocks.items()}
         if found := [f"film.json: {name}: {problem}" for name, problem in problems.items() if problem]:
             raise SpecError(found)
-        return replace(spec, scenes=tuple(scene.placed(platform) for scene in spec.scenes))
+        return replace(spec, scenes=tuple(scene.placed(platform, spec.ratio) for scene in spec.scenes))
+
+    def reshaped(self, change: Change) -> FilmSpec:
+        if self.composition is not None and change.base != change.target:
+            raise SpecError([f"film.json: {change.composition_problem()}"])
+        scenes = tuple(change.scene(scene) for scene in self.scenes)
+        if found := change.problems(self.scenes):
+            raise SpecError([f"film.json: {problem}" for problem in found])
+        captions = change.captions(self.captions) if self.captions else None
+        return replace(self, size=change.target.layout, scenes=scenes, captions=captions)
 
     def scaled(self, factor: float) -> FilmSpec:
         """Return the film with every position and font size multiplied, so that text stays sharp at any size."""
@@ -296,10 +340,12 @@ class FilmSpec(TargetFields):
         return {path: f"font{index}.ttf" for index, path in enumerate(paths)}
 
 
-def load_spec(path: Path) -> FilmSpec:
-    """Read a film. The platform in ``reel.json`` next to it moves the named places.
+def load_spec(path: Path, ratio: Ratio | None = None) -> FilmSpec:
+    """Read a film for one ratio. ``reel.json`` next to it names the platform, which moves the named places.
 
-    A wrong platform counts as all of them, because every command reports it anyway.
+    Without a ratio its ``format`` counts, too. A wrong platform counts as all of them, because every command reports
+    it anyway.
     """
-    name = str(read_json(path.with_name("reel.json")).get("platform"))
-    return FilmSpec.from_dict(theme.apply(read_object(path), Path.cwd()), PLATFORMS.get(name, PLATFORMS["all"]))
+    config = read_json(path.with_name("reel.json"))
+    platform = PLATFORMS.get(str(config.get("platform")), PLATFORMS["all"])
+    return FilmSpec.from_dict(theme.apply(read_object(path), Path.cwd()), platform, ratio or own_ratio(config))

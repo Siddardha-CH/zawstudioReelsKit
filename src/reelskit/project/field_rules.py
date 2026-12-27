@@ -10,11 +10,24 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 from reelskit.delivery import picture_check
-from reelskit.delivery.profiles import AUTO, CONTENT, PLATFORMS, QUALITIES, SIZES
+from reelskit.delivery.profiles import AUTO, CONTENT, PLATFORMS, QUALITIES, RATIOS, SIZES
 from reelskit.film.clip_fill import FILLS
-from reelskit.film.layout import ALIGNMENTS, PLACES, TextBlock
+from reelskit.film.layout import ALIGNMENTS, PLACES, Position, TextBlock
 from reelskit.film.providers import PROVIDERS
-from reelskit.film.spec import CLIP_FITS, TRACK_ROLES, Audio, Box, Captions, Clip, FilmSpec, Logo, Scene, SoundTrack
+from reelskit.film.spec import (
+    CLIP_FITS,
+    TRACK_ROLES,
+    Audio,
+    Box,
+    CaptionPosition,
+    Captions,
+    Clip,
+    FilmSpec,
+    Logo,
+    Scene,
+    ScenePosition,
+    SoundTrack,
+)
 from reelskit.motion.spec import MotionSpec
 from reelskit.motion.timeline import TimelineFile
 from reelskit.project.captions import Caption, CaptionFile, Word
@@ -41,8 +54,9 @@ type Schema = dict[str, Any]
 _RUN_FOLDER = "path from the folder where you run reels"
 _NOT_EMPTY: Schema = {"pattern": r"\S", "patternErrorMessage": "The text cannot be empty."}
 _WIDTH, _HEIGHT = LAYOUT_SIZE
-_ACROSS: Schema = {"minimum": 0, "maximum": _WIDTH}
-_DOWN: Schema = {"minimum": 0, "maximum": _HEIGHT}
+_WIDEST, _HIGHEST = (max(sides) for sides in zip(*(ratio.layout for ratio in RATIOS.values()), strict=True))
+_ACROSS: Schema = {"minimum": 0, "maximum": _WIDEST}
+_DOWN: Schema = {"minimum": 0, "maximum": _HIGHEST}
 _LENGTH: Schema = {"type": "number", "minimum": MIN_DURATION_S, "maximum": MAX_DURATION_S}
 _SECONDS: Schema = {"type": "number", "minimum": 0}
 _COLOR: Schema = {
@@ -87,7 +101,7 @@ _CONTENT = {AUTO: "the recommendation follows your footage"} | {
 FIELDS: dict[type, dict[str, Schema]] = {
     ReelConfig: {
         "slug": _about("Name of the project folder."),
-        "format": _about("Shape of the picture.", enum=["9:16"]),
+        "format": _about("Shape of the picture that commands use without --ratio.", enum=list(RATIOS)),
         "resolution": _about("Output size: a name, or its width and height in px.", enum=_SIZES),
         "fps": _about("Frames per second. auto takes the recommendation.", _fps((AUTO, *FRAME_RATES))),
         "duration_s": _about("Planned length of the film in seconds.", _LENGTH),
@@ -110,8 +124,8 @@ FIELDS: dict[type, dict[str, Schema]] = {
     },
     Element: {
         "name": _about("Name that messages use."),
-        "x": _about("Left edge in px.", minimum=SAFE_MARGIN, maximum=_WIDTH - SAFE_MARGIN),
-        "width": _about("Width in px.", minimum=0, maximum=_WIDTH - 2 * SAFE_MARGIN),
+        "x": _about("Left edge in px.", minimum=SAFE_MARGIN, maximum=_WIDEST - SAFE_MARGIN),
+        "width": _about("Width in px.", minimum=0, maximum=_WIDEST - 2 * SAFE_MARGIN),
         "y": _about("Top edge in px, only together with height."),
         "height": _about("Height in px, only together with y.", minimum=0),
     },
@@ -138,7 +152,10 @@ FIELDS: dict[type, dict[str, Schema]] = {
     },
     FilmSpec: {
         "duration_s": _about("Length of the film in seconds.", _LENGTH),
-        "size": _about("Layout of the film. Choose the output size with --size.", enum=[list(LAYOUT_SIZE)]),
+        "size": _about(
+            "Layout in which the positions are written. Choose the output size with --size.",
+            enum=[list(ratio.layout) for ratio in RATIOS.values()],
+        ),
         "background": _about("Background color as #RRGGBB or a brand color such as brand.paper.", _COLOR),
         "font": _about(f"Font file, {_RUN_FOLDER}, or a brand font such as brand.title."),
         "scenes": _about("Parts of the film with their texts."),
@@ -175,6 +192,7 @@ FIELDS: dict[type, dict[str, Schema]] = {
             anyOf=[{"type": "number", "minimum": 0, "maximum": MAX_DURATION_S}, _BRAND],
         ),
         "font": _about(f"Font file of this text, {_RUN_FOLDER}, or a brand font. Without it the font of the film."),
+        "ratios": _about("Size and place of this text in another shape, such as 1:1."),
     },
     Scene: {
         "name": _about("Name that a sound uses to follow this scene. It is never shown."),
@@ -185,18 +203,19 @@ FIELDS: dict[type, dict[str, Schema]] = {
         "boxes": _about("Colored boxes behind the texts."),
         "logo": _about("Place of the logo in this scene."),
         "clip": _about("Your own video behind the texts."),
+        "ratios": _about("Size and place of the text, the boxes and the logo in another shape, such as 1:1."),
     },
     Box: {
         "x": _about("Left edge in px.", _ACROSS),
         "y": _about("Top edge in px.", _DOWN),
-        "w": _about("Width in px.", minimum=1, maximum=_WIDTH),
-        "h": _about("Height in px.", minimum=1, maximum=_HEIGHT),
+        "w": _about("Width in px.", minimum=1, maximum=_WIDEST),
+        "h": _about("Height in px.", minimum=1, maximum=_HIGHEST),
         "color": _about("Color as #RRGGBB or a brand color such as brand.paper.", _COLOR),
     },
     Logo: {
         "x": _about("Left edge in px.", _ACROSS),
         "y": _about("Top edge in px.", _DOWN),
-        "w": _about("Width in px. The height follows the picture.", minimum=1, maximum=_WIDTH),
+        "w": _about("Width in px. The height follows the picture.", minimum=1, maximum=_WIDEST),
     },
     Clip: {
         "file": _about(f"Video file, {_RUN_FOLDER}."),
@@ -249,6 +268,7 @@ FIELDS: dict[type, dict[str, Schema]] = {
         "y": _about("Top of the first line in px.", _DOWN),
         "font": _about(f"Font file of the captions, {_RUN_FOLDER}, or a brand font. Without it the font of the film."),
         "box_color": _about("Color of a box behind each line, as #RRGGBB or a brand color.", _COLOR),
+        "ratios": _about("Size and height of the captions in another shape, such as 1:1."),
     },
     CaptionFile: {"captions": _about("Captions in the order of time.")},
     Caption: {
@@ -284,6 +304,13 @@ FIELDS: dict[type, dict[str, Schema]] = {
         )
     },
 }
+
+for _position, _whole, _names in (
+    (Position, TextBlock, ("size", "y", "place", "align", "line_height")),
+    (ScenePosition, Scene, ("boxes", "logo")),
+    (CaptionPosition, Captions, ("size", "y")),
+):
+    FIELDS[_position] = {name: FIELDS[_whole][name] for name in _names}
 
 OBJECTS: dict[type, Schema] = {
     Scene: {"anyOf": [{"required": [name]} for name in ("text", "texts", "clip")]},

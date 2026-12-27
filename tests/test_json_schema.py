@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, get_type_hints
 from unittest import mock
 
+from reelskit.delivery.profiles import RATIOS
 from reelskit.film.providers import get_provider
 from reelskit.film.spec import FilmSpec
 from reelskit.film.validation import validate_film
@@ -69,8 +70,20 @@ SCENE = {
     "boxes": [{"x": 200, "y": 700, "w": 300, "h": 300, "color": "#112233"}],
     "logo": {"x": 200, "y": 300, "w": 200},
     "clip": {"file": "walk.mp4", "from_s": 0, "fit": "cover", "volume": 0.5},
+    "ratios": {
+        "1:1": {
+            "size": 80,
+            "y": 400,
+            "align": "center",
+            "line_height": 1.3,
+            "boxes": [],
+            "logo": {"x": 200, "y": 200, "w": 90},
+        }
+    },
 }
-BLOCK = {"text": "B", "start": 4.2, "size": 80, "place": "top", "align": "center", "font": "main.ttf"}
+BLOCK = {"text": "B", "start": 4.2, "size": 80, "place": "top", "align": "center", "font": "main.ttf"} | {
+    "ratios": {"16:9": {"place": "middle"}}
+}
 SOUND = {"file": "song.wav", "start_s": 0, "volume": 1, "fade_in_s": 0.5, "fade_out_s": 1}
 WORDS = [{"text": "Hi", "start": 0}, {"text": "you", "start": 1}]
 CAPTIONS = {"captions": [{"start": 0, "end": 2, "text": "Hi you", "words": WORDS}]}
@@ -86,7 +99,14 @@ FILM = {
     "logo": "logo.png",
     "audio": SOUND,
 }
-SHOWN = {"file": "captions.json", "size": 56, "color": "#FFFFFF", "y": 1100, "font": "main.ttf", "box_color": "#000000"}
+SHOWN = {
+    "file": "captions.json",
+    "size": 56,
+    "color": "#FFFFFF",
+    "y": 1100,
+    "font": "main.ttf",
+    "box_color": "#000000",
+} | {"ratios": {"16:9": {"size": 48, "y": 700}}}
 MIXED = {name: FILM[name] for name in ("duration_s", "size", "background", "font")} | {
     "scenes": [{"start": 0, "end": 5, "text": "A"}],
     "voice": SOUND,
@@ -252,14 +272,16 @@ class AgreementTests(unittest.TestCase):
 
     def _film_problems(self, document: dict[str, Any]) -> list[str]:
         """Check a text film like ``reels check``, without a file for each of the many changes."""
+        written = json.dumps(document)
+        shapes = [ratio for name, ratio in RATIOS.items() if f'"{name}"' in written]
         try:
-            spec = FilmSpec.from_dict(theme.apply(document, self.root))
-            get_provider(spec.provider)
+            specs = [FilmSpec.from_dict(theme.apply(document, self.root), ratio=shape) for shape in (None, *shapes)]
+            get_provider(specs[0].provider)
         except SpecError as error:
             return error.problems
         except ValueError as error:
             return [str(error)]
-        return validate_film(spec, self.root)
+        return [problem for spec in specs for problem in validate_film(spec, self.root)]
 
     def _problems(self, file: str, document: dict[str, Any]) -> list[str]:
         if file == "reel.json":

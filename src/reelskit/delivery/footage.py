@@ -13,6 +13,7 @@ from typing import Any
 
 from reelskit.delivery.frame_rate import RATE_ENTRIES, changing_rate
 from reelskit.delivery.loop_preview import is_loop_preview
+from reelskit.delivery.profiles import Ratio
 from reelskit.delivery.video_input import is_turned, video_input
 
 VIDEO_SUFFIXES = frozenset({".avi", ".m4v", ".mkv", ".mov", ".mp4", ".webm"})
@@ -56,10 +57,9 @@ class Clip:
     def repeats_frames(self) -> bool:
         return self.changing_fps is None and self.real_fps < self.fps * 0.8
 
-    @property
-    def reel_width(self) -> int:
-        """Width in pixels left after a full-height 9:16 crop."""
-        return min(self.width, round(self.height * 9 / 16))
+    def cropped_width(self, ratio: Ratio) -> int:
+        """Return the width in pixels that is left when the clip fills a film of this shape."""
+        return min(self.width, round(self.height * ratio.width / ratio.height))
 
 
 @dataclass(frozen=True, slots=True)

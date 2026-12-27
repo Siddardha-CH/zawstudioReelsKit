@@ -116,6 +116,14 @@ reels check work/projects/my-film --json
       "top": 288,
       "bottom": 1248
     },
+    "ratios": {
+      "9:16": {
+        "left": 130,
+        "right": 950,
+        "top": 288,
+        "bottom": 1248
+      }
+    },
     "target_lufs": null,
     "target_source": null,
     "tolerance_lu": null
@@ -140,8 +148,8 @@ reels check work/projects/my-film --json
 
 | Command | `data` |
 |---|---|
-| `check` | `project`, number of `problems` and `warnings`, `film_file`, `reel` with the values from `reel.json`, `safe_area` with the edges in layout pixels, and the loudness as `target_lufs`, `target_source` and `tolerance_lu`, null when there are problems or no sound is planned |
-| `check --deep` | also `texts_outside` with `text`, `side`, `outside_px` and `at_s`, or null when the page was not measured |
+| `check` | `project`, number of `problems` and `warnings`, `film_file`, `reel` with the values from `reel.json`, `safe_area` with the edges in layout pixels, `ratios` with these edges for every checked shape, and the loudness as `target_lufs`, `target_source` and `tolerance_lu`, null when there are problems or no sound is planned |
+| `check --deep` | also `texts_outside` with `ratio`, `text`, `side`, `outside_px` and `at_s`, or null when the page was not measured |
 | `check --beats` | also `beat_distances` with `second`, `change` and `late_s`, which is below 0 for a change before its beat |
 | `schema` | `schemas` with `file` and `schema_file`; with the name of a file its `schema`; with `--out` only the saved `files` |
 | `list` | `projects` with the facts of every project, full names and times, and a `status`: `damaged`, `failed`, `outdated`, `unchecked` or `passed` |
@@ -236,10 +244,10 @@ A new command needs no code for this, because every message that it prints with 
 | `project.not_checked` | `` 1 of them have no valid check, run `reels list` to see them. `` |
 | `project.not_recorded` | `` the result is not saved for `reels list`: cannot write work/analytics/events.jsonl: Permission denied `` |
 | `examples.missing` | `no examples/ here: they are in the main folder of a clone of the repository` |
-| `setting.format` | `reel.json: format must be 9:16` |
+| `setting.format` | `reel.json: format must be one of: 9:16, 4:5, 1:1, 16:9` |
 | `setting.fps` | `reel.json: fps must be one of: auto, 24, 25, 30, 50, 60` |
 | `setting.duration` | `reel.json: duration_s must be a number from 3 to 180` |
-| `setting.layout_size` | `motion.json: width and height must be 1080 x 1920, choose the output with --size` |
+| `setting.layout_size` | `motion.json: width and height must be 1080 x 1920, choose the output with --size and the shape with --ratio` |
 | `setting.loudness` | `reel.json: target_lufs must be from -70 to -5, not 0` |
 | `setting.no_effect` | `reel.json: loudness_lufs has no effect, write "target_lufs": -16 instead of it` |
 | `setting.motion_blur` | `motion.json: samples must be 1 or more` |
@@ -261,6 +269,7 @@ A new command needs no code for this, because every message that it prints with 
 | `composition.unused_fields` | `film.json: scenes, font: not used with a composition, put them in its HTML file` |
 | `composition.length` | `the composition ends at 5 s, but duration_s in film.json is 6` |
 | `composition.no_picture` | `the composition has no picture at 5.5 s` |
+| `composition.shape` | `film.json: the composition is a 9:16 page and cannot change its shape: "format" in reel.json has to be "9:16" too, and 1:1 needs a film of its own with an HTML file, size [1080, 1080] and "format": "1:1"` |
 | `scene.time` | `film.json: scenes item 1: scene 'Hello': start must be lower than end` |
 | `scene.after_film` | `film.json: scene 2 ends after the film (9 s > 4 s)` |
 | `scene.name` | `film.json: scenes 1 and 3 have the same name 'menu', give each scene its own` |
@@ -271,6 +280,7 @@ A new command needs no code for this, because every message that it prints with 
 | `scene.line_height` | `film.json: scenes item 1: line_height is 9, it must be from 0.8 to 3` |
 | `scene.text_size` | `film.json: scene 1: size is 9, it must be from 16 to 1464 px` |
 | `scene.text_height` | `film.json: scene 1: the text is 2100 px high, more than the frame, use fewer lines or a smaller size` |
+| `scene.parts_height` | `film.json: scene 2: its texts and boxes are 900 px high together, but the apps leave only 820 px uncovered, set their positions for 16:9 in ratios` |
 | `scene.text_position` | `film.json: scene 1: y is 1900, it must be from 0 to 1812 px to keep the whole text in the frame` |
 | `scene.fade` | `film.json: scene 1: fade_s is 5, it must be from 0 to 2 s, the time of the text` |
 | `scene.box` | `film.json: a box in scene 1 leaves the frame` |
@@ -498,9 +508,11 @@ A new command needs no code for this, because every message that it prints with 
 | `theme.invalid_token` | `theme.json: color.accent: {color.red} is not a token, did you mean {color.read}?` |
 | `text.outside` | `"Summer sale" leaves the safe area by 30 px at 1.5 s: its left edge is at 100 px, the limit is 130 px` |
 | `text.more_outside` | `4 more texts leave the safe area` |
+| `text.lost` | `"Summer sale" is in the picture in 9:16 but not in 1:1` |
 | `text.inside` | `no text stays outside the safe area for 0.5 s` |
 | `text.not_checked` | `the safe area was not checked: ffmpeg failed` |
 | `text.no_page` | `--deep looks at the page of an animated film, and this project has no motion.json.` |
+| `text.not_looked_at` | `the text of the film page is not checked for 4:5, 1:1, add --deep to look at it in a browser.` |
 | `text.not_measured` | `` the film page has no text that the browser can measure, look at text in a canvas or a picture with `reels frames work/projects/my-film --zones`. `` |
 | `assets.valid` | `assets: 4 entries match the manifest` |
 | `assets.scanned` | `saved 4 entries. Fill in the license and source fields by hand.` |

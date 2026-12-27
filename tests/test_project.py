@@ -164,7 +164,7 @@ class ConfigTests(unittest.TestCase):
             ("resolution", 1080, "unknown resolution '1080'. Available: auto, 720p, 1080p, 4k"),
             ("content", "opera", f"unknown content 'opera'. Available: auto, {', '.join(CONTENT)}"),
             ("platform", ["tiktok"], "unknown platform '['tiktok']'. Available: all, instagram, tiktok, youtube"),
-            ("format", 9, "format must be 9:16"),
+            ("format", 9, "format must be one of: 9:16, 4:5, 1:1, 16:9"),
             ("elements", {}, "elements must be a list"),
             ("loop", "yes", "loop must be true or false"),
             ("loop", 1, "loop must be true or false"),
@@ -466,10 +466,9 @@ class ConfigTests(unittest.TestCase):
                     self.assertTrue(note.startswith("film.json: scene ") and part in note, note)
 
     def test_wrong_fps_and_format_are_reported(self) -> None:
-        errors = validate_config(default_config("reel") | {"fps": 29, "format": "16:9"})
-        self.assertEqual(
-            errors, ["reel.json: format must be 9:16", "reel.json: fps must be one of: auto, 24, 25, 30, 50, 60"]
-        )
+        errors = validate_config(default_config("reel") | {"fps": 29, "format": "3:4"})
+        choices = ("format must be one of: 9:16, 4:5, 1:1, 16:9", "fps must be one of: auto, 24, 25, 30, 50, 60")
+        self.assertEqual(errors, [f"reel.json: {choice}" for choice in choices])
 
 
 class MarginTests(unittest.TestCase):

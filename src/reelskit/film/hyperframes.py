@@ -17,7 +17,6 @@ from reelskit.delivery.timing import Span
 from reelskit.film.soundtrack import has_sound
 from reelskit.film.spec import FilmSpec
 from reelskit.sound.loudness import analyse, loudnorm_after
-from reelskit.standards import LAYOUT_SIZE
 
 PROGRAM = "hyperframes"
 VERSION = "0.10.63"
@@ -25,6 +24,7 @@ INSTALL = f"npm install -g {PROGRAM}@{VERSION}"
 PRIVATE = {"HYPERFRAMES_NO_TELEMETRY": "1", "DO_NOT_TRACK": "1", "HYPERFRAMES_NO_UPDATE_CHECK": "1", "NO_COLOR": "1"}
 NO_BACKGROUND = {"HYPERFRAMES_NO_WARM_CHECK": "1"}
 INTERMEDIATE_CRF = 6
+PRESETS = {"9:16": "portrait", "1:1": "square", "16:9": "landscape"}
 CAPTURED_FRAME = re.compile(rb'@hf-progress \{"code":"capture","done":(\d+)')
 FAILURE_SIGN = "\N{BALLOT X}"
 DETAILS_LIMIT = 600
@@ -52,13 +52,18 @@ def _run(command: list[str], name: str, stdout: int = subprocess.PIPE) -> str:
 
 
 def build_capture_command(program: str, spec: FilmSpec, root: Path, span: Span, out: Path, size: Size) -> list[str]:
-    """Build the command that draws a range of frames, at the layout size or in 4K."""
+    """Build the command that draws a range of frames, at the layout size or in 4K.
+
+    HyperFrames has no preset for every ratio. Without one it keeps the layout size, and ``ffmpeg`` scales the film.
+    """
     page = (root / (spec.composition or "")).resolve()
     command = [program, "render", str(page.parent), "--output", str(out), "--fps", str(spec.fps), "--sdr"]
     if page.name != "index.html":
         command += ["--composition", page.name]
     command += ["--start", f"{span.start:.6f}", "--end", f"{span.start + span.duration:.6f}"]
-    return [*command, "--resolution", "portrait-4k" if size.width > LAYOUT_SIZE[0] else "portrait"]
+    if (preset := PRESETS.get(spec.ratio.name)) is None:
+        return command
+    return [*command, "--resolution", f"{preset}-4k" if size.scale > 1 else preset]
 
 
 def _capture(spec: FilmSpec, root: Path, span: Span, out: Path, size: Size, *options: str) -> None:

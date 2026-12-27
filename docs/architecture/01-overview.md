@@ -33,7 +33,7 @@ flowchart TB
 ## Principles
 
 1. **No dependencies in the core.** ffmpeg runs as a program and is never imported.
-2. **Rules are code.** The 130 px margin, −14 LUFS and the 9:16 format live in `standards.py` and have tests.
+2. **Rules are code.** The 130 px margin, −14 LUFS and the 9:16 layout live in `standards.py`, the other shapes in `delivery/profiles.py`, and all have tests.
 3. **A human decides.** Nothing is published or sent without consent.
 4. **One source of truth.** Skills in `.agents/skills`, assets in the manifest, rules in `reelskit`.
 5. **Data stays local.** There is no telemetry.

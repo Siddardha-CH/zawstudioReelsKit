@@ -21,7 +21,7 @@ reels render work/projects/<slug> --fps 60 --size 1080p --quality standard
 
 ## Who decides
 
-The first source that names a value wins:
+The first source that names a value wins. The [shape](#shape) comes from `--ratio` or from `format` in `reel.json`.
 
 1. the flag of `reels render`,
 2. `fps` in `motion.json` or `film.json`,
@@ -30,6 +30,34 @@ The first source that names a value wins:
 
 `--quality draft` renders at 720p unless you also give `--size`. The render prints every value with its source.
 The clips in `video/` are read only when the recommendation is needed, so a render with `--fps` and `--size` skips them.
+
+## Shape
+
+A film is 9:16. The same project also gives the other shapes that feeds and players use:
+
+| `--ratio` | Layout | `720p` | `1080p` | `4k` |
+|---|---|---|---|---|
+| `9:16` | 1080 × 1920 | 720 × 1280 | 1080 × 1920 | 2160 × 3840 |
+| `4:5` | 1080 × 1350 | 720 × 900 | 1080 × 1350 | 2160 × 2700 |
+| `1:1` | 1080 × 1080 | 720 × 720 | 1080 × 1080 | 2160 × 2160 |
+| `16:9` | 1920 × 1080 | 1280 × 720 | 1920 × 1080 | 3840 × 2160 |
+
+```sh
+reels check work/projects/<slug> --ratio all
+reels frames work/projects/<slug> --ratio 4:5 --zones
+reels render work/projects/<slug> --ratio 4:5
+```
+
+The film is laid out again and not cropped, so no text is cut off. The shorter side of the layout is always 1080 px, so letters keep their size.
+
+- **Text film:** the kit [moves the texts and boxes](02-pipeline.md#positions-for-another-shape), and `ratios` holds your own positions.
+- **Animated film:** the page reads `film.width`, `film.height` and `film.ratio`, or uses CSS, see [Shape of the page](03-providers.md#shape-of-the-page).
+- **Commands:** `render`, `frames`, `cover`, `preview-image`, `review`, `recommend` and `check` accept `--ratio`. Only `check` accepts `all`.
+- **Files:** another shape has its name in the file, so it never replaces the film: `out/<name>.4x5.mp4`, `out/<name>.4x5.preview.mp4`, `out/frames.4x5.png`, `out/cover.4x5.png`.
+- **Default:** `format` in `reel.json` is the shape without `--ratio`. [`reels list`](02-pipeline.md#list-of-projects) shows the renders and checks of this shape only.
+
+`reels check --ratio all` checks the own shape first. A message that is only about another shape starts with its name, for example `4:5: `.
+For an animated film add `--deep`, because only the page knows where its text is.
 
 ## Frame rate
 
@@ -84,9 +112,9 @@ The conversion of a 4K HLG clip is slow: about 2.4 s of processor time for each 
 |---|---|---|---|
 | `720p` | 720 × 1280 | 12 Mbps | drafts |
 | `1080p` | 1080 × 1920 | 25 Mbps | always, unless the row below applies |
-| `4k` | 2160 × 3840 | 68 Mbps | the platform is `youtube` and every clip is at least 2160 px wide after a vertical crop |
+| `4k` | 2160 × 3840 | 68 Mbps | the platform is `youtube` and every clip keeps at least the pixels of `4k` after its crop to the shape |
 
-Scenes are always laid out on 1080 × 1920. The size changes only the output, so margins and positions stay valid.
+The pixels in the table are those of 9:16, and [Shape](#shape) lists the others. Scenes are always laid out in the layout of the shape. The size changes only the output, so margins and positions stay valid.
 Text and vector shapes are drawn again at the chosen size. A WebGL canvas stays at 1080p unless the page calls `renderer.setPixelRatio(devicePixelRatio)`.
 
 ## Quality
@@ -128,6 +156,17 @@ and `reels frames --zones` shades them on the review sheet. The [named places](0
 
 `all` takes the larger value of each zone. [Research, section 6](../research.md#6-zones-covered-by-the-apps) lists the sources and their limits.
 
+### Other shapes
+
+The sources describe films that fill the phone. For another shape the kit calculates the zones with one assumption, which we did not check in the apps:
+the film is as wide as the phone and stands in the middle of its height, so the buttons and descriptions reach less of it. The 130 px margin stays free at the top and bottom too.
+
+| Shape | Top | Bottom | Free height with `all` |
+|---|---|---|---|
+| `4:5` | 130 px | 387 px, `tiktok` 375 px | 130 to 963 |
+| `1:1` | 130 px | 252 px, `tiktok` 240 px | 130 to 828 |
+| `16:9` | 130 px | 130 px | 130 to 950, from 130 to 1790 px across |
+
 ## Text in animated films
 
 A text film has its margins in numbers. An animated film places text with code, so `reels check <folder> --deep` opens the page
@@ -164,4 +203,4 @@ visible.
 
 ## Adding a choice
 
-Add an entry to `CONTENT`, `SIZES`, `QUALITIES` or `PLATFORMS` in `delivery/profiles.py`, a test, and a row here. A platform limit, zone or loudness (`target_lufs`, `tolerance_lu`) needs an official source.
+Add an entry to `CONTENT`, `RATIOS`, `SIZES`, `QUALITIES` or `PLATFORMS` in `delivery/profiles.py`, a test, and a row here. A platform limit, zone or loudness (`target_lufs`, `tolerance_lu`) needs an official source.

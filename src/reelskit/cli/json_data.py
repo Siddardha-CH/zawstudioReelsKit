@@ -6,11 +6,11 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from reelskit.delivery.advice import Advice
-from reelskit.delivery.profiles import PLATFORMS, Size
+from reelskit.delivery.profiles import PLATFORMS, Ratio, Size
 from reelskit.delivery.settings import Settings, engine_file, read_json
 from reelskit.schema import SpecError
 from reelskit.sound.target import LoudnessTarget
-from reelskit.standards import LAYOUT_SIZE, SAFE_MARGIN
+from reelskit.standards import SAFE_MARGIN
 
 REEL_FIELDS = ("content", "platform", "fps", "resolution", "quality", "duration_s", "target_lufs")
 
@@ -25,6 +25,7 @@ def render_settings(settings: Settings) -> dict[str, object]:
         "fps_source": settings.fps_source,
         **_size(settings.size),
         "size_source": settings.size_source,
+        "ratio": settings.ratio.name,
         "quality": settings.quality.name,
         "platform": settings.platform.name,
     }
@@ -41,30 +42,39 @@ def loudness_target(target: LoudnessTarget | None) -> dict[str, object]:
     return {"target_lufs": target.lufs, "target_source": target.source, "tolerance_lu": target.tolerance_lu}
 
 
-def _safe_area(platform: object) -> dict[str, int] | None:
+def _safe_area(platform: object, ratio: Ratio) -> dict[str, int] | None:
     """Return the edges, in layout pixels, between which a project of this platform keeps its elements."""
     known = PLATFORMS.get(str(platform))
     if known is None:
         return None
-    width, height = LAYOUT_SIZE
-    top, bottom = known.zones.top, height - known.zones.bottom
-    return {"left": SAFE_MARGIN, "right": width - SAFE_MARGIN, "top": top, "bottom": bottom}
+    zones = known.zones_for(ratio)
+    right, bottom = ratio.width - SAFE_MARGIN, ratio.height - zones.bottom
+    return {"left": SAFE_MARGIN, "right": right, "top": zones.top, "bottom": bottom}
 
 
 def checked_project(
-    project: Path, problems: Sequence[str], warnings: Sequence[str], target: LoudnessTarget | None
+    project: Path,
+    ratios: Sequence[Ratio],
+    problems: Sequence[str],
+    warnings: Sequence[str],
+    target: LoudnessTarget | None,
 ) -> dict[str, object]:
-    """Describe a checked project. ``reel`` holds the values as they are written in the file, also the wrong ones."""
+    """Describe a checked project. ``reel`` holds the values as they are written in the file, also the wrong ones.
+
+    ``safe_area`` belongs to the first ratio, which is the own one of the project unless the user chose another.
+    """
     try:
         config = read_json(project / "data" / "reel.json")
     except SpecError:
         config = {}
+    areas = {ratio.name: _safe_area(config.get("platform", "all"), ratio) for ratio in ratios}
     return {
         "project": project,
         "problems": len(problems),
         "warnings": len(warnings),
         "film_file": engine_file(project),
         "reel": {name: config[name] for name in REEL_FIELDS if name in config},
-        "safe_area": _safe_area(config.get("platform", "all")),
+        "safe_area": areas[ratios[0].name],
+        "ratios": areas,
         **loudness_target(target),
     }

@@ -78,9 +78,9 @@ def _even(length: float) -> int:
     return max(2, round(length / 2) * 2)
 
 
-def _clip_size(sizes: Sequence[tuple[int, int]]) -> tuple[int, int]:
-    """Keep the size of the largest recording. Different shapes share a vertical picture that each of them fills."""
-    width, height = max(sizes) if same_shape(sizes, SHAPE_TOLERANCE) else LAYOUT_SIZE
+def _clip_size(sizes: Sequence[tuple[int, int]], layout: tuple[int, int]) -> tuple[int, int]:
+    """Keep the size of the largest recording. Different shapes share the layout of the film, and each one fills it."""
+    width, height = max(sizes) if same_shape(sizes, SHAPE_TOLERANCE) else layout
     return _even(width), _even(height)
 
 
@@ -97,7 +97,9 @@ def _zooms(parts: Sequence[tuple[Recording, float, float, float]], zoom: float) 
     return chosen
 
 
-def plan(parts: Sequence[tuple[Recording, float, float, float]], zoom: float = 1.0) -> CutClip:
+def plan(
+    parts: Sequence[tuple[Recording, float, float, float]], zoom: float = 1.0, layout: tuple[int, int] = LAYOUT_SIZE
+) -> CutClip:
     """Give every part its frames. Each one holds a recording, its first and its last second, and the speed."""
     recordings = [recording for recording, *_ in parts]
     rate = max(recording.rate for recording in recordings)
@@ -107,7 +109,7 @@ def plan(parts: Sequence[tuple[Recording, float, float, float]], zoom: float = 1
         frames = range(first, first + max(1, round((end - start) / speed * rate)))
         pieces.append(Piece(recording, start, speed, frames, enlarged))
         first = frames.stop
-    return CutClip(tuple(pieces), _clip_size([recording.size for recording in recordings]), rate)
+    return CutClip(tuple(pieces), _clip_size([recording.size for recording in recordings], layout), rate)
 
 
 def has_one_shape(clip: CutClip) -> bool:

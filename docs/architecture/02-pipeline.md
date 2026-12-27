@@ -17,6 +17,7 @@ flowchart LR
 | `reels init <slug> --content brand` | start | creates `brief.md`, the project folders and a sample film (`film/`, `data/motion.json`) that renders at once, with its length in `data/reel.json` |
 | `reels check <folder>` | configuration | checks format, fps, length and margins, and `motion.json` and `film.json` when they exist; warns when there is no film file or one of the two is not used |
 | `reels check <folder> --deep` | configuration | also opens the page of an animated film in a browser and finds [text outside the safe area](13-render-settings.md#text-in-animated-films) |
+| `reels check <folder> --ratio all` | configuration | checks the film in 9:16, 4:5, 1:1 and 16:9, see [Shape](13-render-settings.md#shape) |
 | `reels schema film.json` | configuration | prints the JSON Schema of a data file, so your editor [completes and checks its fields](#help-in-your-editor); without a name it lists the files, and `--out` saves the schemas |
 | `reels list` | overview | shows every project with its length, last render and last check, see [below](#list-of-projects) |
 | `reels profiles` | settings | lists the content, size, quality and platform choices |
@@ -32,6 +33,7 @@ flowchart LR
 | `reels frames <folder> --at 1 2 3` | review | saves a [review sheet](#review-sheet) of frames to `out/frames.png` without a render; `--zones` shades what the platform covers |
 | `reels render <folder>` | render | validates the spec, renders the MP4 to `out/`, [checks](#checks-after-a-render) its size, looks for black, frozen and silent parts and measures loudness |
 | `reels render <folder> --from 4 --to 8` | review | renders one range with its sound to `out/<name>.preview.mp4` and never replaces the full render |
+| `reels render <folder> --ratio 4:5` | render | renders the same film in another [shape](13-render-settings.md#shape) to `out/<name>.4x5.mp4`; also `1:1` and `16:9` |
 | `reels render <folder> --keep` | render | also saves the film as `out/<name>-v01.mp4`, `-v02` and so on, see [Earlier versions of a film](#earlier-versions-of-a-film) |
 | `reels render <folder> --stems` | sound | also saves the voice, the music and the effects as WAV files, and the film without its music, see [Sound stems](#sound-stems) |
 | `reels versions <folder>` | review | lists the saved versions and which files changed since, adds notes with `--note`, and removes old versions after a question |
@@ -265,7 +267,7 @@ The workflow `pages.yml` can publish the schemas on the project page. The number
 
 | Field | Required | Rule |
 |---|---|---|
-| `slug`, `format` | yes | folder name and `9:16` |
+| `slug`, `format` | yes | folder name and the [shape](13-render-settings.md#shape) that commands use without `--ratio`: `9:16`, `4:5`, `1:1` or `16:9` |
 | `content` | no | a name from `reels profiles`, default `auto` |
 | `platform` | no | `all`, `instagram`, `tiktok` or `youtube`, default `all` |
 | `fps` | yes | `auto`, 24, 25, 30, 50 or 60 |
@@ -354,7 +356,7 @@ The warning shows an example that you can copy. Its times may differ by 0.2 s fr
 | `duration` | yes | length of the film, from 3 to 180 s |
 | `score` | no | Python file with a `compose()` function that returns 48 kHz sound as a NumPy array of shape `(samples,)` or `(samples, 1)` for mono, or `(samples, 2)` for stereo. `compose(cues)` also gets the [sound cues](#sound-cues) of the page. Without a score only the cues are heard |
 | `fps` | no | 24, 25, 30, 50 or 60, default from `reel.json` or the recommendation |
-| `width`, `height` | no | layout of the page, always 1080 and 1920 |
+| `width`, `height` | no | layout of the page in 9:16, always 1080 and 1920; for another shape the page gets the size from the kit |
 | `samples` | no | shots per frame averaged into motion blur, default from the quality |
 | `shutter` | no | fraction of the frame with an open shutter, from 0 to 1 |
 | `target_lufs` | no | [loudness](#loudness-target) of the finished film, from −70 to −5; `audio_lufs` is its older name and still works |
@@ -409,7 +411,7 @@ A composition is drawn by [HyperFrames](03-providers.md#hyperframes-optional-tes
 |---|---|---|
 | `duration_s` | yes | from 3 to 180 s |
 | `fps` | no | as in `motion.json` |
-| `size` | yes | layout, exactly `[1080, 1920]` |
+| `size` | yes | layout in which the positions are written, normally `[1080, 1920]`; a film that starts in another [shape](13-render-settings.md#shape) can use `[1080, 1350]`, `[1080, 1080]` or `[1920, 1080]` |
 | `background` | yes | hex color `#RRGGBB` |
 | `font` | yes | relative path to an existing file that has every character of the text |
 | `scenes` | yes | list of at least one scene, see below |
@@ -445,6 +447,7 @@ Colors, fonts, text sizes, `logo` and `fade_s` can also be names from the [brand
 | `boxes` | none | `x`, `y`, `w`, `h` and `color`; `w` and `h` above 0, the whole box in the frame |
 | `logo` | none | `x`, `y` and `w`, inside the frame |
 | `clip` | none | your own video behind the text, see [below](#your-own-video-clips) |
+| `ratios` | none | other positions for another shape, see [below](#positions-for-another-shape) |
 
 A scene has `start`, `end` and either `text` or `texts`. Only a scene with a `clip` can go without a text. The other fields are optional.
 It is on screen from `start` up to, but not including, `end`, so the next scene can start at the same second.
@@ -499,6 +502,54 @@ A text with its own `y` is not compared with the covered zones.
 Each of the `texts` has its own `text`, `size`, `color`, `y` or `place`, `align`, `line_height`, `fade_s` and `font`, with the defaults from the table above. The scene itself then has none of these fields.
 `start` is a second of the film within the scene, by default the start of the scene. Every text stays until the scene ends, and a later one is drawn over an earlier one.
 The checks look at each text and name it, for example `scene 1, text 2`.
+
+### Positions for another shape
+
+`--ratio 4:5`, `1:1` or `16:9` uses the same texts and places them again, so most scenes need nothing more:
+
+- Letters, line distances and boxes keep their size in pixels.
+- The texts, boxes and the logo of a scene move together. They keep their distances and their place between the [covered zones](13-render-settings.md#covered-zones):
+  a scene in the middle stays in the middle.
+- A box or a color that fills the frame fills the new frame, and a box at an edge stays at that edge.
+  Boxes that fill the frame only together, such as the halves of a split screen, need their own `boxes` in `ratios`.
+- `place` and `align` work as before, with the zones and margins of the new shape. The distance from such a text to a box or the logo can change a little.
+- A clip fills the new frame by its `fit`.
+
+`ratios` holds the values that you want to choose yourself. The names are the shapes:
+
+```json
+{
+  "start": 0,
+  "end": 4,
+  "text": "Open all summer",
+  "size": 120,
+  "y": 700,
+  "ratios": {
+    "4:5": { "y": 420 },
+    "16:9": { "y": 380, "size": 96, "align": "left" }
+  }
+}
+```
+
+| Where | Fields in a shape |
+|---|---|
+| scene with `text`, or one of its `texts` | `size`, `y`, `place`, `align`, `line_height` |
+| scene | also `boxes`, a list that replaces all boxes, and `logo` |
+| `captions` | `size` and `y` |
+
+What a shape does not name comes from the scene. A new `y` or `place` of a text also takes the other parts of its scene along, so a line under a title stays under it.
+When several texts of a scene have one, the other parts follow the first of these texts.
+`y` counts in the pixels of that shape: 1350 for 4:5 and 1080 for 1:1 and 16:9.
+A scene that is higher than the free part of the new shape stops the command, and the message names the scene. Give it a smaller `size` or its own positions then.
+
+`reels check --ratio all` finds texts that do not fit one of the shapes:
+
+```text
+[FAIL] 1:1: film.json: scene 2: its texts and boxes are 720 px high together, but the apps leave only 698 px uncovered, set their positions for 1:1 in ratios
+```
+
+A film with a [`composition`](03-providers.md#hyperframes-optional-tested) has only the shape of its page.
+For another shape make a film of its own, with an HTML file, its `size` in `film.json` and the same shape as `"format": "1:1"` in `reel.json`.
 
 ### Your own music or voice
 
@@ -1437,12 +1488,12 @@ Beats and bars come from [`data/beats.json`](#databeatsjson), which `reels beats
 
 `reels review <folder>` puts the finished film into one HTML file, `out/<name>.review.html`. The client opens the file in a browser, clicks a scene or stops the
 film, writes a note and saves the notes as a small JSON file. The page needs no account and no server, works from a disk and sends nothing.
-The command never renders and never sends the page. It uses `out/<name>.mp4`, or the film that you name with `--film`, and `--out` saves the page under another name.
+The command never renders and never sends the page. It uses `out/<name>.mp4`, the film of another shape with `--ratio`, or the film that you name with `--film`, and `--out` saves the page under another name.
 A `[WARN]` names a [file of the film](#short-preview-as-gif-webp-or-apng) that changed after the render.
 
 | Part of the page | Source |
 |---|---|
-| film | a copy at most 540 px wide with a lower bitrate, without the metadata of the original |
+| film | a copy whose shorter side has at most 540 px, with a lower bitrate, without the metadata of the original |
 | scenes | `film.json`, else the captions from `captions.json`, else up to 12 equal parts of the film |
 | results of the checks | picture, length, sound and file size of the finished film, and how many messages `reels check` has |
 

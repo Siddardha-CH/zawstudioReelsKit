@@ -3,7 +3,7 @@ from typing import Any
 
 from reelskit.delivery.advice import advise
 from reelskit.delivery.footage import Clip
-from reelskit.delivery.profiles import CONTENT, PLATFORMS, QUALITIES, parse_size
+from reelskit.delivery.profiles import CONTENT, PLATFORMS, QUALITIES, RATIOS, parse_size
 
 
 def clip(**changes: Any) -> Clip:
@@ -82,6 +82,21 @@ class SizeTests(unittest.TestCase):
     def test_hdr_is_named_with_what_happens(self) -> None:
         warnings = advise(None, PLATFORMS["all"], [clip(is_hdr=True)]).warnings
         self.assertEqual(warnings, ("a.mp4 is HDR, it will be converted to the normal colors of the film",))
+
+    def test_footage_is_cropped_to_the_shape_of_the_film(self) -> None:
+        for name, width, height, size in (
+            ("16:9", 3840, 2160, "4k"),
+            ("16:9", 2160, 3840, "1080p"),
+            ("1:1", 3840, 2160, "4k"),
+            ("4:5", 3840, 2160, "1080p"),
+        ):
+            with self.subTest(name, width=width):
+                footage = [clip(width=width, height=height)]
+                self.assertEqual(advise(None, PLATFORMS["youtube"], footage, RATIOS[name]).size.name, size)
+        advice = advise(None, PLATFORMS["all"], [clip()], RATIOS["16:9"])
+        self.assertEqual((advice.size.width, advice.size.height), (1920, 1080))
+        self.assertEqual(advice.size_reason, "the footage has no detail for 4K after a 16:9 crop")
+        self.assertIn("a full-screen 16:9 crop is enlarged 1.8 times", advice.warnings[0])
 
     def test_sizes_are_read_from_names_and_pairs(self) -> None:
         self.assertIsNone(parse_size("auto"))

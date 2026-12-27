@@ -21,6 +21,7 @@ A film that shows how to do one task in an app or on a website follows `reel-pro
 6. **Check:** `reels check work/projects/<slug>` and `reels frames work/projects/<slug>`.
 7. **Settings:** `reel-render-settings`. A brand film is usually best at 30 fps.
 8. **Render:** `reels render work/projects/<slug>`. The result is in `work/projects/<slug>/out/`.
+   For a 4:5, 1:1 or 16:9 version add `--ratio`, described in `reel-render-settings`.
 9. **Review:** `reel-quality-review`. Fix serious flaws before showing the film.
 
 ## Sample `data/motion.json`

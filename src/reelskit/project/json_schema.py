@@ -5,10 +5,12 @@ It uses draft 7, the newest one that VS Code supports in full.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import MISSING, Field, fields, is_dataclass
 from types import NoneType, UnionType
 from typing import Any, cast, get_args, get_origin, get_type_hints
 
+from reelskit.delivery.profiles import RATIOS
 from reelskit.film.spec import FilmSpec
 from reelskit.motion.spec import MotionSpec
 from reelskit.motion.timeline import TimelineFile
@@ -43,7 +45,15 @@ def address(file: str) -> str:
 
 
 def _type(kind: Any, shared: dict[str, Schema]) -> Schema:
-    """Translate the type of a field. A dataclass becomes a shared definition, and ``object`` allows any value."""
+    """Translate the type of a field. A dataclass becomes a shared definition, and ``object`` allows any value.
+
+    A mapping of dataclasses holds one entry for each shape of a film.
+    """
+    if get_origin(kind) is Mapping:
+        entry = _type(get_args(kind)[1], shared)
+        if "$ref" not in entry:
+            return {"type": "object"}
+        return {"type": "object", "properties": dict.fromkeys(RATIOS, entry), "additionalProperties": False}
     if get_origin(kind) is tuple:
         items = get_args(kind)
         if items[-1] is Ellipsis:

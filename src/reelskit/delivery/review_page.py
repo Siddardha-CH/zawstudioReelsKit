@@ -57,8 +57,10 @@ class Review:
 
 def small_size(clip: Clip) -> tuple[int, int]:
     """Return the size of the film on the page. H.264 needs even numbers and a small film is never enlarged."""
-    width = max(min(REVIEW_WIDTH, clip.width) // 2, 1)
-    return width * 2, max(round(width * clip.height / clip.width), 1) * 2
+    short, long = sorted((clip.width, clip.height))
+    half = max(min(REVIEW_WIDTH, short) // 2, 1)
+    sides = half * 2, max(round(half * long / short), 1) * 2
+    return sides if clip.width <= clip.height else sides[::-1]
 
 
 def picture_kbps(duration: float) -> int:
@@ -113,6 +115,7 @@ def _size_note(clip: Clip) -> str:
 def build(review: Review, clip: Clip, film: bytes) -> str:
     """Return the page with the film, its style and its script inside."""
     page, style, script = ((TEMPLATE / name).read_text("utf-8") for name in ("page.html", "page.css", "page.js"))
+    style = f":root {{\n  --film-shape: {clip.width / clip.height:.6g};\n}}\n\n{style}"
     return Template(page).substitute(
         policy=html.escape(_policy(script, style), quote=False),
         project=html.escape(review.project),

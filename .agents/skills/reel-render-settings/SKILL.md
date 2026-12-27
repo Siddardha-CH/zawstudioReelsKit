@@ -2,7 +2,8 @@
 name: reel-render-settings
 description: >-
   Chooses fps, resolution and render quality from the content, footage and platform, and explains the choice. Use before every
-  render, and when the user asks about 30 or 60 fps, 4K, file size, a faster preview or footage that looks choppy or soft.
+  render, and when the user asks about 30 or 60 fps, 4K, file size, a faster preview, a 4:5, 1:1 or 16:9 version, or footage
+  that looks choppy or soft.
 ---
 
 # Render settings
@@ -16,6 +17,14 @@ Goal: settings that fit the film, with a reason the user understands. The user h
 3. Run `reels recommend work/projects/<slug>` and tell the user the result, the reason and every note.
 4. Preview with `reels render work/projects/<slug> --quality draft --out work/projects/<slug>/out/draft.mp4`.
 5. Render with the agreed settings. To change one, pass `--fps`, `--size` or `--quality`.
+
+## Other shapes
+
+9:16 is the default. For a feed or a website the same film also renders as `--ratio 4:5`, `1:1` or `16:9`.
+
+1. Run `reels check work/projects/<slug> --ratio all`. Add `--deep` for an animated film.
+2. Correct the named scenes: `ratios` in `film.json`, or `film.ratio` and CSS in the page of an animated film. Never copy the project.
+3. Look at `reels frames work/projects/<slug> --ratio 4:5 --zones`, then render with the same `--ratio`.
 
 ## Rules
 

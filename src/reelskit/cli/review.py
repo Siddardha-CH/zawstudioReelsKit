@@ -6,7 +6,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from reelskit.cli import console
+from reelskit.cli import console, ratio
 from reelskit.cli.arguments import Commands
 from reelskit.delivery import review_page
 from reelskit.delivery.file_type import require_type
@@ -20,10 +20,6 @@ from reelskit.standards import MAX_DURATION_S, REVIEW_PAGE_MEGABYTES
 def _name(project: Path) -> str:
     """Name the project after its folder, also when the path is ``.``."""
     return os.path.basename(os.path.abspath(project))
-
-
-def _film(project: Path, name: str) -> Path:
-    return project / "out" / f"{name}.mp4"
 
 
 def _require_project(project: Path) -> None:
@@ -53,16 +49,19 @@ def _warn_about_film(project: Path, film: Path, clip: Clip) -> None:
 def _review(args: argparse.Namespace) -> int:
     project: Path = args.project_dir
     _require_project(project)
-    name = _name(project)
-    film: Path = args.film or _film(project, name)
+    name, shape = _name(project), ratio.chosen(args)
+    usual = ratio.named(project, name, shape)
+    film: Path = args.film or project / "out" / f"{usual}.mp4"
     if not film.is_file():
-        advice = f"run `reels render {project}` first or name a finished film with --film"
+        advice = (
+            f"run `reels render {project}{ratio.as_option(project, shape)}` first or name a finished film with --film"
+        )
         raise FileNotFoundError(f"there is no film to review at {film}: {advice}")
-    out: Path = args.out or project / "out" / f"{name}.review.html"
+    out: Path = args.out or project / "out" / f"{usual}.review.html"
     require_type(out, ".html")
     clip = _probe(film)
     _warn_about_film(project, film, clip)
-    review, problems = collect(project, name, film, clip)
+    review, problems = collect(project, name, film, clip, shape)
     for problem in problems:
         console.warning(problem)
     review_page.save(review, film, clip, out)
@@ -90,9 +89,9 @@ def _choose_notes(project: Path, name: str) -> Path:
 def _warn_about_notes(found: notes.Notes, project: Path, name: str) -> None:
     if found.project != name:
         console.warning(f'the notes are about "{notes.brief(found.project, 40)}" and not about {name}')
-    film = _film(project, name)
-    if film.is_file() and film_id(film) != found.film:
-        console.warning(f"the notes are about another version of {film.name}, so their times may not match")
+    films = list(ratio.finished_films(project, name))
+    if films and all(film_id(film) != found.film for film in films):
+        console.warning(f"the notes are about another version of {name}.mp4, so their times may not match")
 
 
 def _values(found: notes.Notes) -> list[dict[str, object]]:
@@ -127,6 +126,7 @@ def _notes(args: argparse.Namespace) -> int:
 def register(commands: Commands) -> None:
     review = commands.add_parser("review", help="save a page with the film on which a client writes notes")
     review.add_argument("project_dir", type=Path)
+    ratio.add_option(review)
     review.add_argument("--film", type=Path, help="finished MP4 file (default: the render in out/)")
     review.add_argument("--out", type=Path, help="HTML file (default: out/<project>.review.html)")
     review.set_defaults(handler=_review)

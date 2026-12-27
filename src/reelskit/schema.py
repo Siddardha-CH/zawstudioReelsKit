@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from dataclasses import MISSING, fields, is_dataclass
 from difflib import get_close_matches
 from keyword import iskeyword
@@ -59,6 +60,13 @@ def _items(kinds: tuple[Any, ...], raw: object, where: str, problems: list[str])
     return tuple(_value(kind, item, f"{where} item {index}", problems) for index, (kind, item) in enumerate(pairs, 1))
 
 
+def _entries(kind: Any, raw: object, where: str, problems: list[str]) -> dict[str, Any]:
+    if not isinstance(raw, dict):
+        problems.append(f"{where} must be an object")
+        return {}
+    return {name: _value(kind, item, f"{where} {name}", problems) for name, item in raw.items()}
+
+
 def _value(kind: Any, raw: object, where: str, problems: list[str]) -> Any:
     """Convert one value. A field typed ``object`` keeps any value, because its own rule checks it later."""
     if kind is object:
@@ -68,6 +76,8 @@ def _value(kind: Any, raw: object, where: str, problems: list[str]) -> Any:
         return None if raw is None else _value(inner, raw, where, problems)
     if get_origin(kind) is tuple:
         return _items(get_args(kind), raw, where, problems)
+    if get_origin(kind) is Mapping:
+        return _entries(get_args(kind)[1], raw, where, problems)
     if is_dataclass(kind):
         return _object(cast("type", kind), raw, where, problems)
     value = _scalar(kind, raw)

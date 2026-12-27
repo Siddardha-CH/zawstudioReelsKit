@@ -13,7 +13,7 @@ import re
 GENERAL = "other"
 _JSON = r'[^:"\n]+\.json: '
 _FILE = rf"({_JSON})?"
-_FIELD = rf"{_JSON}(\w+( (item )?\d+)*: )*"
+_FIELD = rf"{_JSON}((ratios \d+:\d+|\w+( (item )?\d+)*): )*"
 _KIND = r"(text|a (whole )?number|true or false|an object|a list( of [\w ]+)?)"
 _CAPTION = rf"{_FILE}captions? \d+( to \d+)? \([^()]+\): "
 CATALOGUE = (
@@ -79,7 +79,7 @@ CATALOGUE = (
         "name.unknown",
         (
             rf"^({_FIELD})?unknown (content|platform|quality|resolution|size|provider|agent|align|effect"
-            r"|place) '.*'(\. Available: |, use one of: ).+$"
+            r"|place|ratio) '.*'(\. Available: |, use one of: ).+$"
         ),
     ),
     (
@@ -111,7 +111,7 @@ CATALOGUE = (
     ("project.exists", r"^project already exists: "),
     ("project.missing", r"^(no such project|the project folder does not exist): "),
     ("project.slug", r"^a slug may contain only "),
-    ("project.valid", r"^configuration and margins are valid$"),
+    ("project.valid", r"^configuration and margins are valid( for [\d:, ]+)?$"),
     ("project.damaged", r"^the project .+ is damaged: .*$"),
     ("project.check_failed", r": [\w ]*in the last check, run `reels check .+`$"),
     ("project.render_failed", r": the last render failed: [\w ]*$"),
@@ -119,7 +119,7 @@ CATALOGUE = (
     ("project.not_checked", r"^\d+ of them have no valid check, run `reels list` to see them\.$"),
     ("project.not_recorded", r"^the result is not saved for `reels list`: .*$"),
     ("examples.missing", r"^no examples/ here: "),
-    ("setting.format", rf"^{_FILE}format must be 9:16$"),
+    ("setting.format", rf"^{_FILE}format must be one of: .+$"),
     ("setting.fps", rf"^{_FILE}fps must be (one of: [\w, ]+|greater than 0)$"),
     (
         "setting.duration",
@@ -127,7 +127,10 @@ CATALOGUE = (
     ),
     (
         "setting.layout_size",
-        rf"^{_FILE}(width and height|size is the layout and) must be 1080 x 1920, choose the output with --size$",
+        (
+            rf"^{_FILE}(width and height must be 1080 x 1920, choose the output with --size and the shape with --ratio"
+            r"|size is the layout and must be [\dx, or]+, choose the output with --size)$"
+        ),
     ),
     (
         "setting.loudness",
@@ -148,11 +151,17 @@ CATALOGUE = (
     ),
     (
         "margin.top",
-        r": top edge at \S+ px, [\w ]+ covers? everything above \d+ px(, change y or size of the captions)?$",
+        (
+            r": top edge at \S+ px, ([\w ]+ covers? everything above|minimum is) \d+ px"
+            r"(, change y or size of the captions)?$"
+        ),
     ),
     (
         "margin.bottom",
-        r": bottom edge at \S+ px, [\w ]+ covers? everything below \d+ px(, change y or size of the captions)?$",
+        (
+            r": bottom edge at \S+ px, ([\w ]+ covers? everything below|maximum is) \d+ px"
+            r"(, change y or size of the captions)?$"
+        ),
     ),
     ("element.size", r": (y and height must be set together|(width|height) cannot be negative)$"),
     ("film.missing", r"^(no film to render yet: |no motion\.json or film\.json in )"),
@@ -174,6 +183,7 @@ CATALOGUE = (
     ("composition.unused_fields", rf"^{_FILE}[\w, ]+: not used with a composition, put them in its HTML file$"),
     ("composition.length", r"^the composition ends at "),
     ("composition.no_picture", r"^the composition has no picture at "),
+    ("composition.shape", rf"^{_FILE}the composition is a \d+:\d+ page and cannot change its shape: .+$"),
     ("scene.time", rf"^({_FIELD})?scene '.*': start must be lower than end$"),
     ("scene.after_film", rf"^{_FILE}scene \d+ ends after the film \("),
     ("scene.name", rf"^{_FILE}scenes \d+( and \d+)+ have the same name '.*', give each scene its own$"),
@@ -189,6 +199,10 @@ CATALOGUE = (
             rf"^{_FILE}(scene \d+(, text \d+)?: the text|caption \d+ '.*') is \d+ px high, (more than the frame"
             r"|but [\w ]+ only \S+ px uncovered), .+$"
         ),
+    ),
+    (
+        "scene.parts_height",
+        rf"^{_FILE}scene \d+: its texts and boxes are \d+ px high together, but [\w ]+ only \S+ px uncovered, .+$",
     ),
     (
         "scene.text_position",
@@ -276,7 +290,7 @@ CATALOGUE = (
     ("footage.few_frames", r": saved as \d+ fps, but shows about \d+ new frames/s\.?$"),
     ("footage.changing_rate", r": its frame rate changes around \d+ fps, .+ keeps the sound in place\.?$"),
     ("footage.hdr", r" is HDR, it will be converted to the normal colors of the film\.?$"),
-    ("footage.soft_crop", r": a full-screen vertical crop is enlarged \S+ times and looks soft\.?$"),
+    ("footage.soft_crop", r": a full-screen (vertical|\d+:\d+) crop is enlarged \S+ times and looks soft\.?$"),
     ("footage.no_recording", r"^no recording to show in .+, copy your videos to this folder$"),
     ("footage.not_shown", r" is left out of the contact sheet \("),
     ("footage.not_graded", r"^no grade for scene \d+(, \d+)*, ffmpeg cannot read the pictures$"),
@@ -741,9 +755,17 @@ CATALOGUE = (
     ),
     ("text.outside", r'^".*" leaves the safe area by \S+ px at \S+ s: its \w+ edge is at \S+ px, the limit is \S+ px$'),
     ("text.more_outside", r"^\d+ more texts leave the safe area$"),
+    (
+        "text.lost",
+        r'^(".*" is in the picture in \S+ but|\d+ more texts are) not in( the picture in)? \d+:\d+$',
+    ),
     ("text.inside", r"^no text stays outside the safe area for \S+ s$"),
     ("text.not_checked", r"^the safe area was not checked: .+$"),
     ("text.no_page", r"^--deep looks at the page of an animated film, and this project has no motion\.json\.$"),
+    (
+        "text.not_looked_at",
+        r"^the text of the film page is not checked for [\d:, ]+, add --deep to look at it in a browser",
+    ),
     (
         "text.not_measured",
         (
@@ -871,12 +893,17 @@ def _order(entry: tuple[str, str]) -> int:
     return 0 if pattern.startswith("^") else 1
 
 
+_RATIO = re.compile(r"^\d+:\d+: ")
 _PATTERNS = [(code, re.compile(pattern, re.DOTALL)) for code, pattern in sorted(CATALOGUE, key=_order)]
 
 
 def identify(text: str) -> tuple[str, str | None]:
-    """Return the code of a message and the path that it names as written."""
+    """Return the code of a message and the path that it names as written.
+
+    A check of several shapes writes the name of the shape before a message. It does not change the code.
+    """
+    message = _RATIO.sub("", text)
     for code, pattern in _PATTERNS:
-        if found := pattern.search(text):
+        if found := pattern.search(message):
             return code, found.groupdict().get("file")
     return GENERAL, None

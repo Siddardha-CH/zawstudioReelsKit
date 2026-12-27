@@ -356,7 +356,7 @@ class RealMessagesTests(unittest.TestCase):
                 ({"reel": "{"}, ["json.syntax"]),
                 ({"reel": "[]"}, ["json.not_object"]),
                 ({"reel": "{}"}, ["json.missing_field"]),
-                ({"reel": REEL | {"format": "16:9", "fps": 29}}, ["setting.format", "setting.fps"]),
+                ({"reel": REEL | {"format": "3:4", "fps": 29}}, ["setting.format", "setting.fps"]),
                 ({"reel": REEL | {"platform": "vimeo", "quality": "best"}}, ["name.unknown", "name.unknown"]),
                 ({"reel": REEL | {"resolution": "9k", "content": "x"}}, ["name.unknown", "name.unknown"]),
                 ({"reel": REEL | {"duration_s": 500}}, ["setting.duration"]),
@@ -398,8 +398,10 @@ class RealMessagesTests(unittest.TestCase):
         self.assertEqual(self.codes("assets", "verify"), ["assets.license"] * len(names))
 
     def test_every_problem_of_a_render_is_a_message(self) -> None:
-        self.write(motion=MOTION | {"page": "reel/none; score.py.html", "width": 720, "audio_lufs": 0})
-        self.assertEqual(self.codes("render", PROJECT), ["setting.layout_size", "setting.loudness", "file.missing"])
+        self.write(motion=MOTION | {"page": "reel/none; score.py.html", "duration": 200, "audio_lufs": 0})
+        self.assertEqual(self.codes("render", PROJECT), ["setting.duration", "setting.loudness", "file.missing"])
+        self.write(motion=MOTION | {"width": 720, "samples": 0})
+        self.assertEqual(self.codes("render", PROJECT), ["setting.layout_size", "setting.motion_blur"])
 
     def test_animated_film(self) -> None:
         touch(Path("song.wav"))

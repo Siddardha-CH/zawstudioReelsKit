@@ -27,6 +27,7 @@ from reelskit.schema import SpecError, read_object
 STATUSES = ("damaged", "failed", "outdated", "unchecked", "passed")
 RESULTS = {"check_passed": "passed", "check_failed": "failed", "render_finished": "finished", "render_failed": "failed"}
 STOPPED = "stopped by the user"
+SIDE_WORK = frozenset({"preview", "ratio"})
 PATH_FIELDS = frozenset({"page", "score", "composition", "font", "logo", "file", "fill_image"})
 LOG_PRECISION_S = 1
 
@@ -126,7 +127,7 @@ def _entry(event: str, moment: str, properties: Mapping[Any, Any]) -> _Entry | N
 
 
 def _history(records: Sequence[Mapping[str, Any]]) -> _History:
-    """Keep the last check and the last full render of every project. Stopped renders and previews say nothing."""
+    """Keep the last check and the last full render of every project in its own shape. Stopped renders say nothing."""
     last: _History = {}
     for record in reversed(records):
         match record:
@@ -134,7 +135,7 @@ def _history(records: Sequence[Mapping[str, Any]]) -> _History:
                 "event": str(event),
                 "occurred_at": str(moment),
                 "properties": {"folder": str(folder), **properties},
-            } if event in RESULTS and not properties.get("preview") and properties.get("reason") != STOPPED:
+            } if event in RESULTS and not SIDE_WORK & properties.keys() and properties.get("reason") != STOPPED:
                 key = (event.partition("_")[0], _key(folder))
                 if key not in last and (entry := _entry(event, moment, properties)) is not None:
                     last[key] = entry

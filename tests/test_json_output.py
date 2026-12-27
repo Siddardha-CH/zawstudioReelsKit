@@ -273,6 +273,10 @@ class DataTests(JsonTestCase):
         self.assertIn("safe choice", advice["fps_reason"])
         self.assertTrue(advice["size_reason"])
         self.assertEqual((data["settings"]["fps"], data["settings"]["fps_source"]), (30, "recommended"))
+        self.assertEqual(data["settings"]["ratio"], "9:16")
+        wide = self.run_json("recommend", "reel", "--ratio", "16:9")["data"]
+        self.assertEqual((wide["recommended"]["width"], wide["recommended"]["height"]), (1920, 1080))
+        self.assertEqual((wide["settings"]["ratio"], wide["settings"]["size"]), ("16:9", "1080p"))
 
     def test_loudness_gives_the_measured_value_and_the_target(self) -> None:
         target = {"target_lufs": -14, "target_source": "your choice", "tolerance_lu": 1}

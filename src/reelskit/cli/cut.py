@@ -13,6 +13,7 @@ from reelskit.delivery.cut_sources import PROGRAMS, read_recordings
 from reelskit.delivery.file_type import require_type
 from reelskit.delivery.profiles import QUALITIES
 from reelskit.delivery.recording import Recording, file_comment
+from reelskit.delivery.settings import own_ratio, read_json
 from reelskit.project import captions, cut_captions, cut_list
 from reelskit.project.backup import write_file
 from reelskit.project.cut_captions import Moved, Span
@@ -116,7 +117,8 @@ def _cut(args: argparse.Namespace) -> int:
     files = {name: file for name, found in recordings.items() if (file := cut_captions.file_of(found.file))}
     texts = {name: cut_captions.load(file) for name, file in files.items()}
     parts = [(recordings[cut.file], cut.from_, cut.to, cut.speed) for cut in cuts]
-    clip = plan(parts, CUT_ZOOM if args.zoom_cuts else 1)
+    layout = own_ratio(read_json(project / "data" / "reel.json")).layout
+    clip = plan(parts, CUT_ZOOM if args.zoom_cuts else 1, layout)
     spans = _spans(cuts, clip)
     _show(cuts, spans)
     _render(clip, out, args.quality, list_mark(cuts, args.zoom_cuts))

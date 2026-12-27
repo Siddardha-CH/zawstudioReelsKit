@@ -3,8 +3,8 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from reelskit.delivery.profiles import Platform
-from reelskit.standards import LAYOUT_SIZE, SAFE_MARGIN
+from reelskit.delivery.profiles import VERTICAL, Platform, Ratio
+from reelskit.standards import SAFE_MARGIN
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,9 +26,9 @@ class Element:
             raise ValueError(f"{self.name}: height cannot be negative")
 
 
-def violations(elements: Iterable[Element], margin: int = SAFE_MARGIN) -> list[str]:
+def violations(elements: Iterable[Element], margin: int = SAFE_MARGIN, ratio: Ratio = VERTICAL) -> list[str]:
     """List elements that leave the safe area, which allows for phones cropping the frame edges."""
-    left_limit, right_limit = margin, LAYOUT_SIZE[0] - margin
+    left_limit, right_limit = margin, ratio.width - margin
     problems: list[str] = []
     for element in elements:
         left, right = element.x, element.x + element.width
@@ -39,9 +39,10 @@ def violations(elements: Iterable[Element], margin: int = SAFE_MARGIN) -> list[s
     return problems
 
 
-def covered(elements: Iterable[Element], platform: Platform) -> list[str]:
+def covered(elements: Iterable[Element], platform: Platform, ratio: Ratio = VERTICAL) -> list[str]:
     """List elements that end up under the interface of a platform. Elements without a height are skipped."""
-    top_limit, bottom_limit = platform.zones.top, LAYOUT_SIZE[1] - platform.zones.bottom
+    zones = platform.zones_for(ratio)
+    top_limit, bottom_limit = zones.top, ratio.height - zones.bottom
     app = "the apps cover" if platform.name == "all" else f"{platform.name} covers"
     problems: list[str] = []
     for element in elements:
@@ -49,7 +50,9 @@ def covered(elements: Iterable[Element], platform: Platform) -> list[str]:
             continue
         top, bottom = element.y, element.y + element.height
         if top < top_limit:
-            problems.append(f"{element.name}: top edge at {top:g} px, {app} everything above {top_limit} px")
+            limit = f"{app} everything above" if zones.top > SAFE_MARGIN else "minimum is"
+            problems.append(f"{element.name}: top edge at {top:g} px, {limit} {top_limit} px")
         if bottom > bottom_limit:
-            problems.append(f"{element.name}: bottom edge at {bottom:g} px, {app} everything below {bottom_limit} px")
+            limit = f"{app} everything below" if zones.bottom > SAFE_MARGIN else "maximum is"
+            problems.append(f"{element.name}: bottom edge at {bottom:g} px, {limit} {bottom_limit} px")
     return problems

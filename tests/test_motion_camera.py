@@ -29,7 +29,7 @@ class PageStartTests(unittest.TestCase):
         self.page = self.browser.new_page.return_value
 
     def start(self) -> Camera:
-        spec = mock.Mock(width=1080, height=1920, allow_network=())
+        spec = MotionSpec("film/index.html", 3)
         return Camera(self.playwright, "http://127.0.0.1:5000/film/index.html", spec)
 
     def emit(self, event: str, value: object) -> None:
@@ -102,6 +102,16 @@ class PageStartTests(unittest.TestCase):
             {"at": 1, "sound": "whoosh", "strength": 1},
         ]
         self.assertEqual(self.start().cues(), (Cue(1, "whoosh"), Cue(2.5, "bell", 0.5)))
+
+    def test_page_knows_its_shape_before_it_runs(self) -> None:
+        for name, width, height in (("9:16", 1080, 1920), ("16:9", 1920, 1080)):
+            self.page.add_init_script.reset_mock()
+            Camera(self.playwright, PAGE, MotionSpec("film/index.html", 3, width=width, height=height))
+            scripts = [call.args[0] for call in self.page.add_init_script.call_args_list]
+            with self.subTest(name):
+                shape = f'{{"width": {width}, "height": {height}, "ratio": "{name}"}}'
+                self.assertIn(f"window.film = {{...window.film, ...{shape}}};", scripts)
+                self.assertEqual(self.browser.new_page.call_args.kwargs["viewport"], {"width": width, "height": height})
 
     def test_browser_is_closed_after_every_failed_start(self) -> None:
         self.start()

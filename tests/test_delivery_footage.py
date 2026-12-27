@@ -10,6 +10,7 @@ from unittest import mock
 from live_support import DASH_LIST
 from reelskit.delivery.footage import Footage, find_videos, measure_motion, scan
 from reelskit.delivery.loop_preview import MARK
+from reelskit.delivery.profiles import VERTICAL
 from support import link, touch
 
 
@@ -205,7 +206,7 @@ class ScanTests(unittest.TestCase):
         fake, real = scan(folder).clips
         self.assertEqual((fake.fps, round(fake.real_fps), fake.repeats_frames), (60, 30, True))
         self.assertEqual((real.fps, round(real.real_fps), real.repeats_frames), (60, 60, False))
-        self.assertEqual((real.width, real.height, real.reel_width), (320, 180, 101))
+        self.assertEqual((real.width, real.height, real.cropped_width(VERTICAL)), (320, 180, 101))
 
     def test_playlist_with_the_name_of_a_video_stays_closed(self) -> None:
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))

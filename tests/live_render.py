@@ -71,7 +71,7 @@ from reelskit.project.sound_picture import ALERT, WIDTH
 from reelskit.project.timeline import read_timeline
 from reelskit.sound.levels import STEPS_PER_S, loud_places, measure
 from reelskit.sound.loudness import analyse
-from reelskit.standards import FILL_BRIGHTNESS, KERNING_RESERVE, LAYOUT_SIZE
+from reelskit.standards import FILL_BRIGHTNESS, KERNING_RESERVE, LAYOUT_SIZE, SAFE_MARGIN
 from support import ROOT, load_script, movements
 from test_motion_timeline import MISTAKES, SEQUENCES
 
@@ -1052,6 +1052,37 @@ class TextFilmTests(PaletteTestCase):
         self.reels(*render)
         upper_half = raw_picture(self.project / "out/text.mp4", 1.5, (180, 160), "iw:ih/2:0:0")
         self.assertGreater(max(upper_half), 200, "no logo")
+
+    def test_one_project_gives_a_film_for_every_shape(self) -> None:
+        scene: dict[str, Any] = {"start": 0, "end": 3, "text": "Zażółć", "size": 90, "y": 800, "fade_s": 0}
+        scene["ratios"] = {"16:9": {"y": 380}}
+        self.write("work/projects/text/data/film.json", self.film | {"duration_s": 3, "scenes": [scene]})
+        self.assertIn("[OK]", self.reels("check", self.project, "--ratio", "all"))
+        for ratio, part, width, height, top in (
+            ("9:16", "", 720, 1280, 800 / 1920),
+            ("4:5", ".4x5", 720, 900, None),
+            ("1:1", ".1x1", 720, 720, None),
+            ("16:9", ".16x9", 1280, 720, 380 / 1080),
+        ):
+            with self.subTest(ratio):
+                self.reels("render", self.project, "--ratio", ratio, "--quality", "draft", "--size", "720p")
+                film = self.project / f"out/text{part}.mp4"
+                picture = probe(film)["video"]
+                self.assertEqual((picture["width"], picture["height"], picture["nb_frames"]), (width, height, "90"))
+                pixels = raw_picture(film, 0.5, (width, height))
+                rows = [row for row in range(height) if max(pixels[row * width : (row + 1) * width]) > 128]
+                self.assertGreater(rows[0], height * SAFE_MARGIN / LAYOUT_SIZE[1])
+                self.assertLess(rows[-1] - rows[0], 90 * 720 / LAYOUT_SIZE[0])
+                if top is not None:
+                    self.assertAlmostEqual(rows[0] / height, top, delta=0.03)
+
+    def test_cover_of_a_wide_film_has_a_grid_crop(self) -> None:
+        self.write("work/projects/text/data/film.json", self.film)
+        self.reels("cover", self.project, "--at", "1", "--size", "1080p", "--grid", "--ratio", "16:9")
+        for name, size in (("cover.16x9.png", (1920, 1080)), ("cover.16x9.grid.png", (810, 1080))):
+            with self.subTest(name):
+                picture = probe(self.project / "out" / name)["video"]
+                self.assertEqual((picture["width"], picture["height"]), size)
 
     def test_cover_has_exact_colors_and_a_grid_crop(self) -> None:
         self.write("work/projects/text/data/film.json", self.film)
@@ -2132,6 +2163,21 @@ class MotionFilmTests(LiveTestCase):
         self.assertEqual((probe(out)["video"]["width"], probe(out)["video"]["nb_frames"]), (720, "120"))
         self.assertGreater(picture_distance((out, 0), (out, 2)), 2)
 
+    def test_new_project_fits_every_shape(self) -> None:
+        self.assertNotIn("[WARN]", self.reels("check", self.project, "--deep", "--ratio", "all"))
+        options = ("--quality", "draft", "--size", "720p", "--workers", "1", "--from", "1", "--to", "1.2")
+        self.reels("render", self.project, "--ratio", "16:9", *options)
+        picture = probe(self.project / "out/motion.16x9.preview.mp4")["video"]
+        self.assertEqual((picture["width"], picture["height"], picture["nb_frames"]), (1280, 720, "6"))
+
+    def test_page_knows_its_shape(self) -> None:
+        script = self.project / "film/film.js"
+        shape = "[film.ratio, film.width, film.height, window.film.ratio, innerWidth, innerHeight]"
+        code = f"import {{ film }} from 'motion';\nthrow new Error({shape});\n"
+        script.write_text(code + script.read_text(encoding="utf-8"), encoding="utf-8")
+        output = self.reels("frames", self.project, "--at", "0", "--ratio", "4:5", code=2)
+        self.assertIn("4:5,1080,1350,4:5,1080,1350", output)
+
     def test_animated_film_that_stops_gives_a_warning(self) -> None:
         page = self.project / "film/film.js"
         moving = "update(t) {"
@@ -2470,6 +2516,13 @@ class MotionFilmTests(LiveTestCase):
     def helper(self, name: str) -> Callable[..., Any]:
         page = self.film_page()
         return lambda *values: json.loads(page.evaluate(CALL_HELPER, [name, values]))
+
+    def test_page_without_the_kit_is_vertical(self) -> None:
+        film = self.film_page().evaluate("import('/@reelskit/motion.js').then(({ film }) => film)")
+        self.assertEqual(
+            {name: film[name] for name in ("width", "height", "ratio")},
+            {"width": 1080, "height": 1920, "ratio": "9:16"},
+        )
 
     def test_page_and_score_get_the_same_times(self) -> None:
         call = self.helper("sequence")

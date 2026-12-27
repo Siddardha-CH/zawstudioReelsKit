@@ -3,18 +3,17 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from reelskit.delivery.profiles import Platform
+from reelskit.delivery.profiles import Platform, Ratio
 from reelskit.film.font import Font, readable_font
-from reelskit.film.layout import TextBlock, line_widths
+from reelskit.film.layout import BOX_PADDING_Y, TextBlock, line_widths
 from reelskit.film.spec import Captions, FilmSpec, Scene
 from reelskit.project import captions
 from reelskit.project.margins import Element, covered, violations
 from reelskit.schema import SpecError
-from reelskit.standards import DEFAULT_LINE_HEIGHT, LAYOUT_SIZE, MAX_TEXT_SIZE, MIN_TEXT_SIZE
+from reelskit.standards import DEFAULT_LINE_HEIGHT, MAX_TEXT_SIZE, MIN_TEXT_SIZE
 
 BASELINE = 0.95
 BOX_PADDING_X = 0.35
-BOX_PADDING_Y = 0.15
 NAME_LENGTH = 30
 
 
@@ -79,7 +78,7 @@ def _padding(style: Captions, ratio: float) -> int:
     return round(style.size * ratio) if style.box_color else 0
 
 
-def _elements(style: Captions, items: list[captions.Caption], font: Font | None) -> list[Element]:
+def _elements(style: Captions, items: list[captions.Caption], font: Font | None, ratio: Ratio) -> list[Element]:
     """Return the place of each caption that has text, with its box."""
     side, above = _padding(style, BOX_PADDING_X), _padding(style, BOX_PADDING_Y)
     elements: list[Element] = []
@@ -87,18 +86,18 @@ def _elements(style: Captions, items: list[captions.Caption], font: Font | None)
         if lines := _lines(caption):
             block = TextBlock(text="\n".join(lines), size=style.size, y=style.y)
             width = max(line_widths(block, font)) + 2 * side
-            place = block.left(width), width, block.top - above, block.height + 2 * above
+            place = block.left(width, ratio.width), width, block.top - above, block.height + 2 * above
             elements.append(Element(_name(number, caption), *place))
     return elements
 
 
-def _frame_problems(style: Captions, elements: list[Element]) -> list[str]:
+def _frame_problems(style: Captions, elements: list[Element], ratio: Ratio) -> list[str]:
     """Check only the caption with the most lines, because every caption starts at the same ``y``."""
     if not elements:
         return []
     tallest = max(elements, key=lambda element: element.height or 0)
     height, above = round(tallest.height or 0), _padding(style, BOX_PADDING_Y)
-    lowest = LAYOUT_SIZE[1] - height + above
+    lowest = ratio.height - height + above
     if lowest < above:
         return [f"{tallest.name} is {height} px high, more than the frame, use fewer lines or a smaller size"]
     if not above <= style.y <= lowest:
@@ -106,13 +105,13 @@ def _frame_problems(style: Captions, elements: list[Element]) -> list[str]:
     return []
 
 
-def _layout_problems(style: Captions, items: list[captions.Caption], font: Font | None) -> list[str]:
+def _layout_problems(style: Captions, items: list[captions.Caption], font: Font | None, ratio: Ratio) -> list[str]:
     if not MIN_TEXT_SIZE <= style.size <= MAX_TEXT_SIZE:
         return [f"captions: size is {style.size}, it must be from {MIN_TEXT_SIZE} to {MAX_TEXT_SIZE} px"]
-    elements = _elements(style, items, font)
-    edges = [edge for element in elements for edge in violations([element])[:1]]
+    elements = _elements(style, items, font, ratio)
+    edges = [edge for element in elements for edge in violations([element], ratio=ratio)[:1]]
     advice = "put a line break in its text or use a smaller size"
-    return _frame_problems(style, elements) + [f"{edge}, {advice}" for edge in edges]
+    return _frame_problems(style, elements, ratio) + [f"{edge}, {advice}" for edge in edges]
 
 
 def _load(file: str, root: Path) -> tuple[list[captions.Caption], list[str]]:
@@ -154,7 +153,7 @@ def caption_problems(spec: FilmSpec, root: Path) -> list[str]:
     problems += [f"{Path(style.file).name}: {problem}" for problem in found]
     if font is not None:
         problems += [f"captions: {problem}" for problem in captions.font_problems(items, root, [file])]
-    return problems + _layout_problems(style, items, font)
+    return problems + _layout_problems(style, items, font, spec.ratio)
 
 
 def covered_captions(spec: FilmSpec, root: Path, platform: Platform) -> list[str]:
@@ -163,10 +162,10 @@ def covered_captions(spec: FilmSpec, root: Path, platform: Platform) -> list[str
         return []
     items, _ = _load(spec.captions.file, root)
     rows: dict[float | None, list[Element]] = {}
-    for element in _elements(spec.captions, items, None):
+    for element in _elements(spec.captions, items, None, spec.ratio):
         rows.setdefault(element.height, []).append(element)
     named = [
         replace(first, name=f"{first.name} and {len(others)} more") if others else first
         for first, *others in rows.values()
     ]
-    return [f"{problem}, change y or size of the captions" for problem in covered(named, platform)]
+    return [f"{problem}, change y or size of the captions" for problem in covered(named, platform, spec.ratio)]

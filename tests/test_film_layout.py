@@ -52,7 +52,7 @@ class AlignmentTests(unittest.TestCase):
                 ("right", f"w-text_w-{margin}"),
             ):
                 with self.subTest(size=size.name, align=align):
-                    self.assertEqual(TextBlock(text="A", align=align).drawn_left(size.width), expression)
+                    self.assertEqual(TextBlock(text="A", align=align).drawn_left((size.width, size.height)), expression)
 
     def test_area_of_a_line_follows_its_own_width(self) -> None:
         block = TextBlock(text="Long line\n\nShort", size=100, y=500, align="right")

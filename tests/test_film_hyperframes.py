@@ -55,9 +55,10 @@ class SpecTests(unittest.TestCase):
 
 
 class CommandTests(unittest.TestCase):
-    def command(self, size: str = "1080p", **changes: Any) -> list[str]:
+    def command(self, name: str = "1080p", **changes: Any) -> list[str]:
         spec = film(**changes)
-        return hyperframes.build_capture_command("hf", spec, Path.cwd(), Span(30, 60, 30), Path("raw.mp4"), SIZES[size])
+        size = SIZES[name].shaped(spec.ratio)
+        return hyperframes.build_capture_command("hf", spec, Path.cwd(), Span(30, 60, 30), Path("raw.mp4"), size)
 
     def value(self, command: list[str], option: str) -> str:
         return command[command.index(option) + 1]
@@ -68,6 +69,13 @@ class CommandTests(unittest.TestCase):
         self.assertEqual((self.value(command, "--start"), self.value(command, "--end")), ("1.000000", "2.000000"))
         for size, preset in (("720p", "portrait"), ("1080p", "portrait"), ("4k", "portrait-4k")):
             self.assertEqual(self.value(self.command(size), "--resolution"), preset)
+
+    def test_every_shape_has_the_preset_of_its_format(self) -> None:
+        for size, preset in (([1080, 1080], "square"), ([1920, 1080], "landscape")):
+            for name, ending in (("720p", ""), ("1080p", ""), ("4k", "-4k")):
+                with self.subTest(preset, size=name):
+                    self.assertEqual(self.value(self.command(name, size=size), "--resolution"), f"{preset}{ending}")
+        self.assertNotIn("--resolution", self.command(size=[1080, 1350]))
 
     def test_hdr_clips_do_not_turn_the_film_into_hdr(self) -> None:
         self.assertIn("--sdr", self.command())
