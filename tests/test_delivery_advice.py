@@ -79,6 +79,10 @@ class SizeTests(unittest.TestCase):
         )
         self.assertEqual(warnings, (text,))
 
+    def test_hdr_is_named_with_what_happens(self) -> None:
+        warnings = advise(None, PLATFORMS["all"], [clip(is_hdr=True)]).warnings
+        self.assertEqual(warnings, ("a.mp4 is HDR, it will be converted to the normal colors of the film",))
+
     def test_sizes_are_read_from_names_and_pairs(self) -> None:
         self.assertIsNone(parse_size("auto"))
         self.assertEqual(parse_size([1080, 1920]), parse_size("1080p"))

@@ -17,6 +17,7 @@ from reelskit.delivery.loop_preview import is_loop_preview
 from reelskit.delivery.video_input import video_input
 
 VIDEO_SUFFIXES = frozenset({".avi", ".m4v", ".mkv", ".mov", ".mp4", ".webm"})
+HDR_TRANSFERS = frozenset({"smpte2084", "arib-std-b67"})
 ANALYSIS_S = 6
 PAUSE_S = 0.125
 MIN_UPDATES = 8
@@ -44,6 +45,7 @@ class Clip:
     fps: float
     motion_fps: float | None
     changing_fps: float | None = None
+    is_hdr: bool = False
 
     @property
     def real_fps(self) -> float:
@@ -140,7 +142,7 @@ def _picture_facts(answer: Any) -> tuple[int, int, float, float]:
 def probe(path: Path) -> Clip:
     """Read the size and frame rate of a clip and measure its real motion."""
     _require_content(path)
-    entries = f"stream=width,height,{RATE_ENTRIES}:stream_side_data=rotation:format=duration,format_name"
+    entries = f"stream=width,height,color_transfer,{RATE_ENTRIES}:stream_side_data=rotation:format=duration,format_name"
     command = ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", entries, "-of", "json"]
     result = _run([*command, *video_input(path)], "it is damaged, not fully copied or not a video")
     try:
@@ -151,8 +153,10 @@ def probe(path: Path) -> Clip:
     required = {"picture size": min(width, height), "frame rate": fps, "duration": duration}
     if missing := [name for name, value in required.items() if not value > 0]:
         raise UnusableClipError(f"the file does not state its {' and '.join(missing)}")
-    changing_fps = changing_rate(path, answer["streams"][0], answer["format"].get("format_name", ""))
-    return Clip(path.name, width, height, duration, fps, _motion_fps(path, duration), changing_fps)
+    stream = answer["streams"][0]
+    changing_fps = changing_rate(path, stream, answer["format"].get("format_name", ""))
+    is_hdr = stream.get("color_transfer") in HDR_TRANSFERS
+    return Clip(path.name, width, height, duration, fps, _motion_fps(path, duration), changing_fps, is_hdr)
 
 
 def _try_probe(path: Path) -> Clip | UnusableClipError:

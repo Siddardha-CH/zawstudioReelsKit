@@ -71,7 +71,7 @@ class SizeTests(unittest.TestCase):
                 self.assertEqual((facts.start, facts.end), (start, end))
 
     def test_phone_hdr_is_recognized(self) -> None:
-        transfers = ("arib-std-b67", "smpte2084", "bt709", "")
+        transfers = ("arib-std-b67", "smpte2084", "bt709", None)
         self.assertEqual([Recording(1, 1, transfer=name).is_hdr for name in transfers], [True, True, False, False])
 
 
@@ -203,6 +203,9 @@ class FileTests(unittest.TestCase):
 
 
 class ArgumentTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.enterContext(mock.patch("reelskit.film.libplacebo.is_usable", return_value=False))
+
     def arguments(self, recording: Recording, run: range = range(30, 60), target: str = "out") -> list[str]:
         return clips.cut_arguments(cut(speed=0.5), recording, (1080, 1920), run, Path(target))
 
@@ -222,7 +225,7 @@ class ArgumentTests(unittest.TestCase):
                 self.assertIn(expected, filters)
 
     def test_every_scaling_is_exact(self) -> None:
-        for transfer in ("", "smpte2084"):
+        for transfer in (None, "smpte2084"):
             with self.subTest(transfer=transfer):
                 filters = self.arguments(Recording(1080, 1920, transfer=transfer))
                 self.assertEqual(filters[filters.index("-vf") + 1].count("accurate_rnd+bitexact"), 2)
@@ -238,8 +241,20 @@ class ArgumentTests(unittest.TestCase):
             with self.subTest(transfer=transfer):
                 self.assertEqual("tonemap" in " ".join(self.arguments(Recording(9, 9, transfer=transfer))), expected)
 
+    def test_wide_colors_are_converted_without_tone_mapping(self) -> None:
+        filters = " ".join(self.arguments(Recording(1080, 1920, primaries="smpte432")))
+        self.assertIn("zscale=p=bt709", filters)
+        self.assertNotIn("tonemap", filters)
+
+    def test_missing_tags_are_added_only_to_a_clip_that_is_converted(self) -> None:
+        for transfer, expected in ((None, False), ("smpte2084", True)):
+            with self.subTest(transfer=transfer):
+                filters = " ".join(self.arguments(Recording(1080, 1920, transfer=transfer)))
+                self.assertEqual("setparams=colorspace=bt2020nc:color_primaries=bt2020," in filters, expected)
+                self.assertEqual("setparams" in filters, expected)
+
     def test_only_an_hd_picture_without_a_matrix_is_read_as_bt709(self) -> None:
-        for matrix, expected in (("", True), ("unknown", True), ("smpte170m", False)):
+        for matrix, expected in ((None, True), ("smpte170m", False)):
             with self.subTest(matrix=matrix):
                 filters = " ".join(self.arguments(Recording(1080, 1920, matrix=matrix)))
                 self.assertEqual("in_color_matrix=bt709" in filters, expected)
@@ -329,8 +344,9 @@ class PrepareTests(unittest.TestCase):
 
     def test_errors_of_ffmpeg_are_explained(self) -> None:
         for transfer, reason, expected in (
-            ("", "Invalid data", r"^cannot cut .+ into pictures: Invalid data"),
-            ("smpte2084", "No such filter: 'zscale'", "is an HDR video, and this ffmpeg has no zscale filter"),
+            (None, "Invalid data", r"^cannot cut .+ into pictures: Invalid data"),
+            ("smpte2084", "No such filter: 'zscale'", "has HDR or wide colors, and this ffmpeg has no zscale to"),
+            ("smpte2084", "[Parsed_zscale_3] code 3074: no path between colorspaces", " has colors that ffmpeg cannot"),
             ("smpte2084", "Invalid data", r"^cannot cut .+ into pictures: Invalid data"),
         ):
             self.recording = Recording(1080, 1920, transfer=transfer)

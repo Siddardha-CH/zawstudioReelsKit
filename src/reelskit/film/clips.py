@@ -9,44 +9,30 @@ from pathlib import Path
 from typing import Any
 
 from reelskit.delivery.video_input import video_input
-from reelskit.film.clip_chain import HDR_TRANSFERS, ClipChain, to_bt709
+from reelskit.film.clip_chain import COLOR_ENTRIES, ClipChain, VideoColors, missing_tags, stated_colors, to_bt709
 from reelskit.film.soundtrack import SAMPLE_RATE, Track, prepare, save_sound
 from reelskit.film.spec import Audio, Clip, FilmSpec, Scene
 from reelskit.sound.in_place import IN_PLACE
-from reelskit.standards import HD_MIN_WIDTH, SD_MAX_LINES
 
-WIDE_PRIMARIES = frozenset({"bt2020", "smpte431", "smpte432"})
 COLOR_FILTERS = ("zscale", "tonemap")
 PROGRAMS = ("ffmpeg", "ffprobe")
 SEEK_MARGIN_S = 1.0
 FRAME_SHIFT = 0.2
 MEASURABLE_S = 0.5
-_UNSTATED = frozenset({"unknown", "unspecified", "reserved"})
 _ENTRIES = (
-    "stream=codec_type,width,height,color_space,color_transfer,color_primaries,start_time,duration"
+    f"stream=codec_type,width,height,{COLOR_ENTRIES},start_time,duration"
     ":stream_disposition=attached_pic:format=start_time,duration"
 )
 
 
 @dataclass(frozen=True, slots=True)
-class Source:
-    """Facts about a video file. A color tag is None when the file does not state it."""
+class Source(VideoColors):
+    """Facts about a video file."""
 
     file: Path
     size: tuple[int, int]
     duration: float
-    matrix: str | None = None
-    primaries: str | None = None
-    transfer: str | None = None
     has_sound: bool = False
-
-    @property
-    def is_hdr(self) -> bool:
-        return self.transfer in HDR_TRANSFERS
-
-    @property
-    def has_wide_colors(self) -> bool:
-        return self.is_hdr or self.primaries in WIDE_PRIMARIES
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,10 +66,6 @@ def _duration(file: Path, picture: dict[str, Any], container: dict[str, Any]) ->
     return float(container["duration"]) if "duration" in container else _last_moment(file) - start
 
 
-def _stated(tag: str | None) -> str | None:
-    return None if tag in _UNSTATED else tag
-
-
 def read_source(file: Path) -> Source:
     answer = json.loads(_ask(file, "-show_entries", _ENTRIES, "-of", "json"))
     streams = answer["streams"]
@@ -95,10 +77,8 @@ def read_source(file: Path) -> Source:
         file,
         size=(picture["width"], picture["height"]),
         duration=_duration(file, picture, answer["format"]),
-        matrix=_stated(picture.get("color_space")),
-        primaries=_stated(picture.get("color_primaries")),
-        transfer=_stated(picture.get("color_transfer")),
         has_sound=any(item["codec_type"] == "audio" for item in streams),
+        **stated_colors(picture),
     )
 
 
@@ -147,18 +127,9 @@ def _place(frames: range) -> list[str]:
     ]
 
 
-def _color_tags(source: Source) -> list[str]:
-    """Add the tags that a file leaves out, as players do: BT.2020 for HDR, BT.601 for a small picture, else BT.709."""
-    wide = source.is_hdr or source.primaries == "bt2020"
-    lines, width = sorted(source.size)
-    small = lines <= SD_MAX_LINES and width < HD_MIN_WIDTH
-    guesses = (
-        ("colorspace", source.matrix, "bt2020nc" if wide else "smpte170m" if small else "bt709"),
-        ("color_primaries", source.primaries, "bt2020" if wide else "bt709"),
-        ("color_trc", source.transfer, "bt709"),
-    )
-    missing = [f"{name}={guess}" for name, tag, guess in guesses if tag is None]
-    return [f"setparams={':'.join(missing)}"] if missing else []
+def video_colors(source: Source) -> list[str]:
+    """Return the filters that give a video the colors of a film. Usual colors stay as they are and only get tags."""
+    return [*missing_tags(source, source.size), *to_bt709(source)]
 
 
 def _fit(fit: str, size: tuple[int, int]) -> list[str]:
@@ -171,11 +142,9 @@ def _fit(fit: str, size: tuple[int, int]) -> list[str]:
 
 
 def _treatment(part: Part, size: tuple[int, int], fps: int) -> ClipChain:
-    source = part.source
-    conversion = to_bt709(is_hdr=source.is_hdr) if source.has_wide_colors else []
     return ClipChain(
         frame_rate=_frame_rate(part, fps),
-        colors=[*_color_tags(source), *conversion],
+        colors=video_colors(part.source),
         fit=_fit(part.clip.fit, size),
     )
 

@@ -51,9 +51,13 @@ A cover from `film.json` keeps the exact hex value, because it never becomes YUV
 - Treatment of clips: one chain in `film/clip_chain.py` for both engines, in the order of the fields of `ClipChain`: frame rate, colors, fit.
   The frame rate is first, so every later step works on the frames of the film. A new treatment is a field of its own at its place in this order.
 - Colors of clips: BT.601 and full range become BT.709. HDR (HLG and PQ) and wide colors such as Display P3 go through `zscale`, and `tonemap=mobius` darkens the highlights of HDR.
+  HLG uses the exact and slower `agamma=0`, because the fast way of `zscale` makes its colors too strong: a green of `#208040` became `#008337`.
   White is 203 cd/m² and the brightest highlight 1000 cd/m², the reference levels of [Report ITU-R BT.2408](https://www.itu.int/pub/R-REP-BT.2408).
   A video without color tags counts as BT.601 up to 576 lines and below 1280 px of width, and as BT.709 above that, the [rule of libplacebo](https://raw.githubusercontent.com/haasn/libplacebo/master/src/colorspace.c).
-  Both sources were checked on 2026-12-25. The kit does not recognize log recordings without tags and Dolby Vision profile 5, so save them with BT.709 colors first.
+  When a small test shows that [`libplacebo`](https://ffmpeg.org/ffmpeg-filters.html#libplacebo-1) works, HDR goes through this filter instead (`film/libplacebo.py`).
+  It keeps more detail in the highlights, but it needs a full build of ffmpeg and a graphics driver with Vulkan. So the highlights can differ a little between two computers,
+  and between two renders on a very busy one, because the test has a time limit of 20 seconds.
+  All three sources were checked on 2026-12-25. The kit does not recognize log recordings without tags and Dolby Vision profile 5, so save them with BT.709 colors first.
 - Captions: the last layers, one `drawtext` per line with the same time limits and without a fade. The lines stand on a common baseline, so the text does not jump between captions.
   Boxes are filters of their own below all lines of the caption, so a box never covers the letters of the line above it.
 - Long films: Windows limits a command to 32,767 characters. A filter graph above 30,000 characters, or 120,000 on other systems, goes to ffmpeg in a file.
@@ -170,7 +174,7 @@ so `play(Math.min(t, 2))` freezes the picture after two seconds.
 - **Rounding of the browser.** In a box that is not rotated or scaled, films made with different numbers of workers were identical to the byte in the tests.
   In a rotated or scaled box the graphics card can round a few pixels differently by one level of 255, with a clip or without one.
 - **Phone recordings.** The rotation, a variable frame rate and HDR (HLG and PQ) are handled in the same chain as [clips in text films](#ffmpeg-ready-tested). HDR becomes standard color with white at 203 cd/m²,
-  the HDR Reference White of [Report ITU-R BT.2408-9](https://www.itu.int/pub/R-REP-BT.2408), section 2.1 (checked 2026-12-25). This needs an `ffmpeg` with the `zscale` filter.
+  the HDR Reference White of [Report ITU-R BT.2408-9](https://www.itu.int/pub/R-REP-BT.2408), section 2.1 (checked 2026-12-25), and so do wide colors such as Display P3. This needs an `ffmpeg` with the `zscale` filter.
 - **Disk.** The pictures are JPEG files of high quality (`-q:v 2`, full color resolution), scaled down until they just cover the film, and never up.
   A very detailed picture of 1080×1920 took 1.9 MB in a test, and 4.7 MB as PNG. So one second at 30 fps needs up to about 60 MB,
   and a landscape clip about three times as much, because the sides outside the film are kept.

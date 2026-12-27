@@ -80,6 +80,8 @@ def _warnings(clips: Sequence[Clip]) -> list[str]:
                 f"{clip.name}: its frame rate changes around {clip.changing_fps:.0f} fps, "
                 "so the render converts it to the fps of the film and keeps the sound in place"
             )
+        if clip.is_hdr:
+            found.append(f"{clip.name} is HDR, it will be converted to the normal colors of the film")
         if clip.repeats_frames:
             found.append(f"{clip.name}: saved as {clip.fps:.0f} fps, but shows about {clip.real_fps:.0f} new frames/s")
         if clip.reel_width < SIZES["1080p"].width:

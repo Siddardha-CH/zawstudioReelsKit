@@ -19,7 +19,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from reelskit.delivery.encoding import COLOR_TAGS, video_arguments
-from reelskit.delivery.footage import Clip, UnusableClipError, probe
+from reelskit.delivery.footage import HDR_TRANSFERS, Clip, UnusableClipError, probe
 from reelskit.delivery.output import replacing
 from reelskit.delivery.profiles import QUALITIES, SIZES
 from reelskit.delivery.stills import FORMATS
@@ -45,7 +45,6 @@ COLUMNS, ROWS = 90, 160
 MIN_RATE = 60
 FRAMES_PER_PART = 4
 SOFTEN_FRAMES = (2, 240)
-HDR_TRANSFERS = frozenset({"smpte2084", "arib-std-b67"})
 FIELD_COLUMNS = round(COLUMNS * FLASH_FIELD_SIZE[0] / FLASH_VIEW_SIZE[0])
 FIELD_ROWS = round(ROWS * FLASH_FIELD_SIZE[1] / FLASH_VIEW_SIZE[1])
 MAX_AREA = FLASH_FIELD_SHARE * FIELD_COLUMNS * FIELD_ROWS

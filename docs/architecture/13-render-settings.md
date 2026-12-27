@@ -67,6 +67,17 @@ A clip counts as changing when more than 1% of its length has other distances be
 The recommendation then uses the usual frame rate and not the average, which is too low. `delivery/frame_rate.py` reads the header of an MP4 or MOV file first.
 Only when the header leaves a doubt, and for other formats, it reads the times of all pictures, which takes longer for a large file. A file that does not store them all, such as some AVI files, is not named.
 
+### HDR clips
+
+Many phones record HDR, as HLG or as PQ. `reels recommend` names such a clip:
+
+```text
+Note: clip-02.mov is HDR, it will be converted to the normal colors of the film.
+```
+
+You do not have to convert the clip yourself. Every render, preview and cover does it in the same way, and [03-providers.md](03-providers.md#ffmpeg-ready-tested) says how.
+The conversion of a 4K HLG clip is slow: about 2.4 s of processor time for each picture, against 0.6 s in 1080p, when ffmpeg has no `libplacebo`.
+
 ## Size
 
 | Size | Pixels | Peak bitrate | Recommended when |

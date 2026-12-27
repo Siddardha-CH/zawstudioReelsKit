@@ -48,7 +48,7 @@ from reelskit.delivery.picture_check import unexpected_parts
 from reelskit.delivery.preview_image import FORMATS, Request, Source, encode, plan
 from reelskit.delivery.profiles import PLATFORMS, QUALITIES, SIZES
 from reelskit.delivery.timing import Span
-from reelskit.film import ffmpeg
+from reelskit.film import ffmpeg, libplacebo
 from reelskit.film.font import load_font
 from reelskit.film.spec import load_spec
 from reelskit.loopback import LoopbackServer
@@ -1439,6 +1439,7 @@ class ClipTests(LiveTestCase):
 
     NUMBERS = "geq=lum='if(bitand(N,pow(2,floor(X/18))),255,0)':cb=128:cr=128"
     COLORS = ("#804020", "#208040", "#404088", "#808080")
+    LIBPLACEBO_TOLERANCE = 12
     DRAFT = ("--quality", "draft", "--size", "720p")
 
     def setUp(self) -> None:
@@ -1538,7 +1539,7 @@ class ClipTests(LiveTestCase):
         kinds = {
             "small": f"{drawn},scale=out_color_matrix=bt601:{yuv}",
             "large": f"{drawn},scale=720:1280:out_color_matrix=bt709:{yuv}",
-            "hlg": f"{linear},zscale=p=bt2020:t=arib-std-b67:m=bt2020nc:r=tv:npl=203,format=yuv420p10le",
+            "hlg": f"{linear},zscale=p=bt2020:t=arib-std-b67:m=bt2020nc:r=tv:npl=203:agamma=0,format=yuv420p10le",
             "pq": f"{linear},zscale=p=bt2020:t=smpte2084:m=bt2020nc:r=tv:npl=203,format=yuv420p10le",
         }
         source = "color=black:s=144x256:r=30:d=1,format=rgb24"
@@ -1548,11 +1549,15 @@ class ClipTests(LiveTestCase):
         self.film(*({"start": index, "end": index + 1, "clip": {"file": clip}} for index, clip in enumerate(clips)))
         film = self.render()[1]
         points = [(540, 240 + 480 * row) for row in range(4)]
-        for index, clip in enumerate(clips):
+        exact = PaletteTestCase.TOLERANCE
+        mapped = self.LIBPLACEBO_TOLERANCE if libplacebo.is_usable() else exact
+        for index, (clip, tolerance) in enumerate(zip(clips, (exact, exact, mapped, mapped), strict=True)):
             for name, color in zip(self.COLORS, shown_colors(film, index + 0.5, points), strict=True):
                 with self.subTest(clip=clip, expected=name, shown=color):
                     distance = max(abs(a - b) for a, b in zip(color, bytes.fromhex(name[1:]), strict=True))
-                    self.assertLessEqual(distance, PaletteTestCase.TOLERANCE)
+                    self.assertLessEqual(distance, tolerance)
+        names = ("color_space", "color_primaries", "color_transfer", "color_range")
+        self.assertEqual([probe(film)["video"].get(name) for name in names], ["bt709", "bt709", "bt709", "tv"])
 
     def talk(self, name: str, sound: str) -> str:
         """Make a gray clip of 4 s with sound."""
@@ -2632,7 +2637,7 @@ class ClipFilmTests(LiveTestCase):
         self.assertLess(picture_distance((cover, 0), (phone, 0)), 3)
         for transfer, white in (("smpte2084", 143), ("arib-std-b67", 180)):
             with self.subTest(transfer=transfer):
-                tags = f"setparams=range=tv:colorspace=bt2020nc:color_primaries=bt2020:color_trc={transfer}"
+                tags = f"setparams=range=tv:color_trc={transfer}"
                 source = f"color=gray:s=180x320:r=30:d=0.5,format=yuv420p,geq=lum={white}:cb=128:cr=128,{tags}"
                 hdr = self.assets / f"{transfer}.mp4"
                 run("ffmpeg", "-v", "error", "-f", "lavfi", "-i", source, "-c:v", "libx264", hdr)
@@ -3005,11 +3010,14 @@ class FootageTests(LiveTestCase):
         self.assertIn("doubled.mp4", output)
         self.assertIn("30 fps", output)
 
-    def test_only_a_clip_with_a_changing_frame_rate_gets_a_note(self) -> None:
+    def test_only_a_clip_from_a_phone_gets_notes(self) -> None:
         self.reels("init", "clip")
         project = self.root / "work/projects/clip"
-        for name, kept in (("steady.mp4", "1"), ("phone.mov", "lt(n,120)+gt(mod(n,5),1)")):
-            filters = ("-vf", f"select='{kept}'", "-fps_mode", "vfr")
+        for name, kept, transfer in (
+            ("steady.mp4", "1", "bt709"),
+            ("phone.mov", "lt(n,120)+gt(mod(n,5),1)", "arib-std-b67"),
+        ):
+            filters = ("-vf", f"select='{kept}',setparams=color_trc={transfer}", "-fps_mode", "vfr")
             run(
                 "ffmpeg",
                 "-v",
@@ -3023,7 +3031,8 @@ class FootageTests(LiveTestCase):
             )
         output = self.reels("recommend", project)
         self.assertIn("phone.mov: its frame rate changes around 25 fps, so the render converts it", output)
-        self.assertNotIn("steady.mp4: ", output)
+        self.assertIn("phone.mov is HDR, it will be converted to the normal colors of the film", output)
+        self.assertNotIn("steady.mp4", output)
         self.assertRegex(output, r"fps +25 ")
 
     def test_damaged_clip_is_skipped_and_the_good_one_sets_the_fps(self) -> None:

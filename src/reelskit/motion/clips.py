@@ -15,7 +15,7 @@ from urllib.parse import quote, unquote
 
 from reelskit.delivery.output import require_unused
 from reelskit.delivery.video_input import video_input
-from reelskit.film.clip_chain import HDR_TRANSFERS, ClipChain, to_bt709
+from reelskit.film.clip_chain import COLOR_ENTRIES, ClipChain, VideoColors, missing_tags, stated_colors, to_bt709
 from reelskit.motion.access import CACHE, Access, Refused, film_access, project_folder
 from reelskit.motion.camera import Camera, MotionError
 from reelskit.motion.spec import MotionSpec
@@ -30,19 +30,13 @@ WAIT_S = 0.1
 
 
 @dataclass(frozen=True, slots=True)
-class Recording:
+class Recording(VideoColors):
     """Picture of a video file as a player shows it. ``start`` is the time stamp of its first moment."""
 
     width: int
     height: int
     start: float = 0.0
     end: float = math.inf
-    transfer: str = ""
-    matrix: str = ""
-
-    @property
-    def is_hdr(self) -> bool:
-        return self.transfer in HDR_TRANSFERS
 
     def cover(self, width: float, height: float) -> tuple[int, int]:
         """Return the smallest size that still covers the box. A small picture is not enlarged."""
@@ -114,14 +108,14 @@ def _facts(answer: dict[str, Any]) -> Recording:
         end = float(stream.get("start_time", start)) + float(stream["duration"]) - start
     elif "duration" in file:
         end = float(file["duration"])
-    return Recording(width, height, start, end, stream.get("color_transfer", ""), stream.get("color_space", ""))
+    return Recording(width, height, start, end, **stated_colors(stream))
 
 
 def read_recording(cut: Cut) -> Recording:
     """Ask ffprobe about the video file or say what is wrong with it."""
     if shutil.which("ffprobe") is None:
         raise MotionError(f"ffprobe was not found in PATH, and {cut.name} needs it. It is a part of ffmpeg")
-    stream = "width,height,start_time,duration,sample_aspect_ratio,color_transfer,color_space"
+    stream = f"width,height,start_time,duration,sample_aspect_ratio,{COLOR_ENTRIES}"
     entries = f"stream={stream}:stream_side_data=rotation:format=start_time,duration"
     command = ["ffprobe", "-v", "error", "-select_streams", "V:0", "-show_entries", entries, "-of", "json"]
     result = subprocess.run(
@@ -169,13 +163,14 @@ def cut_arguments(cut: Cut, recording: Recording, size: tuple[int, int], run: ra
     begin = round((recording.start + cut.start) * 1_000_000)
     early = round(EARLY_FRAMES / cut.fps * 1_000_000)
     first = run.start * 1_000_000 // cut.fps / 1_000_000
-    guess = ":in_color_matrix=bt709" if recording.matrix in ("", "unknown") and min(size) >= HD_LINES else ""
+    guess = ":in_color_matrix=bt709" if recording.matrix is None and min(size) >= HD_LINES else ""
+    colors = [*missing_tags(recording, (recording.width, recording.height)), *to_bt709(recording)]
     treatment = ClipChain(
         frame_rate=[
             f"settb=AVTB,setpts=(PTS-{begin})/{cut.speed}-{early}",
             f"fps={cut.fps}:round=up:start_time={first:.6f}",
         ],
-        colors=to_bt709(is_hdr=True) if recording.is_hdr else (),
+        colors=colors if recording.has_wide_colors else (),
         fit=[f"scale={size[0]}:{size[1]}{guess}:{EXACT}", "setsar=1"],
     )
     jpeg = f"scale=out_color_matrix=bt601:out_range=pc:{EXACT},format=yuvj444p"
@@ -185,6 +180,16 @@ def cut_arguments(cut: Cut, recording: Recording, size: tuple[int, int], run: ra
         *("-map", "0:V:0", "-vf", f"{treatment},{jpeg}", "-fps_mode", "passthrough"),
         *("-frames:v", str(len(run)), "-q:v", str(JPEG_SCALE), "-start_number", str(run.start), pattern),
     ]
+
+
+def _color_problem(name: str, reason: str) -> str:
+    """Explain a failure of the filter ``zscale``, which is missing or does not know the colors."""
+    if "No such filter" not in reason:
+        return f"{name} has colors that ffmpeg cannot convert. Save the clip with BT.709 colors"
+    return (
+        f"{name} has HDR or wide colors, and this ffmpeg has no zscale to convert them. "
+        "Install a full build of ffmpeg or save the clip with BT.709 colors"
+    )
 
 
 @dataclass
@@ -244,11 +249,8 @@ class ClipPictures:
             for run in cut.runs():
                 self.run(cut_arguments(cut, recording, size, run, target))
         except MotionError as error:
-            if recording.is_hdr and "zscale" in str(error):
-                advice = "Install a full ffmpeg or save the video without HDR"
-                raise MotionError(
-                    f"{cut.name} is an HDR video, and this ffmpeg has no zscale filter. {advice}"
-                ) from None
+            if recording.has_wide_colors and "zscale" in str(error):
+                raise MotionError(_color_problem(cut.name, str(error))) from None
             raise MotionError(f"cannot cut {cut.name} into pictures: {error}") from error
         for picture in cut.pictures:
             if not (target / f"{picture:06d}.jpg").is_file():

@@ -141,6 +141,13 @@ class SkippedClipTests(unittest.TestCase):
         self.decoded["good.mp4"] = (0, "", "")
         self.assertEqual(scan(self.folder).skipped, ())
 
+    def test_hdr_is_read_from_the_transfer(self) -> None:
+        for transfer, expected in (("arib-std-b67", True), ("smpte2084", True), ("bt709", False), (None, False)):
+            with self.subTest(transfer=transfer):
+                self.probed["a.mp4"] = (0, answer(**({"color_transfer": transfer} if transfer else {})), "")
+                touch(self.folder / "a.mp4", b"clip")
+                self.assertEqual([clip.is_hdr for clip in scan(self.folder).clips], [expected])
+
     def test_missing_tool_is_not_the_fault_of_a_clip(self) -> None:
         touch(self.folder / "good.mp4")
         self.which.return_value = None

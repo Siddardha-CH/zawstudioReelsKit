@@ -88,6 +88,9 @@ class SourceTests(ToolTestCase):
 
 
 class PictureTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.enterContext(mock.patch("reelskit.film.libplacebo.is_usable", return_value=False))
+
     def chain(self, item: Part, fps: int = 30) -> str:
         return chains([item], 0, (1080, 1920), fps)[0]
 
