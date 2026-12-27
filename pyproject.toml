@@ -25,6 +25,7 @@ dev = ["ruff>=0.15", "mypy>=1.19"]
 ci = ["actionlint-py>=1.7", "coverage>=7.10", "pip-audit>=2.9", "shellcheck-py>=0.11", "zizmor>=1.16"]
 motion = ["numpy>=2.3", "scipy>=1.17", "playwright>=1.55"]
 scenes = ["scenedetect>=0.7"]
+speech = ["faster-whisper>=1.2.1"]
 
 [project.scripts]
 reels = "reelskit.cli.app:main"
@@ -48,7 +49,7 @@ strict = true
 files = ["src", "tests", "scripts", "examples"]
 
 [[tool.mypy.overrides]]
-module = ["scipy.*", "playwright.*", "scenedetect.*"]
+module = ["scipy.*", "playwright.*", "scenedetect.*", "faster_whisper.*", "huggingface_hub.*"]
 ignore_missing_imports = true
 
 [tool.coverage.run]

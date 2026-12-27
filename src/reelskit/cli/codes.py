@@ -35,12 +35,13 @@ CATALOGUE = (
             r"^(--(provider|workers|yes) works only with .+|--limit and --yes work only together with --snap"
             r"|--version works alone or with --note, .+|--(keep|stems) saves only the whole film, .+|--(from"
             r"|dry-run) needs --shift.+|--shift, --scale and --merge change saved captions: .+"
-            r"|--replace belongs to an import: .+)$"
+            r"|--replace belongs to an import: .+|--model, --language and --yes work only with --from-audio, .+"
+            r"|--from-audio works alone: .+)$"
         ),
     ),
     (
         "argument.no_answer",
-        r"^nothing was (removed|written), because nobody answered the question\. Add --yes to skip it$",
+        r"^nothing was (removed|written|downloaded), because nobody answered the question\. Add --yes to skip it$",
     ),
     ("program.missing", r"^\w+( and \w+)? (was )?not found in PATH"),
     (
@@ -424,7 +425,7 @@ CATALOGUE = (
         "captions.words",
         (
             rf"^{_CAPTION}(words must hold every word of the text in the same order"
-            r"|the word '.*' must start from \S+ and before \S+, not at \S+)$"
+            r"|the word '.*' must (start from \S+ and before|end from \S+ to) \S+, not at \S+)$"
         ),
     ),
     ("captions.before_film", rf"^{_CAPTION}starts before the film$"),
@@ -452,6 +453,19 @@ CATALOGUE = (
         r"^\d+( captions became \d+| of \d+ captions changed) in (?P<file>.+), the old version is in \S.*$",
     ),
     ("captions.shown", r"^\d+( captions became \d+| of \d+ captions changed), only shown and not saved$"),
+    ("speech.listening", r"^Listening to .+ on this computer\. A long recording takes a while\.$"),
+    ("speech.no_words", r"^no words found in .+, check its sound, --language and --model$"),
+    ("speech.language", r"^the speech model does not know the language '.*'$"),
+    ("speech.refused", r"^Nothing was downloaded\. Answer y or add --yes to load the speech model\.$"),
+    ("speech.downloaded", r"^speech model \S+ downloaded from \S+$"),
+    ("speech.not_downloaded", r"^the speech model \S+ was not downloaded: .+$"),
+    ("speech.unknown_model", r"^unknown speech model: .+\. Use one of: tiny, .+$"),
+    ("speech.no_model", r"^the speech model \S+ is not on this computer yet, reels captions can download it$"),
+    ("speech.incomplete", r" is not a complete speech model, it needs the files [\w.*, ]+$"),
+    (
+        "speech.no_filter",
+        r"^(this build of ffmpeg has no whisper filter|the whisper filter of this ffmpeg has no word times)\. Use .+$",
+    ),
     ("beats.saved", r"^\d+ beats and \d+ first beats of bars saved in (?P<file>.+)$"),
     ("beats.bars_guessed", r"^bars: a guess with \d+ beats in each, --first-bar <second> corrects it$"),
     ("beats.music_short", r"^the music is \S+ s shorter than the film and does not repeat$"),
@@ -835,6 +849,8 @@ CATALOGUE = (
     ("doctor.packages", r"^packages: "),
     ("doctor.chromium", r"^chromium: "),
     ("doctor.hyperframes", r"^hyperframes: "),
+    ("doctor.speech", r"^speech: "),
+    ("doctor.whisper_filter", r"^whisper filter: "),
     ("doctor.engines", r"^ready engines: "),
     ("ci.result", r"^CI: "),
     ("ci.check", r"^(tests|compile|skills|projects|assets|privacy): "),

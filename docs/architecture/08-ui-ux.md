@@ -390,6 +390,16 @@ A new command needs no code for this, because every message that it prints with 
 | `captions.unchanged` | `nothing to change in work/projects/my-film/data/captions.json` |
 | `captions.changed` | `4 of 12 captions changed in work/projects/my-film/data/captions.json, the old version is in captions.backup-1.json` |
 | `captions.shown` | `12 captions became 9, only shown and not saved` |
+| `speech.listening` | `Listening to voice.wav on this computer. A long recording takes a while.` |
+| `speech.no_words` | `no words found in voice.wav, check its sound, --language and --model` |
+| `speech.language` | `the speech model does not know the language 'xx'` |
+| `speech.refused` | `Nothing was downloaded. Answer y or add --yes to load the speech model.` |
+| `speech.downloaded` | `speech model small downloaded from https://huggingface.co/Systran/faster-whisper-small` |
+| `speech.not_downloaded` | `the speech model small was not downloaded: some of its files are missing` |
+| `speech.unknown_model` | `unknown speech model: big. Use one of: tiny, base, small, medium, large-v3, a folder with a converted model or a ggml file of whisper.cpp` |
+| `speech.no_model` | `the speech model small is not on this computer yet, reels captions can download it` |
+| `speech.incomplete` | `models/own is not a complete speech model, it needs the files config.json, model.bin, tokenizer.json, vocabulary.*` |
+| `speech.no_filter` | `this build of ffmpeg has no whisper filter. Use ffmpeg 9.0 or newer with whisper, or --model with a name such as small` |
 | `beats.saved` | `32 beats and 8 first beats of bars saved in work/projects/my-film/data/beats.json` |
 | `beats.bars_guessed` | `bars: a guess with 4 beats in each, --first-bar <second> corrects it` |
 | `beats.music_short` | `the music is 2.5 s shorter than the film and does not repeat` |
@@ -544,6 +554,8 @@ A new command needs no code for this, because every message that it prints with 
 | `doctor.packages` | `packages: numpy, scipy and playwright are installed` |
 | `doctor.chromium` | `chromium: version 141.0 starts` |
 | `doctor.hyperframes` | `hyperframes: is not installed, optional` |
+| `doctor.speech` | `speech: missing faster-whisper, huggingface_hub for captions from a recording, optional` |
+| `doctor.whisper_filter` | `whisper filter: found, with word times` |
 | `doctor.engines` | `ready engines: motion, ffmpeg` |
 | `ci.result` | `CI: all checks passed` |
 | `ci.check` | `tests: 505 tests passed` |

@@ -9,8 +9,10 @@ from collections.abc import Iterator
 from dataclasses import asdict, dataclass
 from itertools import pairwise
 from pathlib import Path
+from typing import Any
 
 from reelskit.film.font import FontError, describe, load_font
+from reelskit.project.backup import write_file
 from reelskit.schema import build, read_object
 from reelskit.standards import POLISH_READING_SPEED_CPS, READING_SPEED_CPS
 
@@ -21,14 +23,17 @@ STREAM_GAP_S = 0.2
 _ARROW = "-->"
 _TIME = r"(?:(\d+):)?([0-5]?\d):([0-5]?\d)[,.](\d{1,3})"
 _TIMES = re.compile(rf"\s*{_TIME}\s*{_ARROW}\s*{_TIME}(\s.*)?")
-_STYLE = re.compile(r"</?[a-zA-Z][^>]*>|\{\\[^}]*\}")
+_STYLE = re.compile(r"</?[a-zA-Z][^<>]*>|\{\\[^{}]*\}")
 _POLISH = re.compile("[ąćęłńóśźż]", re.IGNORECASE)
 
 
 @dataclass(frozen=True, slots=True)
 class Word:
+    """A word of a caption. ``end`` is known only when the words come from a recording."""
+
     text: str
     start: float
+    end: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -170,6 +175,9 @@ def _word_problems(caption: Caption) -> list[str]:
         if not earliest <= word.start < caption.end:
             limits = f"from {clock(earliest)} and before {clock(caption.end)}"
             return [f"the word '{word.text}' must start {limits}, not at {clock(word.start)}"]
+        if word.end is not None and not word.start <= word.end <= caption.end:
+            limits = f"from {clock(word.start)} to {clock(caption.end)}"
+            return [f"the word '{word.text}' must end {limits}, not at {clock(word.end)}"]
         earliest = word.start
     return []
 
@@ -255,10 +263,16 @@ def load(path: Path) -> list[Caption]:
     return list(build(CaptionFile, read_object(path), path.name).captions)
 
 
-def save(path: Path, captions: list[Caption]) -> None:
-    items = [asdict(caption) for caption in captions]
-    for item in items:
-        if not item["words"]:
-            del item["words"]
-    content = json.dumps({"captions": items}, ensure_ascii=False, indent=2)
-    path.write_text(content + "\n", encoding="utf-8")
+def to_values(caption: Caption) -> dict[str, Any]:
+    """Return the fields of a caption for a JSON file, without the ones that are not known."""
+    values = asdict(caption)
+    values["words"] = [{name: value for name, value in word.items() if value is not None} for word in values["words"]]
+    if not values["words"]:
+        del values["words"]
+    return values
+
+
+def save(path: Path, captions: list[Caption]) -> Path | None:
+    """Save the captions and return the copy of the older ones, if there were any."""
+    content = json.dumps({"captions": list(map(to_values, captions))}, ensure_ascii=False, indent=2)
+    return write_file(path, f"{content}\n".encode())

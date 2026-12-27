@@ -25,6 +25,7 @@ flowchart LR
 | `reels cut <folder>` | footage | joins the parts of your recordings that [`data/cuts.json`](#datacutsjson) names to one clip, `video/cut-01.mp4`, and moves their captions; the recordings stay as they are |
 | `reels cut <folder> --remove-silence` | footage | takes [long pauses](#long-pauses) out of the cut list, or makes the list from a recording; you read it before the next `reels cut` |
 | `reels captions <folder> <file>` | captions | imports an SRT, WebVTT or ASS file to `data/captions.json` and checks its timing; without a file it checks the saved captions |
+| `reels captions <folder> --from-audio voice.wav` | captions | finds the words of a recording with a [speech model on your computer](#captions-from-a-recording) and saves them as captions with word times |
 | `reels captions <folder> --shift -0.4 --from 12` | captions | moves the saved captions after a new cut; `--scale` stretches their times, `--merge` joins short ones, `--dry-run` only shows the result |
 | `reels captions <folder> --export srt` | captions | saves the checked captions as a separate SRT or WebVTT file in `out/` |
 | `reels beats <folder>` | rhythm | finds the tempo and the beats of the music and saves them to `data/beats.json`; `--snap` moves the scene changes of `film.json` to beats |
@@ -1121,14 +1122,15 @@ The rules come from the [WebVTT standard](https://www.w3.org/TR/webvtt1/) and th
 2026-12-25. An ASS line that stands in several layers with the same text and times is one caption. Automatic captions that repeat each line in the next cue
 are imported as they are, so remove the repeated lines first.
 
-A WebVTT file can hold word times, for example `First <00:00:01.250>words`. They are kept in `words`, a field that other captions do not have:
+A WebVTT file can hold word times, for example `First <00:00:01.250>words`. They are kept in `words`, a field that other imported captions do not have:
 
 ```json
 { "start": 0.5, "end": 2, "text": "First words", "words": [{ "text": "First", "start": 0.5 }, { "text": "words", "start": 1.25 }] }
 ```
 
 The words together give the whole text. Each one starts during the caption and not before the previous word. When you change the text, change `words` too
-or remove the field.
+or remove the field. A word from [a recording](#captions-from-a-recording) also has its `end`, which is optional and never after the end of the caption:
+`{ "text": "First", "start": 0.5, "end": 0.8 }`.
 
 To offer captions that viewers can turn on and off, export a separate UTF-8 file from the saved captions.
 
@@ -1149,7 +1151,7 @@ join captions, do that first and export afterwards.
 | captions overlap, end before they start or after the film | `[FAIL]`, nothing is imported |
 | a caption without text, or one in `captions.json` that starts before 0 | `[FAIL]` |
 | text without a time, an unreadable time, a missing empty line | `[FAIL]`, nothing is imported |
-| words that differ from the text, or start in the wrong order or outside their caption | `[FAIL]`, nothing is imported |
+| words that differ from the text, start in the wrong order or outside their caption, or end before they start or after their caption | `[FAIL]`, nothing is imported |
 | more than 20 characters per second, 17 when the text has Polish letters | `[WARN]`, the import continues |
 | characters that the fonts of the film do not have | `[WARN]`, the import continues |
 
@@ -1177,7 +1179,59 @@ createFilm({ duration, scenes, always: show, ready: document.fonts.ready });
 
 Each caption is a `p.caption` with a `span.word` for every word. A word gets the class `spoken` when its turn comes.
 With `words` each turn comes at the time from the file. Other captions have one time for the whole text, so the turns follow the length of the words.
-Use a WebVTT file with word times or one word per caption for exact highlights.
+Use captions from a recording, a WebVTT file with word times or one word per caption for exact highlights.
+
+### Captions from a recording
+
+```sh
+python -m pip install -e ".[speech]"
+reels captions work/projects/launch --from-audio work/projects/launch/audio/voice.wav --language en
+```
+
+A speech model on your computer listens to the recording and writes `captions.json` with the start and end of every word. The recording can be any file
+with sound that ffmpeg reads, such as WAV, MP3 or a video. It never leaves the computer. The model runs on the processor, so no graphics card is needed.
+
+| Option | Result |
+|---|---|
+| `--model base` | another model, see below; default `small` |
+| `--language pl` | the language of the recording as a code of two or three letters; without it the model finds the language |
+| `--yes` | downloads a missing model without a question |
+| `--replace` | overwrites other captions; the old ones stay in `data/captions.backup-1.json`, then `captions.backup-2.json` and so on |
+
+There are two ways to run a model:
+
+| Way | What you install | `--model` |
+|---|---|---|
+| [faster-whisper](https://github.com/SYSTRAN/faster-whisper), MIT license | the extra `speech` | `tiny` (78 MB), `base` (148 MB), `small` (486 MB), `medium` (1531 MB), `large-v3` (3091 MB), or a folder with a converted model |
+| the [`whisper` filter](https://ffmpeg.org/ffmpeg-filters.html#whisper-1) of ffmpeg 9.0 or newer, without a Python package | a build of ffmpeg with this filter, and a `ggml` file from [whisper.cpp](https://huggingface.co/ggerganov/whisper.cpp) | the path of that file |
+
+A larger model makes fewer mistakes and is slower. `reels doctor` says which of the two ways is ready. Many builds of ffmpeg do not have the filter, and
+older versions of it do not give the time of each word. The kit takes pauses out of the sound before the filter hears it, because the filter stretches words over
+them. In a loud place it finds no pauses, so prefer faster-whisper for such a recording.
+
+A model with a name is downloaded once, from [Systran on Hugging Face](https://huggingface.co/Systran) and only after you answer `y`. The question names the
+size and the address. A name always stands for the same published files. They go to the shared cache of Hugging Face, `~/.cache/huggingface` if you did not
+choose another place. When the model is there, the command does not use the internet. Sizes, licenses and versions were checked on 2026-12-25.
+
+The words become captions in this way:
+
+- A caption has at most 3 words and 22 characters, so that it usually fits on one line of a text film at the default size. Only a single longer word is wider.
+- A new caption starts after a sentence, after a pause of 0.5 s or more, and where a long sentence has to be split. A short sentence stays whole.
+- A caption stays until the next one, but not longer than 0.5 s after its last word.
+- When the recording is the `voice`, `audio` or `music` of `film.json`, its `start_s` is taken into account. Words before that second are left out.
+  For a recording that starts later in the film, move the captions with [`--shift`](#shift-stretch-and-merge).
+
+The captions pass the same checks as an import. Listening takes a while, so they are saved also when a check finds a problem, for example words after the
+end of the film. The command names the problem and ends with an error.
+
+The result is a draft. Read it, because a model can mishear names, write a number in figures (`9.` instead of `nine`) or leave a word out. Correct a word in
+`text` and in `words`. Known limits:
+
+- In languages that do not put spaces between words, such as Chinese, Japanese or Thai, a whole phrase counts as one word.
+- The filter can write a sound as words, such as `(siren wailing)`. Remove such a caption.
+- The model does not know who speaks. Two people who speak at once can end up in one caption.
+- The filter of ffmpeg 9.0 writes wrong words for a language code that its model does not know. From 9.1 on the command stops with an error.
+- On Windows ffmpeg cannot open a `ggml` file when its name has letters such as `ż`. Rename the file.
 
 ### Shift, stretch and merge
 

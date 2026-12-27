@@ -17,6 +17,7 @@ from typing import Any
 from unittest import mock
 
 from reelskit.agents.sync import RECORD_NAME, TARGETS
+from reelskit.cli import speech as speech_options
 from reelskit.cli.app import main
 from reelskit.cli.codes import CATALOGUE, GENERAL, identify
 from reelskit.delivery import picture_check, preview_image
@@ -32,15 +33,17 @@ from reelskit.motion.camera import MotionError
 from reelskit.motion.score import load_score
 from reelskit.project import beats, sfx, workspace
 from reelskit.project.timeline import Beats, Timeline
-from reelskit.sound import meter
+from reelskit.sound import meter, speech_filter, speech_model
 from reelskit.sound.levels import Hit, Levels
 from reelskit.sound.loudness import NoSoundTrackError
+from reelskit.sound.words import SpokenWord, unknown_language
 from support import ROOT, scene, tiny_font, touch
 
 HAS_NUMPY = importlib.util.find_spec("numpy") is not None
 HAS_SOUND = HAS_NUMPY and importlib.util.find_spec("scipy") is not None
 ROW = re.compile(r"^\| `([a-z_.]+)` \| (.+) \|$", re.MULTILINE)
 PROJECT = Path("reel")
+NO_FILTER = "this build of ffmpeg has no whisper filter"
 FILM: dict[str, Any] = {
     "duration_s": 4,
     "fps": 30,
@@ -73,6 +76,8 @@ QUOTED = (
     ("cue.outside", "the cue '{}' at 9.5 s comes after the end of the film (8 s)"),
     ("cue.not_read", "the cues of the film page were not read, so the picture is without them: {}"),
     ("name.unknown", "reel.json: unknown platform '{}'. Available: all, instagram, tiktok, youtube"),
+    ("speech.unknown_model", "unknown speech model: {}. Use one of: tiny, base, small, medium, large-v3"),
+    ("speech.not_downloaded", "the speech model small was not downloaded: {}"),
     ("json.unknown_field", "reel.json: unknown fields: {}"),
     ("film.color", "film.json: scenes item 1: invalid color: {}"),
     ("film.color", "film.json: scenes item 1: clip: invalid fill_end_color: {}"),
@@ -156,6 +161,8 @@ NAMED = (
     ("footage.soft_crop", "{}: a full-screen vertical crop is enlarged 1.8 times and looks soft"),
     ("captions.encoding", "{} was read as Windows-1250. Check the special characters."),
     ("cuts.other_file", "{} is not a clip from `reels cut`, so it stays as it is. Choose another --out"),
+    ("speech.no_words", "no words found in {}, check its sound, --language and --model"),
+    ("speech.incomplete", "{} is not a complete speech model, it needs the files config.json, model.bin"),
     (
         "cuts.own_clip",
         "cuts.json names {}, the file that this command saves. Choose another --out, or another recording in the list",
@@ -541,11 +548,62 @@ class RealMessagesTests(unittest.TestCase):
                 touch(Path("film.srt"), text.encode())
                 self.assertEqual(self.codes("captions", PROJECT, "film.srt"), codes)
         touch(Path("film.srt"), good.replace("A B", "ż").encode("cp1250"))
-        codes = ["captions.encoding", "captions.imported"]
+        codes = ["captions.encoding", "cuts.captions_copy", "captions.imported"]
         self.assertEqual(self.codes("captions", PROJECT, "film.srt", "--replace"), codes)
         self.assertEqual(self.codes("captions", PROJECT), ["captions.valid"])
+        long_word = {"text": "ż", "start": 0, "end": 9}
+        wrong = {"captions": [{"start": 0, "end": 2, "text": "ż", "words": [long_word]}]}
+        self.assert_check([({"film": FILM, "captions": wrong}, ["captions.words"])])
         early = {"captions": [{"start": -1, "end": 1, "text": "A"}]}
         self.assert_check([({"film": FILM, "captions": early}, ["captions.before_film"])])
+
+    def test_captions_from_a_recording(self) -> None:
+        self.write(reel=REEL, film=FILM)
+        touch(Path("voice.wav"))
+        words = [SpokenWord("AB", 0, 1)]
+        for problem, options, codes in (
+            ({"return_value": words}, (), ["speech.listening", "captions.imported"]),
+            ({"return_value": []}, ("--replace",), ["speech.listening", "speech.no_words"]),
+            ({"side_effect": unknown_language("xx")}, ("--replace",), ["speech.listening", "speech.language"]),
+        ):
+            here = mock.patch("reelskit.sound.speech_model.to_download", return_value=None)
+            found = mock.patch("reelskit.cli.spoken_captions.find_words", **problem)
+            with self.subTest(codes=codes), here, found:
+                self.assertEqual(self.codes("captions", PROJECT, "--from-audio", "voice.wav", *options), codes)
+        for refused, codes in (
+            (["--model", "tiny"], ["argument.no_effect"]),
+            (["--from-audio", "voice.wav", "--merge", "1"], ["argument.no_effect"]),
+            (["--from-audio", "voice.wav"], ["captions.other_saved"]),
+        ):
+            with self.subTest(refused=refused):
+                self.assertEqual(self.codes("captions", PROJECT, *refused), codes)
+
+    def test_speech_models(self) -> None:
+        self.enterContext(mock.patch.object(speech_model, "missing_packages", return_value=[]))
+        self.enterContext(mock.patch.object(speech_model, "_snapshot", side_effect=FileNotFoundError("offline")))
+        self.enterContext(mock.patch.object(speech_filter, "require_ffmpeg"))
+        self.enterContext(mock.patch.object(speech_filter, "shortcoming", return_value=NO_FILTER))
+        Path("half").mkdir()
+        for use, code in (
+            (lambda: speech_model.require("big"), "speech.unknown_model"),
+            (lambda: speech_model.require("half"), "speech.incomplete"),
+            (lambda: speech_model.require("tiny"), "speech.no_model"),
+            (lambda: speech_model.download(speech_model.MODELS["tiny"]), "speech.not_downloaded"),
+            (speech_filter.require, "speech.no_filter"),
+        ):
+            with self.subTest(code), self.assertRaises((ValueError, OSError, RuntimeError)) as caught:
+                use()
+            self.assertEqual(identify(str(caught.exception))[0], code)
+
+    def test_download_of_a_speech_model(self) -> None:
+        output = self.enterContext(contextlib.redirect_stdout(io.StringIO()))
+        self.enterContext(mock.patch.object(speech_model, "to_download", return_value=speech_model.MODELS["tiny"]))
+        self.enterContext(mock.patch.object(speech_model, "download"))
+        self.assertTrue(speech_options.prepare("tiny", agreed=True))
+        with mock.patch("builtins.input", return_value="n"):
+            self.assertFalse(speech_options.prepare("tiny", agreed=False))
+        lines = [line.removeprefix("[OK] ") for line in output.getvalue().splitlines()]
+        self.assertEqual([identify(line)[0] for line in lines], ["speech.downloaded", "speech.refused"])
 
     def test_assets(self) -> None:
         root = workspace.ASSETS

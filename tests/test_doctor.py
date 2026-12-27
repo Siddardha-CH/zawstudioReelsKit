@@ -67,6 +67,34 @@ class StabilizeTests(unittest.TestCase):
                 self.assertIn("ffmpeg-full", finding.fix)
 
 
+class SpeechTests(unittest.TestCase):
+    """Captions from a recording need one of two optional ways, so nothing here stops another engine."""
+
+    def test_missing_package_comes_with_the_extra(self) -> None:
+        with mock.patch("importlib.util.find_spec", return_value=None):
+            finding = doctor.check_speech()
+        self.assertFalse(finding.ok)
+        self.assertTrue(finding.optional)
+        self.assertIn("missing faster-whisper, huggingface_hub", finding.message)
+        self.assertIn("[speech]", finding.fix)
+        with mock.patch("importlib.util.find_spec"):
+            self.assertTrue(doctor.check_speech().ok)
+
+    def test_doctor_says_if_ffmpeg_has_the_whisper_filter(self) -> None:
+        for output, ok, message in (
+            ("Filter whisper\n  translate <boolean> ..F....A...\n", True, "found, with word times"),
+            ("Filter whisper\n", False, "the whisper filter of this ffmpeg has no word times"),
+            ("Unknown filter 'whisper'.\n", False, "this build of ffmpeg has no whisper filter"),
+        ):
+            run = mock.patch("subprocess.run", return_value=mock.Mock(stdout=output))
+            with self.subTest(message), run, mock.patch("shutil.which"):
+                finding = doctor.check_whisper_filter()
+                self.assertEqual((finding.ok, finding.message), (ok, message))
+                self.assertTrue(finding.optional)
+        with mock.patch("shutil.which", return_value=None):
+            self.assertIn("without ffmpeg", doctor.check_whisper_filter().message)
+
+
 class EnvironmentTests(unittest.TestCase):
     def test_missing_packages_are_named_and_block_the_browser_check(self) -> None:
         with mock.patch("reelskit.doctor.importlib.util.find_spec", return_value=None):

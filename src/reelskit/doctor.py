@@ -15,6 +15,7 @@ from reelskit.film.stabilize import FILTERS as STABILIZE_FILTERS
 from reelskit.motion.camera import CHROMIUM_FIX, NOT_INSTALLED
 from reelskit.motion.render import PACKAGES, packages_fix
 from reelskit.project import workspace
+from reelskit.sound import speech_filter, speech_model
 
 PYTHON_FIX = {
     "win32": "winget install Python.Python.3.14",
@@ -124,6 +125,18 @@ def check_hyperframes() -> Finding:
     return Finding(PROGRAM, ok, message, INSTALL, optional=True)
 
 
+def check_speech() -> Finding:
+    missing = ", ".join(speech_model.missing_packages())
+    message = f"missing {missing} for captions from a recording" if missing else "faster-whisper is installed"
+    return Finding("speech", not missing, message, packages_fix(speech_model.EXTRA), optional=True)
+
+
+def check_whisper_filter() -> Finding:
+    problem = speech_filter.shortcoming() if shutil.which("ffmpeg") else "cannot be checked without ffmpeg"
+    fix = "a build of ffmpeg 9.0 or newer with whisper, only for captions from a recording without faster-whisper"
+    return Finding("whisper filter", not problem, problem or "found, with word times", fix, optional=True)
+
+
 def examine(root: Path) -> list[Finding]:
     system = sys.platform if sys.platform in FFMPEG_FIX else "linux"
     return [
@@ -134,6 +147,8 @@ def examine(root: Path) -> list[Finding]:
         check_packages(),
         check_chromium(system),
         check_hyperframes(),
+        check_speech(),
+        check_whisper_filter(),
     ]
 
 

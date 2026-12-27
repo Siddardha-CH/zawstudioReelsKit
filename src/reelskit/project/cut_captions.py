@@ -8,12 +8,12 @@ from __future__ import annotations
 import json
 import math
 from collections.abc import Iterable, Iterator, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from reelskit.project import caption_formats
 from reelskit.project.caption_edit import Values, read
-from reelskit.project.captions import Caption, decode, text_problems, timing_problems
+from reelskit.project.captions import Caption, decode, text_problems, timing_problems, to_values
 from reelskit.schema import SpecError, build
 from reelskit.standards import MIN_CAPTION_PART_S
 
@@ -83,9 +83,9 @@ def load(path: Path) -> list[Values]:
         problems: list[str] = []
     else:
         parsed, problems = caption_formats.parse(decode(path.read_bytes())[0], path.suffix)
-        items = [asdict(caption) for caption in parsed]
+        items = list(map(to_values, parsed))
         for item in items:
-            item["words"] = list(item["words"])
+            item.setdefault("words", [])
     if not problems:
         captions = [_caption(item) for item in items]
         problems = text_problems(captions) + timing_problems(captions, None)
@@ -95,7 +95,7 @@ def load(path: Path) -> list[Values]:
 
 
 def _caption(item: Values) -> Caption:
-    words = [{"text": word["text"], "start": word["start"]} for word in item.get("words", ())]
+    words = [{name: word[name] for name in ("text", "start", "end") if name in word} for word in item.get("words", ())]
     known = {name: item[name] for name in ("start", "end", "text")} | {"words": words}
     return build(Caption, known, "caption")
 

@@ -11,12 +11,16 @@ Text first, timing second. Captions are only as good as the text behind them.
 
 ## Steps
 
-1. **Transcribe.** Turn the recording into text with word times, e.g. with Whisper. Treat the result as a draft.
+1. **Transcribe.** `reels captions work/projects/<slug> --from-audio <file> --language en` finds the words on this computer and saves
+   them with their times. `reels doctor` says if the speech model can run. A missing model is a large download, so ask the user
+   first, and add `--yes` only after their answer. Treat the result as a draft.
 2. **Correct the text** to match what was really said. Remove fillers such as "um", unless they matter for the rhythm.
 3. **Pronunciation.** Write numbers, abbreviations and names the way they are spoken, e.g. "240" as "two hundred forty", so that the alignment works.
-4. **Align.** Every word gets a start time. Check low-confidence words by hand.
+4. **Align.** Every word gets a start time. Check low-confidence words by hand. After step 1 correct the words in
+   `data/captions.json`, in `text` and in `words`, and run `reels captions work/projects/<slug>` until nothing is wrong.
 5. **Split into blocks** of 1 to 3 words without breaking a question or a short sentence. A new speaker starts a new block.
-6. **Import and check.** Save the blocks as an SRT, WebVTT or ASS file and run `reels captions work/projects/<slug> <file>`.
+   Step 1 does this on its own, but it does not know the speakers.
+6. **Import and check.** For text from another program, save the blocks as an SRT, WebVTT or ASS file and run `reels captions work/projects/<slug> <file>`.
    Word times are kept only from WebVTT, written as `First <00:00:01.250>words`. In the other formats use one word per
    caption for exact highlights. Remove lines that automatic captions repeat in the next block. Fix every `[FAIL]` in the
    file that you import. For a `[WARN]` about the reading time, give the caption more time or shorten the text. For
