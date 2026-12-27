@@ -50,6 +50,9 @@ from reelskit.sound.target import LoudnessTarget
 from reelskit.standards import FRAME_RATES, MIN_VOICE_OVER_MUSIC_DB, TARGET_LUFS
 
 REVIEW_FRAMES = 24
+
+type SheetDrawer = Callable[..., Path]
+
 FAILURE_REASONS: tuple[tuple[type[BaseException], str], ...] = (
     (KeyboardInterrupt, "stopped by the user"),
     (FileNotFoundError, "missing file"),
@@ -336,7 +339,7 @@ def run(args: argparse.Namespace) -> int:
     return max(code, check_film(args, path, out, settings, loudness)[0])
 
 
-def _motion_sheet(args: argparse.Namespace, path: Path, out: Path) -> list[float]:
+def _motion_sheet(args: argparse.Namespace, path: Path, out: Path, draw: SheetDrawer | None = None) -> list[float]:
     """Draw the sheet. It needs no frame rate or size, so both are given and the footage is not analysed."""
     shape = ratio.chosen(args)
     spec = motion.load_spec(path, shape, params.given(args))
@@ -346,7 +349,8 @@ def _motion_sheet(args: argparse.Namespace, path: Path, out: Path) -> list[float
     checks.require_renderable(spec)
     platform = resolve(args.project_dir, Choice(spec.fps, "1080p")).platform
     zones = platform.zones_for(shape) if args.zones else None
-    motion_render.contact_sheet(spec, Path.cwd(), times, out, zones, on_animations=animations.report)
+    draw = draw or motion_render.contact_sheet
+    draw(spec, Path.cwd(), times, out, zones, on_animations=animations.report)
     return times
 
 
@@ -365,18 +369,25 @@ def _film_sheet(args: argparse.Namespace, path: Path, out: Path) -> list[float]:
     return [frame / spec.fps for frame in frames]
 
 
-def _frames(args: argparse.Namespace) -> int:
-    """Save the review sheet of the film that a render would make."""
-    path = checks.require_engine_file(args.project_dir)
+def save_sheet(args: argparse.Namespace, path: Path, draw: SheetDrawer | None = None) -> None:
+    """Save the review sheet of the film that a render would make. ``draw`` can keep a browser open for motion.json."""
     name = params.named(ratio.named(args.project_dir, "frames", ratio.chosen(args)), params.choose(args, path))
     out: Path = args.out or claim_results(args.project_dir) / f"{name}.png"
     require_type(out, ".png")
-    draw = _motion_sheet if path.name == "motion.json" else _film_sheet
-    if args.zones:
-        platforms.explain(target_platform(read_json(path.with_name("reel.json"))))
-    times = draw(args, path, out)
+    times = _motion_sheet(args, path, out, draw) if path.name == "motion.json" else _film_sheet(args, path, out)
     console.provide(times_s=times)
     console.success(f"saved a sheet of {len(times)} frames: {out}")
+
+
+def explain_zones(args: argparse.Namespace, path: Path) -> None:
+    if args.zones:
+        platforms.explain(target_platform(read_json(path.with_name("reel.json"))))
+
+
+def _frames(args: argparse.Namespace) -> int:
+    path = checks.require_engine_file(args.project_dir)
+    explain_zones(args, path)
+    save_sheet(args, path)
     return 0
 
 
@@ -398,6 +409,16 @@ def add_settings(parser: argparse.ArgumentParser) -> None:
     parser.set_defaults(stems=False, given=None, values=None, params=None, chosen=Chosen())
 
 
+def add_sheet_options(parser: argparse.ArgumentParser) -> None:
+    """Add the options that decide what a review sheet shows."""
+    parser.add_argument("project_dir", type=Path)
+    parser.add_argument("--at", type=float, nargs="+", metavar="SECOND", help="exact moments of the film")
+    ratio.add_option(parser)
+    parser.add_argument("--zones", action="store_true", help="shade what the platform covers and the side margins")
+    parser.add_argument("--out", type=Path, help="PNG file (default: out/frames.png)")
+    params.add_options(parser)
+
+
 def register(commands: Commands) -> None:
     render = commands.add_parser("render", help="render data/motion.json or data/film.json to MP4")
     render.add_argument("project_dir", type=Path)
@@ -417,12 +438,7 @@ def register(commands: Commands) -> None:
     render.set_defaults(handler=run)
 
     frames = commands.add_parser("frames", help="save a review sheet with frames of the film")
-    frames.add_argument("project_dir", type=Path)
-    frames.add_argument("--at", type=float, nargs="+", metavar="SECOND", help="exact moments of the film")
-    ratio.add_option(frames)
-    frames.add_argument("--zones", action="store_true", help="shade what the platform covers and the side margins")
-    frames.add_argument("--out", type=Path, help="PNG file (default: out/frames.png)")
-    params.add_options(frames)
+    add_sheet_options(frames)
     frames.set_defaults(handler=_frames)
 
     loudness = commands.add_parser("loudness", help="measure the loudness and peaks of a finished file (needs ffmpeg)")

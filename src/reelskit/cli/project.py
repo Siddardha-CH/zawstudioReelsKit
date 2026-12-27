@@ -51,7 +51,8 @@ def _init(args: argparse.Namespace) -> int:
     return 0
 
 
-def _check(args: argparse.Namespace) -> int:
+def examine(args: argparse.Namespace) -> ratio.Found:
+    """Check a project, print everything except its problems and return them for every shape."""
     project: Path = args.project_dir
     ratios, given = ratio.to_check(args), params.given(args)
     found = ratio.find_in(ratios, partial(check_project, project, given=given))
@@ -75,10 +76,26 @@ def _check(args: argparse.Namespace) -> int:
     elif not problems:
         safe_area.name_unchecked(project, ratios)
     console.provide(**json_data.checked_project(project, ratios, problems, notes, target))
-    if not given and not ratio.is_other(project, ratios[0]):
-        record_check(project, found[ratios[0]])
-    shapes = f" for {', '.join(item.name for item in ratios)}" if args.ratio else ""
-    return console.report(problems, f"configuration and margins are valid{shapes}")
+    return found
+
+
+def save_result(args: argparse.Namespace, found: ratio.Found) -> None:
+    """Remember the check for ``reels list``, but only when it was about the usual film."""
+    own, project = next(iter(found)), args.project_dir
+    if not params.given(args) and not ratio.is_other(project, own):
+        record_check(project, found[own])
+
+
+def conclude(args: argparse.Namespace, found: ratio.Found) -> int:
+    """Print the problems, or that there are none, and return the exit code."""
+    shapes = f" for {', '.join(item.name for item in found)}" if args.ratio else ""
+    return console.report(ratio.messages(found), f"configuration and margins are valid{shapes}")
+
+
+def _check(args: argparse.Namespace) -> int:
+    found = examine(args)
+    save_result(args, found)
+    return conclude(args, found)
 
 
 def register(commands: Commands) -> None:
