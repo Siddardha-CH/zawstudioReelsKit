@@ -145,6 +145,7 @@ class EngineTests(OutputTestCase):
             self.enterContext(mock.patch.object(hyperframes, name))
         self.enterContext(mock.patch.object(hyperframes, "has_sound", return_value=False))
         self.enterContext(mock.patch.object(motion, "_require_tools"))
+        self.enterContext(mock.patch.object(motion, "read_cues", return_value=()))
         self.enterContext(mock.patch.object(motion, "_capture", return_value=[]))
         self.enterContext(mock.patch.object(motion, "_ffmpeg", self.started))
 

@@ -320,7 +320,7 @@ The warning shows an example that you can copy. Its times may differ by 0.2 s fr
 |---|---|---|
 | `page` | yes | film page, path from the folder where you run `reels`; `reels init` writes it |
 | `duration` | yes | length of the film, from 3 to 180 s |
-| `score` | no | Python file with a `compose()` function that returns 48 kHz sound as a NumPy array of shape `(samples,)` or `(samples, 1)` for mono, or `(samples, 2)` for stereo |
+| `score` | no | Python file with a `compose()` function that returns 48 kHz sound as a NumPy array of shape `(samples,)` or `(samples, 1)` for mono, or `(samples, 2)` for stereo. `compose(cues)` also gets the [sound cues](#sound-cues) of the page. Without a score only the cues are heard |
 | `fps` | no | 24, 25, 30, 50 or 60, default from `reel.json` or the recommendation |
 | `width`, `height` | no | layout of the page, always 1080 and 1920 |
 | `samples` | no | shots per frame averaged into motion blur, default from the quality |
@@ -348,6 +348,9 @@ It works the same for both kinds of films: six frames in a row, each 360 px wide
 Without `--at` a sheet has at most 24 frames. A text film with too many scenes for three frames each shows two of every scene, after the fades and at the end.
 When these are still too many, it shows only the middle of every scene, and from the 25th scene on it leaves some scenes out at even distances.
 `--at` takes any number of moments. A text film shows the frame that is on screen at each of them, at the fps of its render.
+
+When the page of a `motion.json` film has [sound cues](#sound-cues), a white strip under every picture names the cues nearest to its moment, such as `whoosh 1.2 s`.
+A picture shows at most three lines, and `and 2 more` stands for the rest. With `--at`, a cue far from every picture is left out: `reels wave` shows all of them.
 
 A text film is drawn with the same filters as its render, so texts, fades, boxes, the logo, clips and captions look as in the finished film. It needs only `ffmpeg`, and `ffprobe` for clips.
 A composition is drawn by [HyperFrames](03-providers.md#hyperframes-optional-tested). The sheet shows no compression, so look for that in the finished file.
@@ -743,6 +746,7 @@ A sound shorter than 3 seconds has only the first two lines and a note. A file w
 `beats` are seconds of the film, so `start_s` and `at` of the track are already counted in. `bars` are the first beats of the bars.
 `start_s` only says from which second of the track the beats were counted, and `at` in which second of the film the track starts. A file that you write by hand may leave both out.
 The music is `audio` in `film.json`, or `music` in a film with a voice, or the first music in `tracks`, or `score` in `motion.json`. For other music name a sound or film file, which counts from its own start: `reels beats <folder> song.mp3`.
+A score with `compose(cues)` opens the film page first, because its [sound cues](#sound-cues) are a part of the sound.
 The command needs the motion packages (`python -m pip install -e ".[motion]"`), also for a text film. Run it again after you change the track, `start_s` or `at`.
 `--beats` and `--snap` print `[WARN]` when `film.json` names another file, another `start_s` or another start in the film than `data/beats.json`.
 
@@ -1036,10 +1040,69 @@ reveal(letters, t, { at: 0.3, stagger: stagger(letters.length, { each: 0.03, fro
 An unknown option or a wrong value is an error. `reveal` with a list needs a delay for every letter: with a shorter list the command stops and
 names both numbers.
 
+## Sound cues
+
+A film page can name the sounds of its movements, so a moved scene also moves its sound:
+
+```js
+import { createFilm, cue, sequence } from 'motion';
+
+const { parts } = sequence([['title', 1.2], ['price', 2], ['logo', 1.5]]);
+cue(parts.price.start, 'whoosh', { strength: 0.7 });
+cue(parts.logo.start, 'bell');
+```
+
+The first value is a second of the film and the second one the name of a sound. `strength` is above 0 and at most 1, the full volume.
+Call `cue()` while the page loads, next to the constants of its scenes. Inside `update` it is an error, because the sound is made before the first frame.
+
+When `motion.json` has no `score`, the cues are played with these built-in effects and brought to the [loudness target](#loudness-report) of the film:
+
+| Name | Sound | Heard |
+|---|---|---|
+| `bell` | clear high tone with a long end | from the cue |
+| `boom` | deep hit with a long end | from the cue |
+| `clap` | clap of hands | from the cue |
+| `click` | very short click | from the cue |
+| `crash` | cymbal with a long end | from the cue |
+| `hat` | short closed cymbal | from the cue |
+| `kick` | bass drum | from the cue |
+| `pluck` | short string | from the cue |
+| `riser` | noise that rises for 1.5 s | before the cue, it ends there |
+| `whoosh` | air of a fast movement, 0.7 s | around the cue, it is loudest there |
+| `zap` | falling electric tone | from the cue |
+
+The effects are equally loud at the same `strength`, only very short ones stay a little quieter. The same name always gives the same sound.
+A name that is not in the table gives a warning with similar names, and the film is made without that sound:
+
+```
+[WARN] no effect has the name 'woosh', so its cue at 1.2 s is not heard, did you mean 'whoosh'?
+```
+
+A film with its own `score.py` decides what to do with the cues. `compose(cues)` gets them in the order of the film, each with `at`, `sound` and `strength`:
+
+```python
+from reelskit.sound import mix, synth
+from reelskit.sound.effects import play
+
+
+def compose(cues):
+    track = mix.Bus(4.7)
+    for beat in range(9):
+        track.add(synth.kick(), beat * 0.5, gain=0.5)
+    play(track, cues, gain=0.4)
+    return mix.master(track.data)
+```
+
+`play` adds the built-in effects. You can also read the cues yourself and use names of your own.
+A `compose()` without `cues` works as before. When the page has cues that such a score does not get, the render says so in a warning.
+A cue after the end of the film gives a warning too.
+
+`reels frames` writes the cues [under its pictures](#review-sheet), and `reels wave` shows them in a row under the sound.
+
 ## Picture of the sound
 
 `reels wave <folder>` saves `out/wave.png`, or another PNG file with `--out`. It shows the peaks and the average level of the sound with a time axis,
-scene changes, hits, the texts of the scenes, captions and beats. A row holds up to 15 seconds, so a 60-second film has 4 rows and one second is always
+scene changes, hits, the texts of the scenes, captions, [sound cues](#sound-cues) and beats. A row holds up to 15 seconds, so a 60-second film has 4 rows and one second is always
 at least 90 pixels wide. The command also prints the places to check in the order of the film, with the numbers that they have on the picture:
 
 ```
@@ -1061,7 +1124,7 @@ The command reads the finished film `out/<name>.mp4` when it is up to date, and 
 
 | Part | Finished film is up to date | Finished film is missing or older |
 |---|---|---|
-| sound of `motion.json` | read from the film | composed again from the score |
+| sound of `motion.json` | read from the film | composed again from the score or the sound cues |
 | sound of `film.json` | read from the film | made again as in a render: `audio`, or `voice` with the lowered `music`, `tracks` and the sound of the clips |
 | sound of a composition | read from the film | the command stops and asks for a render |
 | scene changes of `film.json` with scenes | `start` and `end` of the scenes | `start` and `end` of the scenes |
@@ -1069,6 +1132,7 @@ The command reads the finished film `out/<name>.mp4` when it is up to date, and 
 
 A film is up to date when none of the files that [count for a short preview](#short-preview-as-gif-webp-or-apng) is newer. Sounds and Python files do not count for the picture,
 so a changed score alone keeps the scene changes. Pages, styles, scripts, pictures and fonts do not count for the sound, except in a composition.
+In a film with sound cues its pages, styles and scripts count for the sound too, because a cue can stand in them.
 
 A hit is a sudden rise of the sound by at least 6 dB, for example a drum, a click or the first sound of a word. When one that is at least half as strong
 lands on the scene change, the change is right. A hit in the middle of a scene is shown and never marked. The time of a hit is known to 0.01 s, so this

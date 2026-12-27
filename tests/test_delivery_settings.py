@@ -115,7 +115,7 @@ class EncodingTests(unittest.TestCase):
             hyperframes.render(film, root, root / "b.mp4", size, quality)
         commands["hyperframes"] = run.call_args.args[0]
         with (
-            mock.patch.multiple(motion, _require_tools=mock.DEFAULT, _capture=lambda *_: []),
+            mock.patch.multiple(motion, _require_tools=mock.DEFAULT, read_cues=lambda *_: (), _capture=lambda *_: []),
             mock.patch.object(motion, "_run", side_effect=finish) as run,
         ):
             motion.render(

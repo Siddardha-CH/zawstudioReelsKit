@@ -93,7 +93,8 @@ flowchart LR
     page[Film page] --> workers[Several headless browsers]
     workers --> blur[Average of samples = motion blur]
     blur --> segments[Segments]
-    score[score.py] --> wav[WAV at the loudness target]
+    page -->|sound cues| score[score.py or built-in effects]
+    score --> wav[WAV at the loudness target]
     segments --> mp4[MP4]
     wav --> mp4
 ```
@@ -102,6 +103,7 @@ flowchart LR
 - `duration` in `motion.json` sets the length. A page with another `duration` gives a warning before the first frame, see [one film length](02-pipeline.md#one-film-length).
 - The animation library `motion/runtime/motion.js` is available to the page as `/@reelskit/motion.js`.
 - Its helpers `sequence` and `stagger` place named parts one after another and move a group in turn, see [`data/timeline.json`](02-pipeline.md#datatimelinejson).
+- `cue(1.2, 'whoosh')` in the page names a sound and its time, for the built-in effects or for `compose(cues)` in `score.py`, see [sound cues](02-pipeline.md#sound-cues).
 - The page gets the colors, fonts, sizes and logos of the [brand theme](09-store-assets.md#brand-theme) as CSS variables such as `--brand-accent`.
 - `ready` is a promise that the film waits for before the first frame. When it does not finish within 30 s,
   the command stops and lists the requests that are still open. The same limit applies to loading the page.

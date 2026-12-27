@@ -75,7 +75,8 @@ def build_parser() -> argparse.ArgumentParser:
 def _run(argv: list[str]) -> int:
     args = build_parser().parse_args(argv)
     try:
-        code: int = args.handler(args)
+        with console.cue_warnings():
+            code: int = args.handler(args)
     except KeyboardInterrupt:
         console.warning("stopped by the user")
         return 130

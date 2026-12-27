@@ -1,5 +1,6 @@
 import { loaded } from './loading.js';
 
+export * from './cues.js';
 export * from './easing.js';
 export * from './timeline.js';
 

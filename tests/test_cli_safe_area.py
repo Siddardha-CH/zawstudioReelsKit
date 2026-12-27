@@ -41,7 +41,10 @@ class SafeAreaCommandTests(unittest.TestCase):
                 inspect(mock.Mock())
             return touch(PROJECT / "out" / "reel.mp4")
 
-        with mock.patch("reelskit.motion.render.render", side_effect=draw):
+        with (
+            mock.patch("reelskit.motion.render.render", side_effect=draw),
+            mock.patch("reelskit.cli.render.has_sound", return_value=False),
+        ):
             return main(["render", str(PROJECT), "--skip-picture-check", *options])
 
     def test_check_without_the_option_needs_no_browser(self) -> None:

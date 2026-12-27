@@ -164,17 +164,23 @@ def save_stems(spec: FilmSpec, root: Path, folder: Path) -> dict[str, Path]:
     return stems
 
 
-def film_mix(spec: FilmSpec, root: Path, clips: Sequence[Track], folder: Path) -> Track:
-    """Mix all sounds of the film with the prepared sound of its clips and bring the sum to the target.
+def level_effects(mixed: Path, lufs: float) -> Track:
+    """Bring a mix that can hold effects to the target.
 
     Effects have sharp peaks, and the compression of the film makes them a little higher, so they get a reserve. A mix
     whose peaks would lose too much stays quieter than the target.
     """
-    stems = [Track(file, "anull") for file in save_stems(spec, root, folder).values()]
-    mixed, highest_peak = folder / "mix.wav", TRUE_PEAK_DB - PEAK_RESERVE_DB
-    add([*stems, *clips], spec.duration_s, mixed)
+    highest_peak = TRUE_PEAK_DB - PEAK_RESERVE_DB
     highest_gain = highest_peak + MAX_PEAK_CUT_DB - analyse(mixed).peak
-    return one_gain(mixed, spec.expected_lufs, peak=highest_peak, highest_gain=highest_gain)
+    return one_gain(mixed, lufs, peak=highest_peak, highest_gain=highest_gain)
+
+
+def film_mix(spec: FilmSpec, root: Path, clips: Sequence[Track], folder: Path) -> Track:
+    """Mix all sounds of the film with the prepared sound of its clips and bring the sum to the target."""
+    stems = [Track(file, "anull") for file in save_stems(spec, root, folder).values()]
+    mixed = folder / "mix.wav"
+    add([*stems, *clips], spec.duration_s, mixed)
+    return level_effects(mixed, spec.expected_lufs)
 
 
 def voice_over_music(spec: FilmSpec, root: Path) -> float | None:

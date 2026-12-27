@@ -191,6 +191,10 @@ A new command needs no code for this, because every message that it prints with 
 | `argument.no_answer` | `nothing was removed, because nobody answered the question. Add --yes to skip it` |
 | `program.missing` | `ffmpeg was not found in PATH. Install it and try again.` |
 | `program.failed` | `ffmpeg failed: Error opening output file` |
+| `cue.unknown` | `no effect has the name 'woosh', so its cue at 1.2 s is not heard, did you mean 'whoosh'?` |
+| `cue.outside` | `the cue 'bell' at 9 s comes after the end of the film (8 s)` |
+| `cue.unused` | `the sounds of cue() in the film page are not heard, write compose(cues) in film/score.py to get them` |
+| `cue.not_read` | `the cues of the film page were not read, so the picture is without them: the film page did not start: scene is not defined` |
 | `page.blocked` | `the film page did not start: blocked https://example.com/a.css (save it next to the film page). Or allow it in motion.json with "allow_network": ["https://example.com"]` |
 | `page.not_ready` | `the film page did not start: window.film.ready did not finish within 30 s. No request is open, so check the promises in ready` |
 | `page.not_started` | `the film page did not start: window.film is missing` |
@@ -386,7 +390,7 @@ A new command needs no code for this, because every message that it prints with 
 | `beats.moved` | `new times saved in work/projects/my-film/data/film.json, the old file is film.backup-1.json` |
 | `wave.place` | `1. 0:01.000 to 0:01.200: hit 0.20 s (6 frames) after the scene change` |
 | `wave.no_changes` | `` scene changes are unknown, because my-film.mp4 is missing: render the film with `reels render` to compare the hits with them `` |
-| `wave.no_sound` | `the film has no sound to show: motion.json has no score, a Python file with compose()` |
+| `wave.no_sound` | `the film has no sound to show: motion.json has no score, a Python file with compose(), and the page has no cue()` |
 | `wave.no_font` | `no font for the labels of the picture was found, install DejaVu Sans and try again` |
 | `image.source` | `Source: a new draft of 0 to 3 s, because the finished film my-film.mp4 does not exist` |
 | `image.no_encoder` | `this ffmpeg has no libwebp_anim encoder, so it cannot save WebP: use --format gif or --format apng, or install an ffmpeg build that has it` |

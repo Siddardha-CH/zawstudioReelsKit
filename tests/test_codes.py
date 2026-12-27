@@ -28,7 +28,8 @@ from reelskit.film.providers import FfmpegProvider, require_provider
 from reelskit.film.spec import Audio
 from reelskit.integrations.events import Event, EventLog
 from reelskit.motion import safe_area
-from reelskit.motion.score import run_score
+from reelskit.motion.camera import MotionError
+from reelskit.motion.score import load_score
 from reelskit.project import beats, workspace
 from reelskit.project.timeline import Beats, Timeline
 from reelskit.sound import meter
@@ -68,6 +69,9 @@ QUOTED = (
     ("file.system_error", "[Errno 13] Permission denied: {}"),
     ("score.failed", "film/score.py, line 3: ValueError: {}"),
     ("score.type", "motion.json: score must be a Python file with a compose() function, not {}"),
+    ("cue.unknown", "no effect has the name '{}', so its cue at 1.2 s, 3 s is not heard, did you mean 'whoosh'?"),
+    ("cue.outside", "the cue '{}' at 9.5 s comes after the end of the film (8 s)"),
+    ("cue.not_read", "the cues of the film page were not read, so the picture is without them: {}"),
     ("name.unknown", "reel.json: unknown platform '{}'. Available: all, instagram, tiktok, youtube"),
     ("json.unknown_field", "reel.json: unknown fields: {}"),
     ("film.color", "film.json: scenes item 1: invalid color: {}"),
@@ -130,6 +134,7 @@ QUOTED = (
 )
 NAMED = (
     ("file.missing", "{}: missing file music/song.wav"),
+    ("cue.unused", "the sounds of cue() in the film page are not heard, write compose(cues) in {} to get them"),
     ("margin.left", "{}: left edge at 100 px, minimum is 130 px"),
     ("margin.right", "{}: right edge at 980.5 px, maximum is 950 px"),
     ("margin.top", "{}: top edge at -5 px, the apps cover everything above 288 px"),
@@ -642,7 +647,7 @@ class RealMessagesTests(unittest.TestCase):
         ):
             touch(Path("score.py"), content.encode())
             with self.subTest(content), self.assertRaises(ValueError) as caught:
-                run_score(Path("score.py"), "film/score.py")
+                load_score(Path("score.py"), "film/score.py").sound()
             self.assertEqual(identify(str(caught.exception))[0], code)
         silence = mock.patch("reelskit.film.soundtrack.analyse", return_value=mock.Mock(integrated=-math.inf))
         length = mock.patch("reelskit.film.soundtrack._length", return_value=30)
@@ -652,6 +657,18 @@ class RealMessagesTests(unittest.TestCase):
         with self.assertRaises(ValueError) as caught:
             soundtrack.cut(Audio("song.wav", start_s=9), 4, 4)
         self.assertEqual(identify(str(caught.exception))[0], "audio.time")
+
+    def test_cues(self) -> None:
+        page = "reelskit.motion.render.survey"
+        motion = f"{PROJECT.as_posix()}/page.html"
+        self.write(motion=MOTION | {"page": motion})
+        self.enterContext(mock.patch("shutil.which", return_value="ffmpeg"))
+        with mock.patch(page, return_value=()):
+            self.assertEqual(self.codes("wave", PROJECT), ["wave.no_sound"])
+        touch(PROJECT / "score.py", b"def compose(): return [0.1]")
+        self.write(motion=MOTION | {"page": motion, "score": f"{PROJECT.as_posix()}/score.py"})
+        with mock.patch(page, side_effect=MotionError("the film page did not start: bad scene")):
+            self.assertEqual(self.codes("wave", PROJECT)[0], "cue.not_read")
 
     def test_list(self) -> None:
         self.assertEqual(self.codes("list"), ["project.none"])

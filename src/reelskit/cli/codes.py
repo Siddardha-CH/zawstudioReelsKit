@@ -47,6 +47,10 @@ CATALOGUE = (
         "program.failed",
         r"^((ffmpeg|ffprobe|hyperframes) failed(: |$)|ffmpeg cannot (make the small film|mix the voice) .+: ).*$",
     ),
+    ("cue.unknown", r"^no effect has the name '.*', so its cue at .+ is not heard, .+$"),
+    ("cue.outside", r"^the cue '.*' at \S+ s comes after the end of the film \(\S+ s\)$"),
+    ("cue.unused", r"^the sounds of cue\(\) in the film page are not heard, write compose\(cues\) in .+ to get them$"),
+    ("cue.not_read", r"^the cues of the film page were not read, so the picture is without them: .*$"),
     (
         "page.blocked",
         (
@@ -470,9 +474,9 @@ CATALOGUE = (
     (
         "wave.no_sound",
         (
-            r"(^the film has no sound to show: (motion\.json has no score, a Python file with compose\(\)"
-            r"|.+ has no sound track)|, and only a render makes the sound of a composition: run `reels render` "
-            r"first)$"
+            r"(^the film has no sound to show: (motion\.json has no score, a Python file with compose\(\), and the "
+            r"page has no cue\(\)|none of the cues in its page can be heard|.+ has no sound track)"
+            r"|, and only a render makes the sound of a composition: run `reels render` first)$"
         ),
     ),
     ("wave.no_font", r"^no font for the labels of the picture was found, "),

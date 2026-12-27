@@ -347,6 +347,7 @@ class CommandTests(unittest.TestCase):
             engine = mock.patch(f"reelskit.motion.render.{name}", side_effect=lambda *a, at=output, **_: touch(a[at]))
             self.enterContext(engine)
         self.enterContext(mock.patch("reelskit.delivery.stills.export", side_effect=lambda _, out: touch(out)))
+        self.enterContext(mock.patch("reelskit.cli.render.has_sound", return_value=False))
         return str(project)
 
     def test_damaged_clip_is_one_warning_in_every_command_that_reads_the_footage(self) -> None:
@@ -749,6 +750,7 @@ class RenderEventTests(unittest.TestCase):
 
         with (
             mock.patch("reelskit.motion.render.render", side_effect=draw),
+            mock.patch("reelskit.cli.render.has_sound", return_value=False),
             contextlib.redirect_stderr(io.StringIO()) as errors,
         ):
             self.assertEqual(main(["render", str(workspace.PROJECTS / "reel"), "--skip-picture-check"]), 0)

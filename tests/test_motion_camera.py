@@ -6,6 +6,7 @@ from urllib.parse import urljoin
 from reelskit.motion import camera as motion_camera
 from reelskit.motion.camera import CAPTURE_ATTEMPTS, CHROMIUM_FIX, SEEK_TIMEOUT_MS, Camera, MotionError
 from reelskit.motion.spec import MotionSpec
+from reelskit.sound.cues import Cue
 
 PAGE = "http://127.0.0.1:5000/work/projects/demo/film/index.html"
 
@@ -27,9 +28,9 @@ class PageStartTests(unittest.TestCase):
         self.browser = self.playwright.chromium.launch.return_value
         self.page = self.browser.new_page.return_value
 
-    def start(self) -> None:
+    def start(self) -> Camera:
         spec = mock.Mock(width=1080, height=1920, allow_network=())
-        Camera(self.playwright, "http://127.0.0.1:5000/film/index.html", spec)
+        return Camera(self.playwright, "http://127.0.0.1:5000/film/index.html", spec)
 
     def emit(self, event: str, value: object) -> None:
         for name, listener in [call.args for call in self.page.on.call_args_list]:
@@ -94,6 +95,13 @@ class PageStartTests(unittest.TestCase):
             with self.subTest(requests=requests), self.assertRaises(MotionError) as error:
                 self.start()
             self.assertEqual(str(error.exception), expected)
+
+    def test_cues_are_read_in_the_order_of_the_film(self) -> None:
+        self.page.evaluate.return_value = [
+            {"at": 2.5, "sound": "bell", "strength": 0.5},
+            {"at": 1, "sound": "whoosh", "strength": 1},
+        ]
+        self.assertEqual(self.start().cues(), (Cue(1, "whoosh"), Cue(2.5, "bell", 0.5)))
 
     def test_browser_is_closed_after_every_failed_start(self) -> None:
         self.start()

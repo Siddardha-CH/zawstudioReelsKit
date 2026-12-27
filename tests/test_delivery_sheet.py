@@ -17,6 +17,9 @@ class SheetTests(unittest.TestCase):
                 self.assertIn(f"drawbox={box}", shaded)
         self.assertTrue(shaded.endswith(f",{sheet_filter(3)}"))
 
+    def test_strip_goes_under_the_small_picture(self) -> None:
+        self.assertEqual(sheet_filter(2, strip="pad=iw:ih+20"), "scale=360:-2,pad=iw:ih+20,tile=6x1:padding=8")
+
 
 if __name__ == "__main__":
     unittest.main()

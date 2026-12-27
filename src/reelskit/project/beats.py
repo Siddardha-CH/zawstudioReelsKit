@@ -14,10 +14,11 @@ from reelskit.delivery.timing import require_moment
 from reelskit.film.spec import MUSIC, Audio, load_spec
 from reelskit.film.tracks import start_of
 from reelskit.motion import spec as motion
-from reelskit.motion.render import packages_fix
-from reelskit.motion.score import run_score
+from reelskit.motion.render import packages_fix, read_cues
+from reelskit.motion.score import load_score
 from reelskit.project.config import film_length
 from reelskit.schema import build, read_object
+from reelskit.sound.cues import Cue
 
 if TYPE_CHECKING:
     from reelskit.sound.beats import Beats, Curve
@@ -126,22 +127,31 @@ def _choose_music(project_dir: Path, file: Path | None) -> Music:
     return Music((path.relative_to(root) if path.is_relative_to(root) else path).as_posix())
 
 
-def _score_sound(name: str) -> Curve:
+def _page_cues(project_dir: Path) -> tuple[Cue, ...]:
+    path = settings.engine_file(project_dir)
+    if path is None or path.name != "motion.json":
+        return ()
+    return read_cues(motion.load_spec(path), Path.cwd())
+
+
+def _score_sound(name: str, project_dir: Path) -> Curve:
+    """Return the sound of a score. The browser opens the film page only for a score that takes its cues."""
     from reelskit.sound.beats import halved
     from reelskit.sound.mix import as_stereo
 
-    sound = run_score(Path.cwd() / name, name)
+    score = load_score(Path.cwd() / name, name)
+    sound = score.sound(_page_cues(project_dir) if score.takes_cues else ())
     try:
         return halved(as_stereo(sound))
     except (TypeError, ValueError) as error:
         raise ValueError(f"compose() in {name} returns no usable sound: {error}") from None
 
 
-def _listen(music: Music, seconds: float) -> Curve:
+def _listen(music: Music, seconds: float, project_dir: Path) -> Curve:
     from reelskit.sound.beats import RATE, read_mono
 
     if Path(music.file).suffix.lower() == ".py":
-        return _score_sound(music.file)[: round(seconds * RATE)]
+        return _score_sound(music.file, project_dir)[: round(seconds * RATE)]
     return read_mono(Path(music.file), music.start_s, seconds)
 
 
@@ -175,7 +185,7 @@ def find(
         require_moment(first_bar, length)
     music = _choose_music(project_dir, file)
     played = length - music.at
-    sound = _listen(music, max(played, CONTEXT_S))
+    sound = _listen(music, max(played, CONTEXT_S), project_dir)
     try:
         found = find_beats(sound)
     except NoBeatError as error:

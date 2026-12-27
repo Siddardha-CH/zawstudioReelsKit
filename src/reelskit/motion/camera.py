@@ -13,6 +13,7 @@ from urllib.parse import unquote, urlsplit
 from reelskit.motion.network import NetworkGuard
 from reelskit.motion.spec import MotionSpec
 from reelskit.project import theme
+from reelskit.sound.cues import Cue
 
 CHROMIUM_FIX = {"linux": "playwright install --with-deps chromium"}
 CHROMIUM_FIX |= dict.fromkeys(("win32", "darwin"), "playwright install chromium")
@@ -147,6 +148,7 @@ class Camera:
             self._page.wait_for_function("window.film !== undefined || window.filmFailed", timeout=START_TIMEOUT_MS)
             self._page.evaluate("if (window.film === undefined) throw new Error('window.film is missing')")
             self._wait_until_ready()
+            self._page.evaluate("window.filmCues?.close()")
         except Exception as error:
             raise MotionError(f"the film page did not start: {self._explain() or error}") from error
         self._clip = {"x": 0, "y": 0, **viewport, "scale": scale}
@@ -266,6 +268,11 @@ class Camera:
             "Number.isFinite(window.film.duration) ? window.film.duration : null"
         )
         return length
+
+    def cues(self) -> tuple[Cue, ...]:
+        """Return the sounds that the page asked for while it loaded, in the order of the film."""
+        cues = [Cue(**cue) for cue in self._page.evaluate("window.filmCues?.list() ?? []")]
+        return tuple(sorted(cues, key=lambda cue: cue.at))
 
     def ask(self, time: float, script: str, argument: Any = None) -> Any:
         """Show one moment and return what a script reads from the page, without taking a picture."""

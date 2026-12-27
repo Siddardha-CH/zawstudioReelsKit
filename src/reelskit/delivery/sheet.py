@@ -20,7 +20,11 @@ def _zone_filter(zones: Zones) -> str:
     return "format=yuv444p," + "".join(f"drawbox={box}:{ZONE_COLOR}," for box in boxes)
 
 
-def sheet_filter(count: int, zones: Zones | None = None, columns: int = 6) -> str:
-    """Tile pictures of the layout size into one review image, with ``zones`` shaded. Every engine shares its look."""
+def sheet_filter(count: int, zones: Zones | None = None, columns: int = 6, strip: str = "") -> str:
+    """Tile pictures of the layout size into one review image, with ``zones`` shaded. Every engine shares its look.
+
+    ``strip`` holds filters that add notes under every picture.
+    """
     shade = _zone_filter(zones) if zones else ""
-    return f"{shade}scale=360:-2,tile={columns}x{math.ceil(count / columns)}:padding=8"
+    picture = f"{shade}scale=360:-2,{strip}," if strip else f"{shade}scale=360:-2,"
+    return f"{picture}tile={columns}x{math.ceil(count / columns)}:padding=8"

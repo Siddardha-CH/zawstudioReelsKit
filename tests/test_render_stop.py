@@ -29,13 +29,16 @@ UNSTOPPED_S = 8
 class FakeCamera:
     """Camera without a browser. Every frame takes a moment, so a stop always finds unfinished work."""
 
-    def __init__(self, loop: asyncio.AbstractEventLoop, *_: object) -> None:
+    def __init__(self, loop: asyncio.AbstractEventLoop, *_: object, cut_clips: object = None) -> None:
         self.loop = loop
         self.wait_s = UNSTOPPED_S
 
     def expose(self, times: Sequence[float]) -> list[bytes]:
         time.sleep(0.02)
         return [b"frame" * 4096]
+
+    def cues(self) -> tuple[()]:
+        return ()
 
     def close(self) -> None:
         return
