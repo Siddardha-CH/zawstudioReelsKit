@@ -13,7 +13,7 @@ from typing import Any
 
 from reelskit.delivery.footage import HDR_TRANSFERS
 from reelskit.film import libplacebo
-from reelskit.standards import HD_MIN_WIDTH, HDR_PEAK_NITS, HDR_WHITE_NITS, SD_MAX_LINES
+from reelskit.standards import HD_MIN_WIDTH, HDR_KEPT_SHARE, HDR_PEAK_NITS, HDR_WHITE_NITS, SD_MAX_LINES
 
 type Filters = Sequence[str]
 
@@ -82,7 +82,8 @@ def to_bt709(colors: VideoColors) -> list[str]:
     """Convert HDR or wide colors to BT.709, and leave a normal video as it is.
 
     Tone mapping darkens only the highlights of HDR. HLG needs the slow ``agamma=0``, because the fast way works on each
-    of the three colors alone, and that changes the hue.
+    of the three colors alone, and that changes the hue. ``desat=0`` is needed because ffmpeg 8 desaturates in another
+    way than ffmpeg 6, so a clip would change its colors.
     """
     if not colors.has_wide_colors:
         return []
@@ -90,5 +91,6 @@ def to_bt709(colors: VideoColors) -> list[str]:
         return libplacebo.to_bt709()
     exact = ":agamma=0" if colors.transfer == "arib-std-b67" else ""
     linear = ["format=yuv444p10le", f"zscale=t=linear:npl={HDR_WHITE_NITS}{exact}", "format=gbrpf32le"]
-    mapping = [f"tonemap=mobius:peak={HDR_PEAK_NITS / HDR_WHITE_NITS:.4f}"] if colors.is_hdr else []
+    peak = HDR_PEAK_NITS / HDR_WHITE_NITS
+    mapping = [f"tonemap=mobius:param={HDR_KEPT_SHARE}:desat=0:peak={peak:.4f}"] if colors.is_hdr else []
     return [*linear, "zscale=p=bt709", *mapping, "zscale=t=bt709:r=full", "format=gbrp"]

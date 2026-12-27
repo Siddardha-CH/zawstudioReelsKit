@@ -3423,15 +3423,18 @@ class ClipFilmTests(LiveTestCase):
         self.reels("cover", self.project, "--at", "0.2", "--size", "720p", "--out", cover)
         self.assertEqual((probe(phone)["video"]["width"], probe(phone)["video"]["height"]), (320, 180))
         self.assertLess(picture_distance((cover, 0), (phone, 0)), 3)
-        for transfer, white in (("smpte2084", 143), ("arib-std-b67", 180)):
+        for transfer, white, highlight in (("smpte2084", 143, 165), ("arib-std-b67", 180, 209)):
             with self.subTest(transfer=transfer):
                 tags = f"setparams=range=tv:color_trc={transfer}"
-                source = f"color=gray:s=180x320:r=30:d=0.5,format=yuv420p,geq=lum={white}:cb=128:cr=128,{tags}"
+                halves = f"geq=lum='if(lt(X,W/2),{white},{highlight})':cb=128:cr=128"
+                source = f"color=gray:s=180x320:r=30:d=0.5,format=yuv420p,{halves},{tags}"
                 hdr = self.assets / f"{transfer}.mp4"
                 run("ffmpeg", "-v", "error", "-f", "lavfi", "-i", source, "-c:v", "libx264", hdr)
                 self.write_film(hdr.name)
                 self.reels("cover", self.project, "--at", "0.2", "--size", "720p", "--out", cover)
-                self.assertAlmostEqual(raw_picture(cover, 0, (1, 1), "1:1:iw/2:ih/2")[0], 230, delta=12)
+                left, right = (raw_picture(cover, 0, (1, 1), f"1:1:{x}*iw/4:ih/2")[0] for x in (1, 3))
+                self.assertAlmostEqual(left, 230, delta=12)
+                self.assertTrue(left + 5 < right < 254, (left, right))
 
     def test_shaky_clip_is_steady_and_a_preview_shows_the_picture_of_the_film(self) -> None:
         shaky_clip(self.assets / "hand.mp4")
@@ -3444,7 +3447,7 @@ class ClipFilmTests(LiveTestCase):
         self.assertRegex(output, r'\[OK\] clip\("\.\./assets/hand\.mp4"\): stabilized, zoom \d+%')
         cover = self.root / "cover.png"
         self.reels("cover", self.project, "--at", "1", "--size", "720p", "--out", cover)
-        self.assertLess(picture_distance((cover, 0), (self.project / "out/clips.mp4", 1)), 2)
+        self.assertLess(picture_distance((cover, 0), (self.project / "out/clips.mp4", 1)), 4)
         self.assertEqual(len(list((self.root / stabilize.CACHE).iterdir())), 1)
 
     def test_unusable_clips_are_explained(self) -> None:

@@ -76,11 +76,13 @@ class MeasureTests(unittest.TestCase):
         self.sound.assert_not_called()
 
     def test_edges_count_only_when_most_pictures_have_them(self) -> None:
-        for blurs, edge in ((("nan", 6, 6), 6), (("nan", "nan", 6), None), (("nan",), None)):
-            self.answers["0.000"] = looks(*((0, 255, blur) for blur in blurs))
-            measures = self.measure(0, 2)
-            assert measures is not None
-            self.assertEqual(measures.edge, edge)
+        for none in ("nan", "-nan"):
+            for blurs, edge in (((none, 6, 6), 6), ((none, none, 6), None), ((none,), None)):
+                self.answers["0.000"] = looks(*((0, 255, blur) for blur in blurs))
+                measures = self.measure(0, 2)
+                assert measures is not None
+                with self.subTest(blurs=blurs):
+                    self.assertEqual(measures.edge, edge)
 
     def test_recording_without_sound_is_measured_too(self) -> None:
         self.answers["0.000"] = looks((0, 255, 4))

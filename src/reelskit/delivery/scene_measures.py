@@ -64,6 +64,7 @@ def _measure_picture(recording: Recording, start: float, length: float) -> tuple
     """Return the lines for the shake and the values of every measured picture.
 
     The results have a limit too, because the last picture of a screen recording can stay for minutes.
+    A picture without edges has no width of edges, which ffmpeg writes as nan or, on Linux, as -nan.
     """
     limit = ("-t", f"{length:.3f}")
     source = ("-ss", f"{start:.3f}", *limit, *video_input(recording.file.resolve()))
@@ -74,7 +75,7 @@ def _measure_picture(recording: Recording, start: float, length: float) -> tuple
         printed = (folder / LOOKS).read_text(encoding="utf-8")
     values: dict[str, list[float]] = {"YLOW": [], "YHIGH": [], "blur": []}
     for name, value in _VALUE.findall(printed):
-        if value != "nan":
+        if "nan" not in value:
             values[name].append(float(value))
     return lines, values
 

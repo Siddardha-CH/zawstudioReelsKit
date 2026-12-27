@@ -57,7 +57,8 @@ class ColorTests(unittest.TestCase):
         filters = to_bt709(VideoColors(transfer="smpte2084"))
         self.assertIn("zscale=t=linear:npl=203", filters)
         self.assertEqual(
-            filters[-3:], [f"tonemap=mobius:peak={1000 / 203:.4f}", "zscale=t=bt709:r=full", "format=gbrp"]
+            filters[-3:],
+            [f"tonemap=mobius:param=0.6:desat=0:peak={1000 / 203:.4f}", "zscale=t=bt709:r=full", "format=gbrp"],
         )
 
     def test_hlg_keeps_its_hues(self) -> None:

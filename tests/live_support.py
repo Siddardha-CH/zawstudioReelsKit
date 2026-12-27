@@ -90,9 +90,9 @@ def numbered_clip(file: Path, seconds: float) -> Path:
 
 
 def shaky_clip(file: Path) -> Path:
-    """Film a cloudy still picture for three seconds with a hand that shakes up to 14 px in every direction."""
+    """Film gray clouds for three seconds with a hand that shakes up to 14 px in every direction."""
     file.parent.mkdir(parents=True, exist_ok=True)
-    clouds = "color=gray:s=36x64:r=30:d=3,noise=alls=100:all_seed=3,scale=576:1024:flags=bicubic"
+    clouds = "color=gray:s=36x64:r=30:d=3,noise=c0s=100:c0_seed=3,scale=576:1024:flags=bicubic"
     hand = "crop=540:960:x='18+14*sin(n*1.9)':y='32+14*sin(n*2.3+1)'"
     made = run("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", clouds, "-vf", hand, "-c:v", "libx264", file)
     assert made.returncode == 0, made.stderr

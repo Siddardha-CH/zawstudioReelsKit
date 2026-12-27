@@ -133,14 +133,20 @@ def _remove_patiently(folder: Path) -> None:
 
 @contextlib.contextmanager
 def work_folder(prefix: str = PREFIX, parent: Path | None = None) -> Iterator[Path]:
-    """Yield a new temporary folder, in ``parent`` or in the temp folder of the system, and remove it at the end."""
-    folder = _create(prefix, parent)
+    """Yield a new temporary folder, in ``parent`` or in the temp folder of the system, and remove it at the end.
+
+    Ctrl+C waits until the name of the new folder is known, because nothing could remove the folder without it.
+    """
+    folder: Path | None = None
     try:
+        with shielded():
+            folder = _create(prefix, parent)
         with _marked(folder):
             yield folder
     finally:
-        with shielded():
-            _remove_patiently(folder)
+        if folder is not None:
+            with shielded():
+                _remove_patiently(folder)
 
 
 def state(folder: Path) -> State:

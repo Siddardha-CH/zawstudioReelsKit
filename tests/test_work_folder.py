@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from reelskit.work_folder import MARKER, State, remove, shielded, state, work_folder
+from reelskit.work_folder import MARKER, State, _create, remove, shielded, state, work_folder
 from support import ROOT, left_behind, link, touch
 
 HOLD = """
@@ -46,6 +46,18 @@ class LifeTests(WorkFolderCase):
                 with self.assertRaises(problem), work_folder() as folder:
                     touch(folder / "part.wav")
                     raise problem
+                self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_stop_right_after_the_folder_was_made_removes_it(self) -> None:
+        def create(prefix: str, parent: Path | None) -> Path:
+            folder = _create(prefix, parent)
+            _thread.interrupt_main()
+            return folder
+
+        for parent in (None, self.root):
+            with self.subTest(parent=parent), mock.patch("reelskit.work_folder._create", create):
+                with self.assertRaises(KeyboardInterrupt), work_folder(parent=parent):
+                    self.fail("the work began")
                 self.assertEqual(list(self.root.iterdir()), [])
 
     def test_file_that_stays_open_does_not_hide_the_reason(self) -> None:
