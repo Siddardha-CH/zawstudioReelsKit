@@ -304,6 +304,8 @@ A new command needs no code for this, because every message that it prints with 
 | `clip.no_space` | `the pictures of the video clips can take 2.5 GB, but only 1.0 GB are free. Free some space or render a shorter part` |
 | `clip.not_checked` | `film.json: ffprobe not found in PATH, so the length, sound and colors of the clips were not checked` |
 | `clip.setting` | `film.json: scenes item 1: clip: volume must be from 0 (no sound) to 1 (full)` |
+| `clip.place` | `film.json: scene 1: the y of the clip is 1800, it must be from 0 to 1720 px` |
+| `clip.fill_image` | `cannot read the fill image wall.jpg, save it as PNG` |
 | `recommend.reason` | `30 fps: it is the safe choice for most reels.\n1080p: it is sharp on a phone and every platform accepts it.` |
 | `recommend.choose` | `To choose yourself: reels render <project> --fps 60 --size 1080p --quality standard` |
 | `platform.width` | `4k is 2160 px wide, the limit for instagram is 1920 px.` |

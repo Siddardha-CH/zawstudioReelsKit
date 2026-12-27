@@ -17,6 +17,7 @@ from reelskit.delivery.timing import Span
 from reelskit.delivery.video_input import sound_input
 from reelskit.film import clips
 from reelskit.film.captions import CaptionScene, caption_layers, with_captions
+from reelskit.film.clip_fill import image_file
 from reelskit.film.clips import Part
 from reelskit.film.ducking import film_sound
 from reelskit.film.soundtrack import Track, mix, tone
@@ -96,6 +97,7 @@ def _picture(spec: FilmSpec, finish: str, parts: Sequence[Part]) -> list[str]:
     """
     width, height = spec.size
     canvas = f"color=c={_color(spec.background)}:s={width}x{height}:r={spec.fps}:d={spec.duration_s:g},format=rgb24[v0]"
+    parts = clips.scaled(parts, spec) if parts else ()
     layers = [*clips.layers(parts), *_scene_layers(spec)]
     videos = clips.chains(parts, _logo_inputs(spec), spec.size, spec.fps)
     chain = [f"[v{index}]{layer}[v{index + 1}]" for index, layer in enumerate(layers)]
@@ -153,13 +155,13 @@ def build_stills_command(spec: FilmSpec, frames: list[int], folder: Path, parts:
     return [*command, "-frames:v", str(len(frames)), str(folder).replace("%", "%%") + "/%06d.png"]
 
 
-def _save_logo(source: Path, folder: Path) -> None:
-    """Save the logo as PNG. ffmpeg would repeat a damaged file for ever and cannot repeat a GIF at all."""
-    shutil.copyfile(source, folder / "logo")
-    command = ["ffmpeg", "-loglevel", "error", "-i", "logo", "-frames:v", "1", LOGO_FILE]
-    result = subprocess.run(command, cwd=folder, stdin=subprocess.DEVNULL, capture_output=True, check=False)
-    if result.returncode != 0 or not (folder / LOGO_FILE).is_file():
-        raise ValueError(f"cannot read the logo {source.name}, save it as PNG")
+def _save_picture(source: Path, out: Path, name: str) -> None:
+    """Save a logo or fill image as PNG. ffmpeg would repeat a damaged file for ever and cannot repeat a GIF at all."""
+    shutil.copyfile(source, out.with_suffix(""))
+    command = ["ffmpeg", "-loglevel", "error", "-i", out.stem, "-frames:v", "1", out.name]
+    result = subprocess.run(command, cwd=out.parent, stdin=subprocess.DEVNULL, capture_output=True, check=False)
+    if result.returncode != 0 or not out.is_file():
+        raise ValueError(f"cannot read the {name} {source.name}, save it as PNG")
 
 
 def _collect_inputs(spec: FilmSpec, root: Path, folder: Path) -> None:
@@ -167,7 +169,10 @@ def _collect_inputs(spec: FilmSpec, root: Path, folder: Path) -> None:
     for source, name in spec.fonts.items():
         shutil.copyfile(root / source, folder / name)
     if spec.logo is not None:
-        _save_logo(root / spec.logo, folder)
+        _save_picture(root / spec.logo, folder / LOGO_FILE, "logo")
+    for number, clip in enumerate(scene.clip for scene in spec.scenes if scene.clip):
+        if clip.fill_image is not None:
+            _save_picture(root / clip.fill_image, folder / image_file(number), "fill image")
     for scene_index, scene in enumerate(spec.scenes):
         for line_index, line in enumerate(line for block in scene.blocks for line in block.lines):
             (folder / _line_file(scene_index, line_index)).write_text(line, encoding="utf-8")

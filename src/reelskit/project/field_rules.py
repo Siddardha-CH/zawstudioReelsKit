@@ -11,6 +11,7 @@ from typing import Any
 
 from reelskit.delivery import picture_check
 from reelskit.delivery.profiles import AUTO, CONTENT, PLATFORMS, QUALITIES, SIZES
+from reelskit.film.clip_fill import FILLS
 from reelskit.film.layout import ALIGNMENTS, PLACES, TextBlock
 from reelskit.film.providers import PROVIDERS
 from reelskit.film.spec import CLIP_FITS, Audio, Box, Captions, Clip, FilmSpec, Logo, Scene
@@ -205,6 +206,21 @@ FIELDS: dict[type, dict[str, Schema]] = {
             ),
         ),
         "volume": _about("Volume of its sound, from 0 (no sound) to 1 (full).", minimum=0, maximum=1),
+        "fill": _about(
+            "What fills the space around the video, only with the fit contain. Without it the background of the film.",
+            enum=list(FILLS),
+        ),
+        "fill_color": _about(
+            "Color of the fill, or of the top of its gradient, as #RRGGBB or a brand color. "
+            "Without it a color of the brand.",
+            _COLOR,
+        ),
+        "fill_end_color": _about(
+            "Color at the bottom of the gradient as #RRGGBB or a brand color. Without it a color of the brand.",
+            _COLOR,
+        ),
+        "fill_image": _about(f"Picture behind the video, {_RUN_FOLDER}."),
+        "y": _about("Top of the video in px, only with the fit contain. Without it the video is in the middle.", _DOWN),
     },
     Audio: {
         "file": _about(f"Sound file, {_RUN_FOLDER}."),

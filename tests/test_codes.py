@@ -71,6 +71,8 @@ QUOTED = (
     ("name.unknown", "reel.json: unknown platform '{}'. Available: all, instagram, tiktok, youtube"),
     ("json.unknown_field", "reel.json: unknown fields: {}"),
     ("film.color", "film.json: scenes item 1: invalid color: {}"),
+    ("film.color", "film.json: scenes item 1: clip: invalid fill_end_color: {}"),
+    ("clip.setting", "film.json: scenes item 1: clip: unknown fill '{}', use one of: blur, color, gradient, image"),
     ("composition.provider", "film.json: composition needs the provider 'hyperframes', not '{}'"),
     ("scene.time", "film.json: scenes item 1: scene '{}': start must be lower than end"),
     ("captions.no_time", "caption 2, after 0:01.000: text without a time: '{}'"),
@@ -148,6 +150,8 @@ NAMED = (
     ("skills.no_description", "{}: missing description"),
     ("skills.own_folder", "{} was not created by a sync, rename or remove it first"),
     ("clip.unreadable", "{} is damaged, not fully copied or not a video"),
+    ("clip.missing", "film.json: scene 1: missing fill image: {} (put it in work/assets/photos)"),
+    ("clip.fill_image", "cannot read the fill image {}, save it as PNG"),
     ("beats.none", "{}: no clear beat, the sound has no hits that stand out"),
     ("versions.film_missing", "{} is missing, --remove 3 deletes its description"),
     ("versions.film_changed", "{} is not the saved film any more, another program changed it"),
@@ -429,6 +433,22 @@ class RealMessagesTests(unittest.TestCase):
         self.assertEqual(self.codes("render", PROJECT), ["logo.missing", "logo.outside"])
         touch(Path("main.ttf"), b"not a font")
         self.assert_check([({"film": FILM}, ["font.not_checked", "loudness.target", "project.valid"])])
+
+    def test_space_around_a_clip(self) -> None:
+        clip = {"file": "none.mp4", "fit": "contain"}
+        for fill, codes in (
+            ({"fill": "image", "fill_image": "none.jpg"}, ["clip.missing", "clip.missing"]),
+            ({"y": 1800}, ["clip.missing", "clip.place"]),
+            ({"fit": "cover", "fill": "blur"}, ["clip.setting"]),
+            ({"fill": "black"}, ["clip.setting"]),
+            ({"fill": "blur", "fill_color": "#FF3B30"}, ["clip.setting"]),
+            ({"fill_image": "none.jpg", "fill_color": "#FF3B30"}, ["clip.setting"]),
+            ({"fill": "gradient"}, ["clip.setting"]),
+            ({"fill": "image"}, ["clip.setting"]),
+            ({"fill": "color", "fill_color": "red"}, ["film.color"]),
+            ({"y": "top"}, ["json.wrong_type"]),
+        ):
+            self.assert_check([({"film": FILM | {"scenes": [scene(size=90, y=900, clip=clip | fill)]}}, codes)])
 
     def test_captions(self) -> None:
         self.assertEqual(self.codes("captions", "none"), ["project.missing"])

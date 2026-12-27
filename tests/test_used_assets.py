@@ -64,7 +64,7 @@ class UsedAssetsTests(unittest.TestCase):
 
     def test_every_file_of_a_text_film_is_found(self) -> None:
         names = ["fonts/a.ttf", "voice/one.wav", "music/song.mp3", "clips/sea.mp4", "fonts/b.otf", "fonts/c.ttf"]
-        self.add(*names, "data/texts.srt")
+        self.add(*names, "photos/wall.jpg", "data/texts.srt")
         found = self.files(
             "film.json",
             font=names[0],
@@ -74,6 +74,8 @@ class UsedAssetsTests(unittest.TestCase):
             captions={"file": "data/texts.srt", "font": names[5]},
         )
         self.assertEqual(found, names)
+        behind = {"file": names[3], "fit": "contain", "fill": "image", "fill_image": "photos/wall.jpg"}
+        self.assertEqual(self.files("film.json", scenes=[{"clip": behind}]), [names[3], "photos/wall.jpg"])
 
     def test_names_of_the_theme_in_a_text_film_stand_for_its_files(self) -> None:
         self.write(THEME.as_posix(), json.dumps(LOOK))

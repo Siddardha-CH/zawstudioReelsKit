@@ -187,6 +187,10 @@ class PlaceTests(unittest.TestCase):
         spec = film_spec(scenes=[scene(), scene(clip={"file": "clip.mp4"})], **sounds)
         self.assertEqual(spec.recordings, ["clip.mp4", "audio.mp4", "voice.mp4", "music.mp4"])
 
+    def test_picture_behind_a_clip_is_a_recording_too(self) -> None:
+        clip = {"file": "clip.mp4", "fit": "contain", "fill": "image", "fill_image": "wall.jpg"}
+        self.assertEqual(film_spec(scenes=[scene(clip=clip)]).recordings, ["clip.mp4", "wall.jpg"])
+
 
 if __name__ == "__main__":
     unittest.main()

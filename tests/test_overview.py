@@ -153,6 +153,14 @@ class StatusTests(OverviewTestCase):
         (self.reel / "data" / "film.json").unlink()
         self.assertEqual((self.read().engine, self.read().length_s, self.read().problem), (None, None, None))
 
+    def test_a_missing_picture_behind_a_clip_is_named(self) -> None:
+        clip = {"file": "clip.mp4", "fit": "contain", "fill": "image", "fill_image": "wall.jpg"}
+        touch(Path("clip.mp4"))
+        self.write_text_film(scenes=[scene(clip=clip)])
+        self.assertEqual(self.read().problem, "film.json: missing file wall.jpg")
+        touch(Path("wall.jpg"))
+        self.assertIsNone(self.read().problem)
+
     def test_a_check_belongs_to_its_folder_and_not_to_a_namesake(self) -> None:
         touch(Path("examples/reel/brief.md"))
         self.log("check_passed", 1, folder="examples/reel")

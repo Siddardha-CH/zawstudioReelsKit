@@ -515,6 +515,10 @@ A scene can show a video that you recorded, behind its text, boxes and logo:
 | `from_s` | the second of the video at which the scene starts, default 0 |
 | `fit` | `cover` (default) fills the frame and cuts off what does not fit; `contain` shows the whole picture on the background of the film |
 | `volume` | from 0, no sound and the default, to 1, full; 0.5 makes the clip 6 dB quieter |
+| `y` | only with `contain`: the top of the video in the frame, from 0 to 1720; without it the video stands in the middle |
+| `fill` | only with `contain`: what fills the [space around the video](#space-around-a-wide-clip): `blur`, `color`, `gradient` or `image` |
+| `fill_color`, `fill_end_color` | `#RRGGBB` for `color` and `gradient`, by default from the brand theme |
+| `fill_image` | the picture for `image`, path from the repository root |
 
 The video plays at its normal speed and changes only on the frames of the film, whatever its own frame rate is. The picture stands upright, as the phone recorded it.
 Its sound follows its own time stamps, also when the frame rate changes or the microphone runs a little faster than the camera, so a long clip stays in sync to the end.
@@ -533,6 +537,7 @@ A quiet recording is raised together with its noise. The render stops when the u
 | a video that ends more than one frame before its scene | `[FAIL]` with both lengths |
 | a `volume` above 0 for a video without sound | `[FAIL]` |
 | HDR or wide colors, and an ffmpeg without the filters that convert them | `[FAIL]` |
+| a `y` outside the frame, a missing `fill_image`, or a field that the chosen `fill` does not use | `[FAIL]` |
 | no license in the nearest `manifest.json` | `[WARN]` |
 | no `ffmpeg` or `ffprobe` on the computer | `[WARN]`, because only the presence of the files was checked |
 
@@ -541,6 +546,38 @@ A quiet recording is raised together with its noise. The render stops when the u
 ```
 
 When the text and the picture have similar colors, put a box behind the text. `reels check` does not compare the text with the video.
+
+#### Space around a wide clip
+
+A table, a slide or a wide view of a game loses its meaning when its sides are cut off. `"fit": "contain"` shows all of it, and `fill` fills the space above and below:
+
+```json
+{
+  "scenes": [
+    {
+      "start": 0, "end": 4, "text": "Prices after a year", "size": 80, "y": 300,
+      "clip": { "file": "work/assets/video/table.mp4", "fit": "contain", "fill": "blur", "y": 430 }
+    }
+  ],
+  "captions": { "file": "work/projects/my-film/data/captions.json", "y": 1080 }
+}
+```
+
+A 16:9 video is 1080 × 608 px large in this frame. With `"y": 430` it ends at 1038, so one line of headline fits above it and two lines of captions below,
+and all of them stay outside the [covered zones](13-render-settings.md#covered-zones) of the apps.
+
+| `fill` | Space around the video |
+|---|---|
+| `blur` | the middle of the same video, enlarged, blurred and darker. It moves with the video |
+| `color` | `fill_color` |
+| `gradient` | from `fill_color` at the top to `fill_end_color` at the bottom |
+| `image` | `fill_image`, cut to the shape of the frame like `cover`. From an animated file or a video only the first picture is used |
+
+- **The video is never stretched.** It gets as large as the frame allows. A video that is too high for the space below its `y` gets smaller, so its lower edge stays in the frame.
+- **Colors:** a color that you leave out comes from the [brand theme](09-store-assets.md#brand-theme): the first one that this `fill` does not use yet. After the last color of the theme
+  the `background` of the film is used. Write a name such as `"fill_color": "brand.accent"` to choose one.
+- **Text on the blur:** the color values of the blurred copy are lowered to 58%. White on its brightest place has a contrast of 3.03:1, above the 3:1 that WCAG 2.2 asks for large text
+  ([success criterion 1.4.3](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html), checked on 2026-12-25). Small text needs a box. The other fills are not made darker.
 
 ### Captions of a text film
 

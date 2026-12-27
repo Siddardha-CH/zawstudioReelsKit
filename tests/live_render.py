@@ -61,7 +61,7 @@ from reelskit.project.sound_picture import ALERT, WIDTH
 from reelskit.project.timeline import read_timeline
 from reelskit.sound.levels import STEPS_PER_S, loud_places, measure
 from reelskit.sound.loudness import analyse
-from reelskit.standards import KERNING_RESERVE, LAYOUT_SIZE
+from reelskit.standards import FILL_BRIGHTNESS, KERNING_RESERVE, LAYOUT_SIZE
 from support import ROOT, load_script
 from test_motion_timeline import MISTAKES, SEQUENCES
 
@@ -1558,6 +1558,44 @@ class ClipTests(LiveTestCase):
                     self.assertLessEqual(distance, tolerance)
         names = ("color_space", "color_primaries", "color_transfer", "color_range")
         self.assertEqual([probe(film)["video"].get(name) for name in names], ["bt709", "bt709", "bt709", "tv"])
+
+    def test_space_around_a_wide_clip_is_filled_in_four_ways(self) -> None:
+        bars = "geq=lum='if(bitand(255-N,pow(2,floor(X/40))),255,0)':cb=128:cr=128"
+        beeps = "aevalsrc='0.5*sin(18850*t)*between(mod(t,0.5),0.35,0.45)':d=3"
+        file = self.video("table.mp4", bars, source=f"color=black:s=320x180:r=30:d=3[out0];{beeps}[out1]")
+        wall = self.video("żółta ściana.png", "null", "-c:v", "png", "-frames:v", "1", source="color=#208040:s=400x300")
+        colors = {name: {"$type": "color", "$value": value} for name, value in (("a", "#FF3B30"), ("b", "#101018"))}
+        self.write("work/assets/brand/theme.json", colors)
+        fills = ({"fill": "color"}, {"fill": "gradient"}, {"fill": "image", "fill_image": wall}, {"fill": "blur"})
+        clips = [
+            {"file": file, "fit": "contain", "y": 640, "volume": 1, "from_s": index / 2} | fill
+            for index, fill in enumerate(fills)
+        ]
+        starts = (0, 0.8, 1.6, 2.4)
+        self.film(
+            *({"start": start, "end": start + 0.8, "clip": clip} for start, clip in zip(starts, clips, strict=True))
+        )
+        film = self.render()[1]
+        for moment, *expected in ((0, "#FF3B30", "#FF3B30"), (1, "#FF3B30", "#101018"), (2, "#208040", "#208040")):
+            for name, color in zip(expected, shown_colors(film, moment, ((540, 2), (540, 1917))), strict=True):
+                with self.subTest(moment=moment, expected=name, shown=color):
+                    distance = max(abs(a - b) for a, b in zip(color, bytes.fromhex(name[1:]), strict=True))
+                    self.assertLessEqual(distance, PaletteTestCase.TOLERANCE)
+        white = bright_rows(film, 0)
+        self.assertEqual(set(white.values()), {(0, 1079)})
+        self.assertAlmostEqual(min(white), 640, delta=2)
+        self.assertAlmostEqual(len(white), 1080 * 9 / 16, delta=2)
+        pictures = raw_pictures(film, (8, 48))
+        shown = [255 - sum((value > 128) << bit for bit, value in enumerate(picture[160:168])) for picture in pictures]
+        self.assertEqual(shown, [index * 15 + frame for index in range(4) for frame in range(24)])
+        around = b"".join(picture[: 15 * 8] + picture[32 * 8 :] for picture in pictures[72:])
+        self.assertAlmostEqual(max(around), 255 * FILL_BRIGHTNESS, delta=5)
+        edge = raw_picture(film, 2.5, (1080, 1), "iw:2:0:200")
+        self.assertGreater(sum(20 < value < 128 for value in edge), 60, "the picture around the clip is sharp")
+        beeping = [level > -40 for level in sound_levels(film, "highpass=f=1000")]
+        heard = [index / 100 for index, beep in enumerate(beeping) if beep and not beeping[index - 1]]
+        for start, beep in zip(starts, heard, strict=True):
+            self.assertAlmostEqual(beep, start + 0.35, delta=0.02)
 
     def talk(self, name: str, sound: str) -> str:
         """Make a gray clip of 4 s with sound."""

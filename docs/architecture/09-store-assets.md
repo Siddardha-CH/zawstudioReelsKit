@@ -135,6 +135,7 @@ Keep these files in `work/assets/`. A film page cannot read them from another fo
 - **In `film.json`** a name is `brand.` and the full name of the token, such as `brand.color.accent`. The first group can be left out when only one token
   of the type that fits the field has the rest of the name, so `brand.title` is a color in `color` and a font in `font`.
   Names work in `background`, `font`, `logo` and `fade_s`, and in every `color` and `size` that takes one value.
+  The [space around a clip](02-pipeline.md#space-around-a-wide-clip) takes colors of the theme on its own.
 - **An unknown name** stops the film, and the message has the closest name. The path of a file that exists, such as `brand.ttf`, stays a path.
 - **A size** in `film.json` is a whole number, so `6.4rem` (102.4 px) becomes 102 there. A film page gets `102.4px`.
 - **In a film page** a variable is `--brand-` and the full name with hyphens instead of dots and spaces. A color also has the short form

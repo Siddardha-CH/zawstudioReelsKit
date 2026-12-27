@@ -27,7 +27,7 @@ from reelskit.schema import SpecError, read_object
 STATUSES = ("damaged", "failed", "outdated", "unchecked", "passed")
 RESULTS = {"check_passed": "passed", "check_failed": "failed", "render_finished": "finished", "render_failed": "failed"}
 STOPPED = "stopped by the user"
-PATH_FIELDS = frozenset({"page", "score", "composition", "font", "logo", "file"})
+PATH_FIELDS = frozenset({"page", "score", "composition", "font", "logo", "file", "fill_image"})
 LOG_PRECISION_S = 1
 
 
