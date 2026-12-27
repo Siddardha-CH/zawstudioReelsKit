@@ -457,6 +457,7 @@ A scene can show a video that you recorded, behind its text, boxes and logo:
 | `volume` | from 0, no sound and the default, to 1, full; 0.5 makes the clip 6 dB quieter |
 
 The video plays at its normal speed and changes only on the frames of the film, whatever its own frame rate is. The picture stands upright, as the phone recorded it.
+Its sound follows its own time stamps, also when the frame rate changes or the microphone runs a little faster than the camera, so a long clip stays in sync to the end.
 The colors are converted to BT.709. [03-providers.md](03-providers.md#ffmpeg-ready-tested) says how this works for HDR recordings.
 
 `volume` works after the loudness target. Every clip with sound is first brought to `audio_lufs`, so recordings made at different distances are equally loud, and then lowered by its `volume`.
@@ -576,6 +577,7 @@ A sound shorter than 3 seconds has only the first two lines and a note. A file w
 `beats` are seconds of the film, so `start_s` of the track is already counted in. `bars` are the first beats of the bars.
 `start_s` only says from which second of the track the beats were counted. A file that you write by hand may leave it out.
 The music is `audio` in `film.json`, or `music` in a film with a voice, or `score` in `motion.json`. For other music name a sound or film file, which counts from its own start: `reels beats <folder> song.mp3`.
+The sound of a video counts from the start of the video, in the beats and in the render, also when it starts later than the picture.
 The command needs the motion packages (`python -m pip install -e ".[motion]"`), also for a text film. Run it again after you change the track or `start_s`.
 `--beats` and `--snap` print `[WARN]` when `film.json` names another file or another `start_s` than `data/beats.json`.
 

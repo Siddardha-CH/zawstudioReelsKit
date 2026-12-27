@@ -227,6 +227,12 @@ class ArgumentTests(unittest.TestCase):
                 filters = self.arguments(Recording(1080, 1920, transfer=transfer))
                 self.assertEqual(filters[filters.index("-vf") + 1].count("accurate_rnd+bitexact"), 2)
 
+    def test_colors_are_converted_before_the_picture_is_scaled(self) -> None:
+        arguments = self.arguments(Recording(1080, 1920, transfer="smpte2084"))
+        filters = arguments[arguments.index("-vf") + 1]
+        steps = [filters.index(name) for name in (",fps=", ",tonemap=", ",scale=1080:1920:", ",format=yuvj444p")]
+        self.assertEqual(steps, sorted(steps))
+
     def test_only_hdr_is_tone_mapped(self) -> None:
         for transfer, expected in (("arib-std-b67", True), ("smpte2084", True), ("bt709", False)):
             with self.subTest(transfer=transfer):

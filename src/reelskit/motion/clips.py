@@ -15,16 +15,11 @@ from urllib.parse import quote, unquote
 
 from reelskit.delivery.output import require_unused
 from reelskit.delivery.video_input import video_input
+from reelskit.film.clip_chain import HDR_TRANSFERS, ClipChain, to_bt709
 from reelskit.motion.access import CACHE, Access, Refused, film_access, project_folder
 from reelskit.motion.camera import Camera, MotionError
 from reelskit.motion.spec import MotionSpec
 
-HDR_TRANSFERS = frozenset({"arib-std-b67", "smpte2084"})
-HDR_WHITE_NITS = 203
-TONE_MAP = (
-    f"format=yuv444p10le,zscale=t=linear:npl={HDR_WHITE_NITS},format=gbrpf32le,zscale=p=bt709,tonemap=mobius:desat=0,"
-    "zscale=t=bt709:m=bt709:r=tv,format=yuv444p"
-)
 HD_LINES = 720
 EXACT = "flags=bicubic+accurate_rnd+bitexact"
 JPEG_SCALE = 2
@@ -173,16 +168,21 @@ def cut_arguments(cut: Cut, recording: Recording, size: tuple[int, int], run: ra
     """
     begin = round((recording.start + cut.start) * 1_000_000)
     early = round(EARLY_FRAMES / cut.fps * 1_000_000)
-    timing = f"settb=AVTB,setpts=(PTS-{begin})/{cut.speed}-{early}"
-    timing += f",fps={cut.fps}:round=up:start_time={run.start * 1_000_000 // cut.fps / 1_000_000:.6f}"
+    first = run.start * 1_000_000 // cut.fps / 1_000_000
     guess = ":in_color_matrix=bt709" if recording.matrix in ("", "unknown") and min(size) >= HD_LINES else ""
-    scaling = f"scale={size[0]}:{size[1]}{guess}:{EXACT},setsar=1"
-    colors = f"{TONE_MAP}," if recording.is_hdr else ""
-    colors += f"scale=out_color_matrix=bt601:out_range=pc:{EXACT},format=yuvj444p"
+    treatment = ClipChain(
+        frame_rate=[
+            f"settb=AVTB,setpts=(PTS-{begin})/{cut.speed}-{early}",
+            f"fps={cut.fps}:round=up:start_time={first:.6f}",
+        ],
+        colors=to_bt709(is_hdr=True) if recording.is_hdr else (),
+        fit=[f"scale={size[0]}:{size[1]}{guess}:{EXACT}", "setsar=1"],
+    )
+    jpeg = f"scale=out_color_matrix=bt601:out_range=pc:{EXACT},format=yuvj444p"
     pattern = f"{str(target).replace('%', '%%')}/%06d.jpg"
     return [
         *("-copyts", "-noaccurate_seek", "-ss", f"{cut.second(run.start):.6f}", *video_input(cut.file)),
-        *("-map", "0:V:0", "-vf", f"{timing},{scaling},{colors}", "-fps_mode", "passthrough"),
+        *("-map", "0:V:0", "-vf", f"{treatment},{jpeg}", "-fps_mode", "passthrough"),
         *("-frames:v", str(len(run)), "-q:v", str(JPEG_SCALE), "-start_number", str(run.start), pattern),
     ]
 

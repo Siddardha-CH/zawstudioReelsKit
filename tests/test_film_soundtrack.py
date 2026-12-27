@@ -31,7 +31,7 @@ class CutTests(unittest.TestCase):
 class LengthTests(unittest.TestCase):
     def length(self, *outputs: str) -> float:
         answers = [CompletedProcess([], 0, output, "") for output in outputs]
-        with mock.patch("subprocess.run", side_effect=answers):
+        with mock.patch("subprocess.run", side_effect=answers) as self.process:
             return _length(Path("voice.webm"))
 
     def test_stored_length_is_used(self) -> None:
@@ -45,19 +45,23 @@ class LengthTests(unittest.TestCase):
             with self.subTest(times):
                 self.assertAlmostEqual(self.length("index=0\nduration=N/A\n", times), length)
 
+    def test_length_counts_from_the_start_of_the_file(self) -> None:
+        self.assertAlmostEqual(self.length("index=1\nduration=N/A\n", "0.780000\n5.780000\n0.000000\n"), 5.78)
+        self.assertIn("packet=pts_time:format=start_time", self.process.call_args.args[0])
+
     def test_sound_without_any_time_is_refused(self) -> None:
         with self.assertRaisesRegex(ValueError, r"cannot read the length of voice\.webm, save it as WAV or MP3"):
             self.length("index=0\nduration=N/A\n", "N/A\n")
 
 
 class PrepareTests(unittest.TestCase):
-    def prepare(self, integrated: float, volume: float = 1) -> str:
+    def prepare(self, integrated: float, volume: float = 1, file: str = "song.wav") -> str:
         measured = Loudness(integrated, -8, 14, -38, 0.1)
         with (
             mock.patch("reelskit.film.soundtrack.analyse", return_value=measured),
             mock.patch("reelskit.film.soundtrack._length", return_value=30),
         ):
-            return prepare(Audio("song.wav", volume=volume), Path(), 10, -14).filters
+            return prepare(Audio(file, volume=volume), Path(), 10, -14).filters
 
     def test_measured_track_is_levelled_with_one_gain(self) -> None:
         filters = self.prepare(-28)
@@ -67,6 +71,12 @@ class PrepareTests(unittest.TestCase):
     def test_volume_is_applied_after_the_loudness(self) -> None:
         filters = self.prepare(-28, 0.5)
         self.assertGreater(filters.index("volume=0.5"), filters.index("loudnorm"))
+
+    def test_only_the_sound_of_a_video_follows_its_time_stamps(self) -> None:
+        self.assertTrue(
+            self.prepare(-20, file="take 1.MOV").startswith("aresample=48000:async=1000:first_pts=0,atrim=")
+        )
+        self.assertTrue(self.prepare(-20).startswith("atrim="))
 
     def test_silence_is_refused(self) -> None:
         with self.assertRaisesRegex(ValueError, r"the chosen part of song\.wav is silent"):

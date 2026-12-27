@@ -4,6 +4,7 @@ import json
 import re
 import shutil
 import subprocess
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from fractions import Fraction
@@ -11,6 +12,7 @@ from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
+from reelskit.delivery.frame_rate import RATE_ENTRIES, changing_rate
 from reelskit.delivery.loop_preview import is_loop_preview
 from reelskit.delivery.video_input import video_input
 
@@ -30,7 +32,10 @@ class UnusableClipError(RuntimeError):
 
 @dataclass(frozen=True, slots=True)
 class Clip:
-    """Source recording. ``motion_fps`` counts only new pictures and is None for a nearly still clip."""
+    """Source recording. ``motion_fps`` counts only new pictures and is None for a nearly still clip.
+
+    ``changing_fps`` is the usual rate of a clip with a changing frame rate, and None when the clip keeps one rate.
+    """
 
     name: str
     width: int
@@ -38,14 +43,17 @@ class Clip:
     duration: float
     fps: float
     motion_fps: float | None
+    changing_fps: float | None = None
 
     @property
     def real_fps(self) -> float:
+        if self.changing_fps is not None:
+            return self.changing_fps
         return self.fps if self.motion_fps is None else min(self.fps, self.motion_fps)
 
     @property
     def repeats_frames(self) -> bool:
-        return self.real_fps < self.fps * 0.8
+        return self.changing_fps is None and self.real_fps < self.fps * 0.8
 
     @property
     def reel_width(self) -> int:
@@ -132,17 +140,19 @@ def _picture_facts(answer: Any) -> tuple[int, int, float, float]:
 def probe(path: Path) -> Clip:
     """Read the size and frame rate of a clip and measure its real motion."""
     _require_content(path)
-    entries = "stream=width,height,avg_frame_rate:stream_side_data=rotation:format=duration"
+    entries = f"stream=width,height,{RATE_ENTRIES}:stream_side_data=rotation:format=duration,format_name"
     command = ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", entries, "-of", "json"]
     result = _run([*command, *video_input(path)], "it is damaged, not fully copied or not a video")
     try:
-        width, height, fps, duration = _picture_facts(json.loads(result.stdout))
+        answer = json.loads(result.stdout)
+        width, height, fps, duration = _picture_facts(answer)
     except (AttributeError, LookupError, TypeError, ValueError) as error:
         raise UnusableClipError("ffprobe gives an answer that cannot be read") from error
     required = {"picture size": min(width, height), "frame rate": fps, "duration": duration}
     if missing := [name for name, value in required.items() if not value > 0]:
         raise UnusableClipError(f"the file does not state its {' and '.join(missing)}")
-    return Clip(path.name, width, height, duration, fps, _motion_fps(path, duration))
+    changing_fps = changing_rate(path, answer["streams"][0], answer["format"].get("format_name", ""))
+    return Clip(path.name, width, height, duration, fps, _motion_fps(path, duration), changing_fps)
 
 
 def _try_probe(path: Path) -> Clip | UnusableClipError:
@@ -152,9 +162,21 @@ def _try_probe(path: Path) -> Clip | UnusableClipError:
         return error
 
 
+def _files(folder: Path) -> Iterator[Path]:
+    """Yield the files of a folder. Linked folders count too, each one only once, because links can form a circle."""
+    seen: set[Path] = set()
+    for place, folders, names in folder.walk(follow_symlinks=True):
+        real = place.resolve()
+        if real in seen:
+            folders.clear()
+            continue
+        seen.add(real)
+        yield from (place / name for name in names)
+
+
 def scan(folder: Path) -> Footage:
     """Analyse every recording in a folder. The middle seconds of each clip stand for the whole clip."""
-    videos = (path for path in folder.rglob("*") if path.suffix.lower() in VIDEO_SUFFIXES)
+    videos = (path for path in _files(folder) if path.suffix.lower() in VIDEO_SUFFIXES)
     paths = sorted(path for path in videos if not is_loop_preview(path))
     if not paths:
         return Footage()

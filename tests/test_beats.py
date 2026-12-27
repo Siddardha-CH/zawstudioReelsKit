@@ -2,6 +2,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -11,6 +12,7 @@ from unittest import mock
 from reelskit.cli.app import main
 from reelskit.project import beats
 from reelskit.project.beats import BeatFile, Music
+from reelskit.sound.in_place import IN_PLACE
 from support import scene, touch
 
 HAS_SOUND = all(importlib.util.find_spec(name) for name in ("numpy", "scipy"))
@@ -122,6 +124,17 @@ class DetectorTests(unittest.TestCase):
     def test_bar_starts_at_the_strongest_bass(self) -> None:
         self.assertEqual(strongest_beat((0.1, 0.2, 0.9, 0.3, 0.1, 0.8, 0.9), 4), 2)
         self.assertEqual(strongest_beat((0.1, 0.9), 4), 1)
+
+    def test_only_the_sound_of_a_video_follows_its_time_stamps_as_in_a_render(self) -> None:
+        answer = subprocess.CompletedProcess([], 0, np.zeros(4, "<f4").tobytes(), b"")
+        self.enterContext(mock.patch("shutil.which", return_value="ffmpeg"))
+        self.enterContext(mock.patch.object(Path, "is_file", return_value=True))
+        process = self.enterContext(mock.patch("subprocess.run", return_value=answer))
+        for name, first in (("take 1.MOV", IN_PLACE), ("song.mp3", "atrim=start=2:duration=3")):
+            with self.subTest(name):
+                read_mono(Path(name), 2, 3)
+                command = process.call_args.args[0]
+                self.assertTrue(command[command.index("-af") + 1].startswith(f"{first},"))
 
     def test_file_that_cannot_be_read_is_named(self) -> None:
         with self.assertRaisesRegex(FileNotFoundError, r"the file does not exist: song\.mp3"):

@@ -48,6 +48,8 @@ A cover from `film.json` keeps the exact hex value, because it never becomes YUV
 - Clips: `film/clips.py` turns every video into RGB pictures at the size, the frame rate and the time of its scene, and `overlay` paints them above the background and below everything else.
   Each video is opened a moment before its part and cut by frame number, so the first picture is exact in the film, in a preview and in a cover.
   AVI files with B-frames start one or two pictures late, because AVI does not store when a picture is shown.
+- Treatment of clips: one chain in `film/clip_chain.py` for both engines, in the order of the fields of `ClipChain`: frame rate, colors, fit.
+  The frame rate is first, so every later step works on the frames of the film. A new treatment is a field of its own at its place in this order.
 - Colors of clips: BT.601 and full range become BT.709. HDR (HLG and PQ) and wide colors such as Display P3 go through `zscale`, and `tonemap=mobius` darkens the highlights of HDR.
   White is 203 cd/m² and the brightest highlight 1000 cd/m², the reference levels of [Report ITU-R BT.2408](https://www.itu.int/pub/R-REP-BT.2408).
   A video without color tags counts as BT.601 up to 576 lines and below 1280 px of width, and as BT.709 above that, the [rule of libplacebo](https://raw.githubusercontent.com/haasn/libplacebo/master/src/colorspace.c).
@@ -167,7 +169,7 @@ so `play(Math.min(t, 2))` freezes the picture after two seconds.
   and `reels cover` and `reels frames` show the same one as the render.
 - **Rounding of the browser.** In a box that is not rotated or scaled, films made with different numbers of workers were identical to the byte in the tests.
   In a rotated or scaled box the graphics card can round a few pixels differently by one level of 255, with a clip or without one.
-- **Phone recordings.** The rotation, a variable frame rate and HDR (HLG and PQ) are handled. HDR becomes standard color with white at 203 cd/m²,
+- **Phone recordings.** The rotation, a variable frame rate and HDR (HLG and PQ) are handled in the same chain as [clips in text films](#ffmpeg-ready-tested). HDR becomes standard color with white at 203 cd/m²,
   the HDR Reference White of [Report ITU-R BT.2408-9](https://www.itu.int/pub/R-REP-BT.2408), section 2.1 (checked 2026-12-25). This needs an `ffmpeg` with the `zscale` filter.
 - **Disk.** The pictures are JPEG files of high quality (`-q:v 2`, full color resolution), scaled down until they just cover the film, and never up.
   A very detailed picture of 1080×1920 took 1.9 MB in a test, and 4.7 MB as PNG. So one second at 30 fps needs up to about 60 MB,

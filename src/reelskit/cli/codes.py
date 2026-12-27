@@ -223,6 +223,7 @@ CATALOGUE = (
     ("footage.unusable", r"^no clip can be used, "),
     ("footage.not_analysed", r"^[\w ]+ not found in PATH, so the footage cannot be analysed$"),
     ("footage.few_frames", r": saved as \d+ fps, but shows about \d+ new frames/s\.?$"),
+    ("footage.changing_rate", r": its frame rate changes around \d+ fps, .+ keeps the sound in place\.?$"),
     ("footage.soft_crop", r": a full-screen vertical crop is enlarged \S+ times and looks soft\.?$"),
     (
         "clip.missing",

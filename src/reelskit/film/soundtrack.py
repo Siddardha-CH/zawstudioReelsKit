@@ -10,6 +10,7 @@ from pathlib import Path
 from reelskit import progress
 from reelskit.delivery.video_input import sound_input
 from reelskit.film.spec import Audio
+from reelskit.sound.in_place import in_place
 from reelskit.sound.loudness import TRUE_PEAK_DB, analyse, loudnorm, loudnorm_after
 
 SAMPLE_RATE = 48000
@@ -56,8 +57,9 @@ def _length(file: Path) -> float:
 
 
 def _measured_length(file: Path) -> float:
-    """Return the time between the first and the last packet of a sound whose file does not store its length."""
-    command = ["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "packet=pts_time"]
+    """Return the time between the start of a file that does not store its length and the last packet of its sound."""
+    entries = "packet=pts_time:format=start_time"
+    command = ["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", entries]
     result = subprocess.run(
         [*command, "-of", "csv=p=0", *sound_input(file)], capture_output=True, text=True, check=False
     )
@@ -84,7 +86,7 @@ def chosen_part(audio: Audio, root: Path, duration: float) -> tuple[Path, list[s
     """Return the file of a track with the filters of ``cut``."""
     progress.start("sound")
     file = (root / audio.file).resolve()
-    return file, cut(audio, _length(file), duration)
+    return file, [*in_place(file), *cut(audio, _length(file), duration)]
 
 
 def prepare(audio: Audio, root: Path, duration: float, lufs: float) -> Track:

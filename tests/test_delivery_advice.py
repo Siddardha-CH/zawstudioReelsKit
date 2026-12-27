@@ -44,6 +44,10 @@ class FrameRateTests(unittest.TestCase):
     def test_longest_footage_wins_when_rates_are_mixed(self) -> None:
         self.assertEqual(self.fps("brand", clip(fps=25.0, duration=30.0), clip(fps=30.0)), 25)
 
+    def test_changing_rate_counts_as_its_usual_rate(self) -> None:
+        self.assertEqual(self.fps("brand", clip(fps=24.8, motion_fps=23.5, changing_fps=30.0)), 30)
+        self.assertEqual(self.fps("gaming", clip(fps=45.0, motion_fps=41.0, changing_fps=60.0)), 60)
+
     def test_undeclared_content_follows_the_footage(self) -> None:
         self.assertEqual(self.fps(None, clip()), 60)
         self.assertEqual(self.fps(None, clip(motion_fps=30.0)), 30)
@@ -65,6 +69,15 @@ class SizeTests(unittest.TestCase):
         self.assertEqual(len(warnings), 2)
         self.assertIn("about 30 new frames/s", warnings[0])
         self.assertIn("enlarged 1.8 times", warnings[1])
+
+    def test_changing_rate_is_named_with_what_happens(self) -> None:
+        self.assertEqual(advise(None, PLATFORMS["all"], [clip()]).warnings, ())
+        warnings = advise(None, PLATFORMS["all"], [clip(fps=50.0, motion_fps=20.0, changing_fps=30.07)]).warnings
+        text = (
+            "a.mp4: its frame rate changes around 30 fps, so the render converts it to the fps of the film and keeps "
+            "the sound in place"
+        )
+        self.assertEqual(warnings, (text,))
 
     def test_sizes_are_read_from_names_and_pairs(self) -> None:
         self.assertIsNone(parse_size("auto"))

@@ -54,6 +54,19 @@ A missing `ffmpeg` or `ffprobe` is still an error.
 A file saved as 60 fps may show each picture twice. `delivery/footage.py` compares neighbouring frames in the middle six seconds of a clip.
 A frame that changes four times less than its neighbours counts as a repeat. Pauses are left out. The result is an estimate, so check a surprising one by eye.
 
+### Changing frame rate
+
+Phones and screen recorders drop pictures when they are busy or when it is dark. `reels recommend` names such a clip and says what will happen:
+
+```text
+Note: clip-02.mov: its frame rate changes around 30 fps, so the render converts it to the fps of the film and keeps the sound in place.
+```
+
+You do not have to convert the clip yourself. The render takes the picture that belongs to the time of each film frame, and the sound follows its own time stamps.
+A clip counts as changing when more than 1% of its length has other distances between the pictures than the usual one, with a tolerance of 10%.
+The recommendation then uses the usual frame rate and not the average, which is too low. `delivery/frame_rate.py` reads the header of an MP4 or MOV file first.
+Only when the header leaves a doubt, and for other formats, it reads the times of all pictures, which takes longer for a large file. A file that does not store them all, such as some AVI files, is not named.
+
 ## Size
 
 | Size | Pixels | Peak bitrate | Recommended when |
