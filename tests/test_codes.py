@@ -121,6 +121,11 @@ QUOTED = (
         "and before 0:02.000, not at 0:03.000",
     ),
     ("captions.result", "result: {}"),
+    ("cuts.failed", "the cut of talk.mp4 at 3.5 s failed: {}"),
+    (
+        "cuts.wrong_value",
+        "cuts.json: cuts item 1: file must be a path in the project, for example video/a.mp4, not '{}'",
+    ),
     ("captions.unknown_fields", "captions.json has fields that this version does not know, they stay as they are: {}"),
     ("versions.left_out", "a version is left out: {}"),
     ("flashing.frames", "Frames of these moments (3): {}"),
@@ -150,6 +155,21 @@ NAMED = (
     ("footage.hdr", "{} is HDR, it will be converted to the normal colors of the film"),
     ("footage.soft_crop", "{}: a full-screen vertical crop is enlarged 1.8 times and looks soft"),
     ("captions.encoding", "{} was read as Windows-1250. Check the special characters."),
+    ("cuts.other_file", "{} is not a clip from `reels cut`, so it stays as it is. Choose another --out"),
+    (
+        "cuts.own_clip",
+        "cuts.json names {}, the file that this command saves. Choose another --out, or another recording in the list",
+    ),
+    (
+        "cuts.captions_kept",
+        "{} was not changed, because no recording has captions of its own. If its times belong to a recording, "
+        "copy it to video/talk.captions.json and cut again",
+    ),
+    (
+        "cuts.captions_text",
+        "{} has no word times. These captions lost a part of their time and keep their whole text, "
+        "compare them with the clip: 2",
+    ),
     ("assets.path", "{}: asset path is not allowed: ../song.wav"),
     ("assets.duplicate", "{}: duplicate id"),
     ("assets.kind", "{}: unknown kind 'melody'"),
@@ -248,6 +268,9 @@ class CatalogueTests(unittest.TestCase):
             ("saved the preview image, 1.20 MB (limit 5 MB), 480 x 853 px, 15 fps: out/reel.gif", "out/reel.gif"),
             ("8 beats and 2 first beats of bars saved in data/beats.json", "data/beats.json"),
             ("new times saved in data/film.json, the old file is film.json.bak1", "data/film.json"),
+            ("clip of 3.2 s from 1 part saved: video/cut-01.mp4", "video/cut-01.mp4"),
+            ("2 captions moved to the times of the clip: data/captions.json", "data/captions.json"),
+            ("copy of the old captions saved: data/captions.backup-1.json", "data/captions.backup-1.json"),
             ("saved as version 2, the same film is in out/reel.mp4", "out/reel.mp4"),
             ("9 values imported to work/assets/brand/theme.json", "work/assets/brand/theme.json"),
             ("cannot replace out/film.mp4: close the program that has it open", None),

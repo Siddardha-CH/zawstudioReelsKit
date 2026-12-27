@@ -21,6 +21,7 @@ flowchart LR
 | `reels list` | overview | shows every project with its length, last render and last check, see [below](#list-of-projects) |
 | `reels profiles` | settings | lists the content, size, quality and platform choices |
 | `reels recommend <folder>` | settings | recommends fps and size with reasons |
+| `reels cut <folder>` | footage | joins the parts of your recordings that [`data/cuts.json`](#datacutsjson) names to one clip, `video/cut-01.mp4`, and moves their captions; the recordings stay as they are |
 | `reels captions <folder> <file>` | captions | imports an SRT, WebVTT or ASS file to `data/captions.json` and checks its timing; without a file it checks the saved captions |
 | `reels captions <folder> --shift -0.4 --from 12` | captions | moves the saved captions after a new cut; `--scale` stretches their times, `--merge` joins short ones, `--dry-run` only shows the result |
 | `reels captions <folder> --export srt` | captions | saves the checked captions as a separate SRT or WebVTT file in `out/` |
@@ -681,6 +682,8 @@ A quiet recording is raised together with its noise. The render stops when the u
 
 When the text and the picture have similar colors, put a box behind the text. `reels check` does not compare the text with the video.
 
+To show several parts of one recording, or parts of several recordings, first join them with a [cut list](#datacutsjson).
+
 #### Space around a wide clip
 
 A table, a slide or a wide view of a game loses its meaning when its sides are cut off. `"fit": "contain"` shows all of it, and `fill` fills the space above and below:
@@ -946,6 +949,71 @@ def compose():
     rounds = mix.master(track.data)
     return rounds[len(rounds) // 3 : 2 * len(rounds) // 3]
 ```
+
+## `data/cuts.json`
+
+A cut list names the parts of your recordings that stay, in the order of the clip:
+
+```json
+{
+  "cuts": [
+    {"file": "video/talk.mp4", "from": 0.4, "to": 6.2},
+    {"file": "video/talk.mp4", "from": 9.05, "to": 14, "note": "second take"},
+    {"file": "video/oven.mov", "from": 2, "to": 6, "speed": 2}
+  ]
+}
+```
+
+| Field | Rule |
+|---|---|
+| `file` | the recording, path from the project folder, or from the folder where `reels` runs, for example `work/assets/video/oven.mov`. When both exist, the file in the project is used. The types are those of a [clip in a film](#your-own-video-clips) |
+| `from`, `to` | seconds of the recording, `from` from 0 and `to` after it |
+| `speed` | from 0.25 to 4, default 1. At 2 the part takes half of its time; voices keep their pitch |
+| `note` | any text for the person who reads the list, for example why a part stays |
+
+`reels cut <folder>` saves the clip and shows where each part lies in it:
+
+```text
+part  recording       from      to        speed  in the clip           note
+----  --------------  --------  --------  -----  --------------------  -----------
+1     video/talk.mp4  0:00.400  0:06.200  1      0:00.000 to 0:05.800
+2     video/talk.mp4  0:09.050  0:14.000  1      0:05.800 to 0:10.733  second take
+3     video/oven.mov  0:02.000  0:06.000  2      0:10.733 to 0:12.733
+[OK] clip of 12.7 s from 3 parts saved: work/projects/launch/video/cut-01.mp4
+[OK] 3 captions moved to the times of the clip: work/projects/launch/data/captions.json
+```
+
+The clip is an ordinary video, so a scene of `film.json` can show it with `"clip": { "file": "work/projects/launch/video/cut-01.mp4", "volume": 1 }`.
+`--quality draft` makes a quick version to look at. `--out other.mp4` saves it under another name, but only `cut-01.mp4` stays connected with the list:
+in a film with `other.mp4`, `reels check` and `reels credits` ask for a license of that file and not of the recordings.
+
+- **Your recordings are only read.** The command replaces its own clips and refuses to replace any other video.
+- **Sound and picture stay together.** Every part gets whole frames and exactly as much sound as its frames last. A part is therefore up to half a frame longer or shorter than in the list, and no difference grows from cut to cut.
+- **No click at the borders.** The sound of each part fades in and out in 0.01 s.
+- **The same list gives the same file** on the same computer with the same ffmpeg.
+- **Size and frame rate** come from the largest and the fastest recording. The rate is one of the usual ones up to 60 fps, because phones save a changing rate. Recordings with different shapes all fill 1080 x 1920, with a `[WARN]`.
+- **HDR recordings** are converted to BT.709, like the clips of a film.
+
+### Captions of a cut recording
+
+Put the captions of a recording next to it under the same name: `talk.srt` for `talk.mp4`, or `.vtt`, `.ass`, `.ssa` and `.captions.json`, which has the fields of `data/captions.json`.
+Their times belong to the whole recording. `reels cut` moves them to the times of the clip and writes `data/captions.json`, or `other.captions.json` next to a clip saved with `--out other.mp4`.
+
+- With word times only the words that are heard in the clip stay in the text.
+- Without word times a caption that lost a part of its time keeps its whole text, and a `[WARN]` names its number. What is shorter than 0.3 s is left out.
+- **Correct texts in the file next to the recording.** The next cut writes `data/captions.json` again. It keeps a copy of a file that was different, for example `data/captions.backup-1.json`.
+- The times start with the clip. When the clip starts later in the film, move the captions too: `reels captions <folder> --shift 2.5`.
+
+| `reels check` finds | Result |
+|---|---|
+| a wrong field, time or speed in the list | `[FAIL]` |
+| a missing recording, one that ffmpeg cannot read, or a part that ends after its recording | `[WARN]`, because a finished clip does not need the recordings; `reels cut` stops there |
+| another list than the one that `cut-01.mp4` was made from | `[WARN]` with the command that makes the clip again; `reels render` and `reels credits` say it too |
+
+The licenses of the recordings count for the clip. `reels check` and `reels credits` name the recordings and not `cut-01.mp4`, also a recording that you deleted after the cut, so keep its entry in the manifest.
+
+The clip keeps a check sum of its list in its metadata, without the names of your files. A changed `note` does not count, because the clip stays the same.
+A text film takes over no metadata of its clips and sounds, so nothing of this is in the finished film.
 
 ## `data/captions.json`
 

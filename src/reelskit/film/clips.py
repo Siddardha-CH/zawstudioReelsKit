@@ -262,6 +262,15 @@ def _missing_filters(names: Sequence[str]) -> list[str]:
     return [name for name in names if f" {name} " not in result.stdout]
 
 
+def color_problems(name: str, source: Source) -> list[str]:
+    if not source.has_wide_colors or not (missing := _missing_filters(COLOR_FILTERS)):
+        return []
+    return [
+        f"the clip {name} has HDR or wide colors, and this ffmpeg has no {' and '.join(missing)} to convert "
+        "them. Install a full build of ffmpeg or save the clip with BT.709 colors"
+    ]
+
+
 def _source_problems(scene: Scene, clip: Clip, source: Source, fps: int) -> list[str]:
     """Compare a scene with its video. One frame may be missing, because a file rarely ends at a full second."""
     problems: list[str] = []
@@ -273,11 +282,7 @@ def _source_problems(scene: Scene, clip: Clip, source: Source, fps: int) -> list
         )
     if clip.volume and not source.has_sound:
         problems.append(f"the clip {clip.file} has no sound, set its volume to 0")
-    if source.has_wide_colors and (missing := _missing_filters(COLOR_FILTERS)):
-        problems.append(
-            f"the clip {clip.file} has HDR or wide colors, and this ffmpeg has no {' and '.join(missing)} to convert "
-            "them. Install a full build of ffmpeg or save the clip with BT.709 colors"
-        )
+    problems += color_problems(clip.file, source)
     if strength(clip.stabilize) and (missing := _missing_filters(FILTERS)):
         problems.append(without_filters(f"the clip {clip.file}", missing))
     return problems

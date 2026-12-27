@@ -129,7 +129,10 @@ def build_command(
     track: Track | None = None,
     parts: Sequence[Part] = (),
 ) -> list[str]:
-    """Build the render command. A span is cut after the filters, so its sound is as loud as in the whole film."""
+    """Build the render command. A span is cut after the filters, so its sound is as loud as in the whole film.
+
+    The film gets no metadata of its clips, because a cut clip would pass on its mark and a phone the place of a video.
+    """
     spec = spec.scaled(size.scale)
     command = _start_command(spec, parts)
     if track is not None:
@@ -138,7 +141,7 @@ def build_command(
     command += video_arguments(spec.fps, size, quality)
     command += ["-c:a", "aac", "-b:a", "192k", "-ar", "48000"]
     command += ["-ss", f"{span.start:.6f}", "-t", f"{span.duration:.6f}"] if span else ["-t", f"{spec.duration_s:g}"]
-    return [*command, "-movflags", "+faststart", str(out)]
+    return [*command, "-map_metadata", "-1", "-movflags", "+faststart", str(out)]
 
 
 def build_still_command(spec: FilmSpec, frame: Span, out: Path, size: Size, parts: Sequence[Part] = ()) -> list[str]:

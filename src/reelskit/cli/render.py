@@ -21,6 +21,7 @@ from reelskit.cli.loudness import (
     target_of,
     warn_about_peak,
 )
+from reelskit.delivery import cut_freshness
 from reelskit.delivery.file_type import require_type
 from reelskit.delivery.output import require_unused
 from reelskit.delivery.picture_check import FROZEN, Part, unexpected_parts
@@ -279,7 +280,7 @@ def _render(args: argparse.Namespace) -> int:
     out = _output(args)
     require_type(out, ".mp4")
     settings = resolve(project, Choice(args.fps, args.size, args.quality))
-    for problem in settings.footage_warnings:
+    for problem in (*settings.footage_warnings, *cut_freshness.notes(project)):
         console.warning(problem)
     console.provide(project=project, film_file=path)
     console.show(f"Settings: {settings}", settings=json_data.render_settings(settings))

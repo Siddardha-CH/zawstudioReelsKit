@@ -213,7 +213,10 @@ CATALOGUE = (
     ("logo.outside", rf"^{_FILE}the logo in scene \d+ leaves the frame: "),
     ("logo.unreadable", r"^cannot read the logo "),
     ("audio.missing", rf"^{_FILE}(track \d+: )?missing (audio|voice|music|effect) file: "),
-    ("audio.license", r" has no license in an asset manifest, run `reels assets scan` and fill in its license$"),
+    (
+        "audio.license",
+        r" has no license in an asset manifest, (put it back, )?run `reels assets scan` and fill in its license$",
+    ),
     ("audio.volume", rf"^{_FILE}((audio|voice|music|tracks item \d+): )?volume must be above 0 and at most 1$"),
     (
         "audio.time",
@@ -464,6 +467,51 @@ CATALOGUE = (
     ("beats.nothing_to_move", r"^Nothing to move, .+ stays as it is$"),
     ("beats.plan_only", r"^This is only a plan\. Add --yes to write it to .+$"),
     ("beats.moved", r"^new times saved in (?P<file>.+), the old file is \S.*$"),
+    ("cuts.missing", r"^no .+, write there which parts of a recording stay, for example \{.+\}$"),
+    (
+        "cuts.wrong_value",
+        (
+            rf"^({_FIELD})?(file must be a path in the project, for example .+, not '.*'|from must be 0 or more, not "
+            r"\S+|to must be after from \(\S+ s\), not \S+|speed must be from \S+ to \S+, not \S+"
+            r"|cuts is empty, add at least one part of a recording)$"
+        ),
+    ),
+    (
+        "cuts.no_recording",
+        r": there is no recording .+\. Put it in .+ or correct the path, which starts in the project$",
+    ),
+    ("cuts.too_long", rf"^{_FIELD}to is \S+ s, but .+ ends at \S+ s$"),
+    ("cuts.other_file", r" is not a clip from `reels cut`, so it stays as it is\. Choose another --out$"),
+    (
+        "cuts.own_clip",
+        (
+            r"^cuts\.json names .+, the file that this command saves\. Choose another --out, or another recording in "
+            r"the list$"
+        ),
+    ),
+    ("cuts.older_clip", r"^cut-01\.mp4 was made from an older cuts\.json: run `reels cut .+`$"),
+    (
+        "cuts.shapes",
+        r"^the recordings have different shapes, so each one fills \d+x\d+ and loses its edges$",
+    ),
+    ("cuts.failed", r"^the cut of .+ at \S+ s failed: .*$"),
+    ("cuts.saved", r"^clip of \S+ s from \d+ parts? saved: (?P<file>[^\n]+)"),
+    ("cuts.captions_moved", r"^\d+ captions? moved to the times of the clip: (?P<file>[^\n]+)"),
+    ("cuts.captions_copy", r"^copy of the old captions saved: (?P<file>[^\n]+)"),
+    (
+        "cuts.captions_kept",
+        (
+            r" was not changed, because no recording has captions of its own\. If its times belong to a recording, "
+            r"copy it to .+ and cut again$"
+        ),
+    ),
+    (
+        "cuts.captions_text",
+        (
+            r" has no word times\. These captions lost a part of their time and keep their whole text, compare them "
+            r"with the clip: \d+(, \d+)*( and \d+ more)?$"
+        ),
+    ),
     (
         "wave.place",
         (
@@ -688,7 +736,7 @@ CATALOGUE = (
         "credits.no_license",
         (
             r"( has no license: (write it in the `license` field of"
-            r"|run `reels assets scan` and write the license in) .+"
+            r"|(put it back, )?run `reels assets scan` and write the license in) .+"
             r"|^these files have no license: .+\. Did you make them all yourself\? Then add --own\. .+)$"
         ),
     ),

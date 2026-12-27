@@ -256,7 +256,7 @@ class FileTests(unittest.TestCase):
         self.write(captions=[caption(0, 1)])
         document = read(self.path)
         with (
-            mock.patch("reelskit.project.caption_edit.replacing", side_effect=PermissionError),
+            mock.patch("reelskit.project.backup.replacing", side_effect=PermissionError),
             self.assertRaisesRegex(PermissionError, "cannot save .*close the program that has it open"),
         ):
             save(self.path, document, apply(document, Edit(shift=1), None).parts)

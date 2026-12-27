@@ -2,13 +2,12 @@ from __future__ import annotations
 
 import json
 import math
-import re
 from collections.abc import Iterable
 from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import Any
 
-from reelskit.delivery.output import replacing
+from reelskit.project.backup import replace_file
 from reelskit.project.captions import (
     FILE_NAME,
     STREAM_GAP_S,
@@ -27,7 +26,6 @@ TIME_DIGITS = 3
 PREVIEW_LENGTH = 40
 _OWN_FIELDS = {"start", "end", "text", "words"}
 _TURNS = ("-", "\N{EN DASH}", "\N{EM DASH}", ">>")
-_BACKUP = re.compile(r"captions\.backup-(\d+)\.json", re.IGNORECASE)
 
 type Values = dict[str, Any]
 
@@ -291,25 +289,7 @@ def changes(document: Values, parts: list[Part]) -> list[tuple[str, str, str, st
     return rows
 
 
-def _back_up(path: Path) -> Path:
-    """Copy the file under the next number. An older backup is never overwritten."""
-    found = filter(None, (_BACKUP.fullmatch(file.name) for file in path.parent.iterdir()))
-    number = max((int(match[1]) for match in found), default=0) + 1
-    backup = path.with_name(f"captions.backup-{number}.json")
-    with backup.open("xb") as file:
-        file.write(path.read_bytes())
-    return backup
-
-
 def save(path: Path, document: Values, parts: list[Part]) -> Path:
     """Replace the captions in one step and return the copy of the old file."""
     content = json.dumps(document | {"captions": [part.values for part in parts]}, ensure_ascii=False, indent=2)
-    encoded = f"{content}\n".encode()
-    try:
-        with replacing(path) as unfinished:
-            unfinished.write_bytes(encoded)
-            backup = _back_up(path)
-    except PermissionError as error:
-        advice = "close the program that has it open or remove its write protection"
-        raise PermissionError(f"cannot save {path}: {advice}") from error
-    return backup
+    return replace_file(path, f"{content}\n".encode())

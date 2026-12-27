@@ -199,6 +199,9 @@ class CommandTests(unittest.TestCase):
         self.assertIn("-crf 16", command)
         self.assertIn("-pix_fmt yuv420p", command)
 
+    def test_film_gets_no_metadata_of_its_clips(self) -> None:
+        self.assertIn(("-map_metadata", "-1"), pairwise(build_command(film_spec(), Path("out.mp4"))))
+
     def test_layout_grows_with_the_output_size(self) -> None:
         box = {"x": 130, "y": 620, "w": 140, "h": 8, "color": "#2563EB"}
         spec = film_spec(scenes=[scene(size=90, y=800, boxes=[box])])

@@ -196,6 +196,42 @@ class CreditsTests(unittest.TestCase):
         self.film(audio=SONG, voice="gone.mp3")
         self.assertIn("reel/data/film.json: cannot find 'gone.mp3'. If the film uses such a file", self.warnings())
 
+    def clip_of_two_recordings(self, **fields: object) -> list[Path]:
+        """Add a film with the clip of a cut list. The recordings have different authors."""
+        clip = touch(PROJECT / "video" / "cut-01.mp4")
+        names = [f"work/assets/video/{name}.mp4" for name in ("town", "oven")]
+        for name, author in zip(names, ("Tom Town", "Ola Oven"), strict=True):
+            entry = {"license": "CC BY 4.0", "author": author, "source": "https://example.org/2"}
+            self.asset(name, **entry | fields)
+        cuts = [{"file": name, "from": 0, "to": 1} for name in names]
+        touch(PROJECT / "data" / "cuts.json", json.dumps({"cuts": cuts}).encode())
+        self.film(scenes=[{"clip": {"file": clip.as_posix()}}])
+        return [Path(name) for name in names]
+
+    def test_a_deleted_recording_of_a_cut_clip_keeps_its_credit(self) -> None:
+        recordings = self.clip_of_two_recordings()
+        everyone = self.post()
+        self.assertIn("Tom Town", everyone)
+        self.assertIn("Ola Oven", everyone)
+        for recording in reversed(recordings):
+            recording.unlink()
+            with self.subTest(recording.name):
+                self.assertEqual(self.post(), everyone)
+                self.assertEqual(self.warnings(), "")
+
+    def test_a_deleted_recording_without_a_license_is_named(self) -> None:
+        town, oven = self.clip_of_two_recordings(license="")
+        town.unlink()
+        oven.unlink()
+        code, _, errors = self.run_command()
+        self.assertEqual((code, errors.count("[FAIL]")), (1, 2))
+        self.assertIn(f"[FAIL] {town.as_posix()} has no license: write it in the `license` field of its entry", errors)
+        save_manifest(workspace.ASSETS, [])
+        code, _, errors = self.run_command()
+        self.assertEqual(code, 1)
+        self.assertIn(f"{oven.as_posix()} has no license: put it back, run `reels assets scan` and write", errors)
+        self.assertNotIn("cut-01.mp4", errors)
+
     def test_out_saves_the_same_text_as_utf_8(self) -> None:
         self.song()
         out = Path("new/credits.txt")

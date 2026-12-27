@@ -1,3 +1,4 @@
+import contextlib
 import json
 import tempfile
 import unittest
@@ -48,6 +49,20 @@ class UsedAssetsTests(unittest.TestCase):
         for name, text in files.items():
             self.write(f"reel/film/{name.replace('_', '.')}", text)
         return self.files("motion.json", page=PAGE)
+
+    def test_clip_of_a_cut_list_stands_for_its_recordings(self) -> None:
+        clip = "reel/video/cut-01.mp4"
+        self.add("reel/video/talk.mp4", "clips/sea.mp4", clip)
+        scenes = [{"clip": {"file": clip}}]
+        self.assertEqual(self.files("film.json", scenes=scenes), [clip])
+        names = ("video/talk.mp4", "clips/sea.mp4", "video/talk.mp4", "video/lost.mp4")
+        cuts = [{"file": name, "from": 0, "to": 1} for name in names]
+        self.write("reel/data/cuts.json", json.dumps({"cuts": cuts}))
+        recordings = ["reel/video/talk.mp4", "clips/sea.mp4", "reel/video/lost.mp4"]
+        with contextlib.chdir(self.root):
+            self.assertEqual(self.files("film.json", scenes=scenes), recordings)
+        self.write("reel/data/cuts.json", "broken")
+        self.assertEqual(self.files("film.json", scenes=scenes), [clip])
 
     def test_every_text_field_of_film_json_can_name_a_file(self) -> None:
         self.add("music/song.mp3", "voice/one.wav", "voice/Żółty kot.OPUS", "clips/sea.mp4", "fonts/Main.ttf")

@@ -15,6 +15,7 @@ from urllib.parse import unquote
 
 from reelskit.project import theme
 from reelskit.project.assets import FILE_TYPES, MANIFEST_NAME
+from reelskit.project.cut_list import sources
 from reelskit.project.lottie_files import is_lottie
 from reelskit.project.workspace import THEME
 from reelskit.schema import SCHEMA_FIELD, SpecError, read_object
@@ -173,7 +174,10 @@ def _film_strings(film: Path, root: Path) -> Iterator[str]:
 
 
 def used_assets(film: Path, root: Path) -> UsedAssets:
-    """Follow ``film.json`` or ``motion.json`` to its page, styles, scripts, data and score, and list their media."""
+    """Follow ``film.json`` or ``motion.json`` to its page, styles, scripts, data and score, and list their media.
+
+    The clip of a cut list stands for the recordings in the list, whose licenses count.
+    """
     root, film = root.resolve(), film.resolve()
     look = theme.load(root)
     waiting: list[tuple[Path, Path, Iterable[str]]] = [(film, film, _film_strings(film, root))]
@@ -192,7 +196,7 @@ def used_assets(film: Path, root: Path) -> UsedAssets:
                 continue
             kind = file.suffix.lower()
             if kind in MEDIA_TYPES:
-                files[file] = None
+                files |= dict.fromkeys(recording.resolve() for recording in sources(file))
             if file not in seen and _names_files(file, root):
                 seen.add(file)
                 waiting.append((file, file if kind in PAGES else page, _texts(file, root, look)))

@@ -402,6 +402,24 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(len(notes), 1)
         self.assertIn("film.json: work/assets/video/a.mp4 has no license in an asset manifest", notes[0])
 
+    def test_deleted_recording_of_a_cut_clip_is_only_a_warning(self) -> None:
+        self.enterContext(contextlib.chdir(self.project))
+        self.enterContext(mock.patch("shutil.which", return_value=None))
+        self.configure(duration_s=15)
+        assets, project = Path("work/assets"), Path()
+        clip = touch(project / "video" / "cut-01.mp4").as_posix()
+        names = [f"work/assets/video/{name}.mp4" for name in ("town", "oven")]
+        cuts = [{"file": name, "from": 0, "to": 1} for name in names]
+        assets.mkdir(parents=True)
+        touch(Path("Main.ttf"), tiny_font("A"))
+        touch(project / "data" / "cuts.json", json.dumps({"cuts": cuts}).encode())
+        save_manifest(assets, [AssetRecord("town", "video", "video/town.mp4", "", "own work")])
+        film = {"duration_s": 15, "size": [1080, 1920], "background": "#000000", "font": "Main.ttf"}
+        self.assertEqual(self.film_problems(film | {"scenes": [scene(clip={"file": clip})]}), [])
+        licenses = [note for note in warnings(project) if "license" in note]
+        advice = "put it back, run `reels assets scan` and fill in its license"
+        self.assertEqual(licenses, [f"film.json: {names[1]} has no license in an asset manifest, {advice}"])
+
     def test_overlapping_texts_give_a_warning(self) -> None:
         self.enterContext(contextlib.chdir(self.project))
         self.configure(duration_s=15)
