@@ -254,7 +254,7 @@ def _read_project(project: Path, history: _History) -> Project:
     )
 
 
-def _is_project(folder: Path) -> bool:
+def is_project(folder: Path) -> bool:
     """Recognize a project by ``data`` or ``brief.md``, so that shared assets in the same place are left out."""
     if folder.name.startswith(".") or not folder.is_dir():
         return False
@@ -263,7 +263,7 @@ def _is_project(folder: Path) -> bool:
 
 def read_projects(homes: Iterable[Path]) -> list[Project]:
     """Read every project in the given folders and the event log of the current folder, once."""
-    folders = [folder for home in homes if home.is_dir() for folder in home.iterdir() if _is_project(folder)]
+    folders = [folder for home in homes if home.is_dir() for folder in home.iterdir() if is_project(folder)]
     if not folders:
         return []
     history = _history(EventLog(Path.cwd() / workspace.EVENTS).read())

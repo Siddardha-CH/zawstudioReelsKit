@@ -6,6 +6,7 @@ from pathlib import Path
 
 from reelskit.cli import console
 from reelskit.cli.arguments import Commands
+from reelskit.cli.columns import size_text
 from reelskit.project import asset_report, workspace
 from reelskit.project.asset_report import Asset, AssetReport
 
@@ -13,10 +14,7 @@ SHORT_LIST = 20
 
 
 def _size(assets: Sequence[Asset]) -> str:
-    size = asset_report.total_size(assets)
-    if size < 1e3:
-        return f"{size} B"
-    return f"{size / 1e6:.1f} MB" if size >= 1e6 else f"{size / 1e3:.1f} kB"
+    return size_text(asset_report.total_size(assets))
 
 
 def _count(number: int, noun: str) -> str:

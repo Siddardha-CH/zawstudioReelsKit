@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import math
 import shutil
-import tempfile
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from hashlib import sha256
@@ -17,6 +16,7 @@ from pathlib import Path
 
 from reelskit.delivery.output import replacing
 from reelskit.standards import DEFAULT_STABILIZE, MAX_STABILIZE_ZOOM, STABILIZE_SMOOTHING_S
+from reelskit.work_folder import work_folder
 
 FILTERS = ("vidstabdetect", "vidstabtransform")
 CACHE = Path("work/.cache/stabilize")
@@ -132,8 +132,7 @@ def _measured(shot: Shot, root: Path, run: Runner) -> str:
     saved = _saved_file(shot, commands, root)
     if saved.is_file() and (text := saved.read_text(encoding="ascii")):
         return text
-    with tempfile.TemporaryDirectory(prefix="reels-stabilize-") as temporary, replacing(saved) as target:
-        folder = Path(temporary)
+    with work_folder("reels-stabilize-") as folder, replacing(saved) as target:
         for arguments in commands:
             run(arguments, folder)
         shutil.copyfile(folder / _MOVEMENTS, target)

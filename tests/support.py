@@ -17,6 +17,7 @@ from reelskit.film.spec import FilmSpec
 from reelskit.film.stabilize import Move
 from reelskit.project.design_tokens import EXTENSION
 from reelskit.project.workspace import THEME
+from reelskit.work_folder import MARKER, work_folder
 
 ROOT = Path(__file__).resolve().parents[1]
 FONT = "fonts/Main.ttf"
@@ -88,6 +89,16 @@ def touch(path: Path, content: bytes = b"x") -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(content)
     return path
+
+
+def left_behind(parent: Path, name: str = "reels-render-1") -> Path:
+    """Make the folder of a stopped command: its marker is there, and nobody holds it."""
+    parent.mkdir(parents=True, exist_ok=True)
+    with work_folder("reels-", parent) as folder:
+        text = (folder / MARKER).read_text(encoding="utf-8")
+        own_name = folder.name
+    touch(parent / name / MARKER, text.replace(own_name, name).encode())
+    return parent / name
 
 
 def link(path: Path, target: Path) -> None:

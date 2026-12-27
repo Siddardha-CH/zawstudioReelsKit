@@ -158,6 +158,7 @@ reels check work/projects/my-film --json
 | `check --beats` | also `beat_distances` with `second`, `change` and `late_s`, which is below 0 for a change before its beat |
 | `schema` | `schemas` with `file` and `schema_file`; with the name of a file its `schema`; with `--out` only the saved `files` |
 | `list` | `projects` with the facts of every project, full names and times, and a `status`: `damaged`, `failed`, `outdated`, `unchecked` or `passed` |
+| `clean` | `leftovers` with the `path`, `bytes`, `changed_at` and `state` of every temporary folder: `stopped`, `in use`, `other computer` or `no marker`; `projects` with `sources_bytes`, `results_bytes` and `previews`, the size of the `assets`, and `deleted` with `deleted_bytes` |
 | `config` | `settings` with the `value` and the `source` of every setting, and `config_files` with the files that were read |
 | `recommend` | `recommended` with `fps`, `size`, `width`, `height` and a reason for both, `settings` with what a render would use, and `platforms` that the notes are about |
 | `render` | `project`, `film_file`, `settings`, `engine`, `preview` with `from_s` and `to_s`; for a whole film also `file_size_mb`, `max_file_size_mb`, `loudness_lufs`, `target_lufs`, `target_source`, `tolerance_lu`, `true_peak_db` and `unexpected_parts` with `kind`, `start` and `end`. With stabilized clips also `stabilized` with `clip`, `zoom` and `strength`, both from 0 to 1. A text film also gives `voice_over_music_db`, null when it has no voice or no music. With `"loop": true` also `loop`, as below. The files of `--stems` are in `files` |
@@ -257,6 +258,11 @@ A new command needs no code for this, because every message that it prints with 
 | `project.not_checked` | `` 1 of them have no valid check, run `reels list` to see them. `` |
 | `project.not_recorded` | `` the result is not saved for `reels list`: cannot write work/analytics/events.jsonl: Permission denied `` |
 | `examples.missing` | `no examples/ here: they are in the main folder of a clone of the repository` |
+| `clean.not_deleted` | `` Nothing is deleted yet. To delete what stopped commands left (2 folders, 260.4 MB): `reels clean --yes` `` |
+| `clean.nothing` | `There is nothing to delete.` |
+| `clean.deleted` | `deleted 2 folders, 260.4 MB` |
+| `clean.failed` | `cannot delete work/projects/my-film/out/.reels-1a2b3c4d: Permission denied` |
+| `clean.folder_missing` | `no such folder: Videos` |
 | `setting.format` | `reel.json: format must be one of: 9:16, 4:5, 1:1, 16:9` |
 | `setting.fps` | `reel.json: fps must be one of: auto, 24, 25, 30, 50, 60` |
 | `setting.duration` | `reel.json: duration_s must be a number from 3 to 180` |

@@ -94,7 +94,7 @@ class StemTests(StemCase):
         self.assertEqual(([*self.folder.iterdir()], old.read_bytes()), ([old], b"old"))
 
     def test_failure_of_ffmpeg_leaves_no_file(self) -> None:
-        for self.broken in ("music-", "no-music-"):
+        for self.broken in ("music.wav", "no-music.mp4"):
             with self.subTest(self.broken), self.assertRaisesRegex(RuntimeError, "ffmpeg failed: no space left"):
                 self.save(MUSIC)
             self.assertEqual([*self.folder.iterdir()], [])

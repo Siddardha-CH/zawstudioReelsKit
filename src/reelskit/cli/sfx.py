@@ -4,7 +4,6 @@ import argparse
 import json
 import shutil
 import subprocess
-import tempfile
 from pathlib import Path
 
 from reelskit.cli import console
@@ -13,6 +12,7 @@ from reelskit.delivery.profiles import pick
 from reelskit.delivery.settings import engine_file
 from reelskit.project import sfx
 from reelskit.sound.library import EFFECTS, SWELLING
+from reelskit.work_folder import work_folder
 
 PLAYERS = (("ffplay", "-v", "error", "-nodisp", "-autoexit"), ("afplay",), ("paplay",), ("aplay", "-q"))
 
@@ -36,9 +36,9 @@ def _player() -> tuple[str, ...]:
 def _play(args: argparse.Namespace) -> int:
     pick(EFFECTS, args.name, "effect")
     player = _player()
-    with tempfile.TemporaryDirectory(prefix="reels-sfx-") as folder:
+    with work_folder("reels-sfx-") as folder:
         for seed in args.seed:
-            command = [*player, str(sfx.write(args.name, seed, Path(folder)).file)]
+            command = [*player, str(sfx.write(args.name, seed, folder).file)]
             result = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, check=False)
             if result.returncode != 0:
                 raise RuntimeError(f"{player[0]} failed: {result.stderr.decode('utf-8', 'replace').strip()[-600:]}")

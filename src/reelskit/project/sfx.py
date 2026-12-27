@@ -6,13 +6,13 @@ Only this command uses the folder, so its manifest never stands between another 
 from __future__ import annotations
 
 import importlib.util
-import tempfile
 from dataclasses import dataclass, replace
 from pathlib import Path
 
 from reelskit.motion.render import packages_fix
 from reelskit.project.assets import MANIFEST_NAME, AssetRecord, load_manifest, save_manifest, sha256_file
 from reelskit.project.licenses import KIT_LICENSE
+from reelskit.work_folder import work_folder
 
 FOLDER = Path("assets") / "sfx" / "kit"
 MANIFEST = FOLDER / MANIFEST_NAME
@@ -44,8 +44,8 @@ def write(name: str, seed: int, folder: Path) -> SavedEffect:
     from reelskit.sound.synth import SR
 
     sound, target = effect(name, seed), folder / f"{name}-{seed}.wav"
-    with tempfile.TemporaryDirectory(prefix="reels-sfx-") as temporary:
-        content = write_wav(Path(temporary) / target.name, sound).read_bytes()
+    with work_folder("reels-sfx-") as temporary:
+        content = write_wav(temporary / target.name, sound).read_bytes()
     if not target.exists():
         folder.mkdir(parents=True, exist_ok=True)
         target.write_bytes(content)

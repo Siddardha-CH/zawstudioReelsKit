@@ -20,6 +20,7 @@ flowchart LR
 | `reels check <folder> --ratio all` | configuration | checks the film in 9:16, 4:5, 1:1 and 16:9, see [Shape](13-render-settings.md#shape) |
 | `reels schema film.json` | configuration | prints the JSON Schema of a data file, so your editor [completes and checks its fields](#help-in-your-editor); without a name it lists the files, and `--out` saves the schemas |
 | `reels list` | overview | shows every project with its length, last render and last check, see [below](#list-of-projects) |
+| `reels clean` | overview | lists temporary folders that stopped commands left behind, with their size and age, and deletes them only with `--yes`, see [below](#cleaning-up) |
 | `reels config [folder]` | settings | shows [your defaults](13-render-settings.md#your-own-defaults) from `reels.toml` and where each value comes from |
 | `reels profiles` | settings | lists the content, size, quality and platform choices |
 | `reels recommend <folder>` | settings | recommends fps and size with reasons |
@@ -73,9 +74,9 @@ Another name or a folder stops the command before any work starts.
 
 During a render one line shows the stage, the finished frames, the speed and the time left. See [08-ui-ux.md](08-ui-ux.md#progress-of-a-render).
 
-`reels render` writes the new film to a hidden file next to the old one, for example `.my-film-1a2b3c4d.mp4`, and replaces the old film only when the new one is complete.
+`reels render` writes the new film to a hidden folder next to the old one, for example `.reels-1a2b3c4d/`, and replaces the old film only when the new one is complete.
 A clip, the sound, the voice and the music of a text film cannot be replaced: when `--out` names a file that the film uses, the render stops before it starts.
-After an error or Ctrl+C the hidden file is removed and the old film stays as it was, also with `--out`. A program that is ended by force or a power cut can leave the hidden file behind, and you can delete it.
+After an error or Ctrl+C the hidden folder is removed and the old film stays as it was, also with `--out`. After a power cut or a program that is ended by force the folder stays, and [`reels clean`](#cleaning-up) finds it.
 A write-protected film is refused before the render starts. The same happens on Windows when another program has the film open, but some players allow the render to start, and then the command reports the open film at the end and keeps it.
 
 ## List of projects
@@ -120,6 +121,57 @@ old: the project changed after this render or check, so do it again.
 The command ends with `0` also when a project is damaged or failed, with `--failed` too. Use `reels check <folder>` when a script needs an exit code.
 For a program, `reels list --json` gives the same facts with full names and times, see [JSON output](08-ui-ux.md#json-output).
 A name that does not fit in the window loses its middle: `a-very-long-...k-version-2`. Outside of a terminal the table has at most 80 columns.
+
+## Cleaning up
+
+Every command removes its temporary folders at the end, also after an error and after Ctrl+C.
+A command that is ended by force and a power cut leave them behind. `reels clean` lists them with their size and age and deletes nothing:
+
+```text
+Size      Last change  State    Temporary folder
+--------  -----------  -------  ----------------------------------------------------------------------
+212.4 MB  9 days ago   stopped  work/projects/autumn-sale/.cache/clips/reels-0f4be1c2
+48.0 MB   3 days ago   stopped  /tmp/reels-render-k2m8x1q0
+31.7 MB   just now     in use   work/projects/opening-hours/out/.reels-1a2b3c4d
+Left behind by stopped commands: 2 folders, 260.4 MB.
+In use by a running command, so they stay: 1 folder, 31.7 MB.
+
+Never deleted, only for your information:
+Project        Sources   Films and other results  Previews
+-------------  --------  -----------------------  --------
+autumn-sale    340.2 MB  18.3 MB                  6.1 MB
+opening-hours  1.9 MB    4.0 MB                   0 B
+work/assets    88.5 MB   -                        -
+
+Files that look like previews. Look at them before you delete them:
+Size    Last change  Preview
+------  -----------  ------------------------------------------------------
+6.1 MB  9 days ago   work/projects/autumn-sale/out/autumn-sale.preview.mp4
+
+Nothing is deleted yet. To delete what stopped commands left (2 folders, 260.4 MB): `reels clean --yes`
+```
+
+`reels clean --yes` shows the same list and then deletes the folders with the state `stopped`. Sources, shared assets, films and previews always stay.
+
+- **Marker.** Each temporary folder holds a file `.reels-work-folder` with the name of the folder and of the computer in it. Without this file, or when you rename the folder to keep it, the folder is never deleted.
+  Folders of version 0.3.0 and older have no marker. They are only counted, and you delete them yourself.
+- **Previews.** The list has only names that the commands write: `<film>.preview.<type>`, `<film>.loop.mp4`, `<film>-flashing` next to its film, `frames.png` and `wave.png`.
+  You can have given such a name to a file of your own, so look at it first. The command never deletes one.
+- **Running commands.** A command keeps its marker locked as long as it runs, so its folder has the state `in use` and stays, however old it is. The system frees the lock when the command ends in any way.
+  Some network drives have no locks. The marker then stays empty, and the folder is never deleted.
+  Only the computer that runs the command knows its lock. In a synchronized or shared folder, a temporary folder of another computer, or of this one before you renamed it, has the state `other computer` and stays.
+- **Places.** The command looks in the temp folder of the system and in every project in `work/projects/`. Name other folders yourself, for example the one where you saved a film with `--out`: `reels clean "$HOME/Videos"`.
+  Folders that were left in `examples/` or next to a page outside a project are not found by default. For the examples use `--projects-root examples`, and name any other folder.
+- **Not listed.** The browser of an animated film makes temporary folders of its own, with names that start with `playwright`. After a command that was ended by force they stay in the temp folder of the system,
+  and you delete them yourself.
+
+| Option | Result |
+|---|---|
+| `--older-than 7d` | only folders and previews in which nothing changed for this time: `12h`, `7d` or `2w` |
+| `--yes` | deletes the folders with the state `stopped` |
+| `--projects-root <folder>` | projects in another folder, as in `reels init` |
+
+The exit code is `1` when a folder cannot be deleted, for example because another program has a file in it open. The other folders are deleted anyway.
 
 ## Earlier versions of a film
 

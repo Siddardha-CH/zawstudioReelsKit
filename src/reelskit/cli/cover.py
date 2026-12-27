@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import argparse
-import tempfile
 from dataclasses import replace
 from pathlib import Path
 
@@ -17,6 +16,7 @@ from reelskit.film.providers import require_provider
 from reelskit.motion import render as motion_render
 from reelskit.motion import spec as motion
 from reelskit.project.results import claim_results
+from reelskit.work_folder import work_folder
 
 
 def _motion_still(path: Path, second: float, picture: Path, settings: Settings) -> None:
@@ -56,8 +56,8 @@ def _cover(args: argparse.Namespace) -> int:
     console.provide(at_s=args.at, settings=json_data.render_settings(settings))
     for problem in settings.footage_warnings:
         console.warning(problem)
-    with tempfile.TemporaryDirectory(prefix="reels-cover-") as temporary:
-        picture = Path(temporary) / "cover.png"
+    with work_folder("reels-cover-") as folder:
+        picture = folder / "cover.png"
         draw(path, args.at, picture, settings)
         console.success(f"saved the cover, {settings.size}: {stills.export(picture, out)}")
         if args.grid:

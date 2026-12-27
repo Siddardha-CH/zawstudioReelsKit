@@ -5,7 +5,6 @@ import os
 import re
 import shutil
 import subprocess
-import tempfile
 from math import isinf
 from pathlib import Path
 
@@ -17,6 +16,7 @@ from reelskit.delivery.timing import Span
 from reelskit.film.soundtrack import has_sound
 from reelskit.film.spec import FilmSpec
 from reelskit.sound.loudness import analyse, loudnorm_after
+from reelskit.work_folder import work_folder
 
 PROGRAM = "hyperframes"
 VERSION = "0.10.63"
@@ -95,8 +95,8 @@ def _sound(raw: Path, spec: FilmSpec, whole: bool) -> list[str]:
 def render(spec: FilmSpec, root: Path, out: Path, size: Size, quality: Quality, span: Span | None = None) -> Path:
     """Draw the film with HyperFrames, then encode it with the settings that all engines share."""
     part = span or Span(0, round(spec.duration_s * spec.fps), spec.fps)
-    with replacing(out) as target, tempfile.TemporaryDirectory(prefix="reels-hyperframes-") as temporary:
-        raw = Path(temporary) / "raw.mp4"
+    with replacing(out) as target, work_folder("reels-hyperframes-") as folder:
+        raw = folder / "raw.mp4"
         progress.start("frames", len(part.frames), later=None)
         effort = "draft" if quality.name == "draft" else "high"
         _capture(spec, root, part, raw, size, "--quality", effort, "--crf", str(INTERMEDIATE_CRF))
@@ -114,8 +114,8 @@ def render(spec: FilmSpec, root: Path, out: Path, size: Size, quality: Quality, 
 
 def still(spec: FilmSpec, root: Path, frame: Span, out: Path, size: Size) -> Path:
     """Save one frame as PNG, without video compression."""
-    with tempfile.TemporaryDirectory(prefix="reels-hyperframes-") as temporary:
-        folder = Path(temporary) / "frames"
+    with work_folder("reels-hyperframes-") as temporary:
+        folder = temporary / "frames"
         _capture(spec, root, frame, folder, size, "--format", "png-sequence")
         picture = next(iter(sorted(folder.glob("*.png"))), None)
         if picture is None:

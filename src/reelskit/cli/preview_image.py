@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import argparse
 import math
-import tempfile
 from collections.abc import Callable
 from dataclasses import replace
 from fractions import Fraction
@@ -35,6 +34,7 @@ from reelskit.motion import render as motion_render
 from reelskit.motion import spec as motion
 from reelskit.project.results import claim_results, finished_film
 from reelskit.standards import PREVIEW_IMAGE_MB, PREVIEW_IMAGE_S
+from reelskit.work_folder import work_folder
 
 type Spec = motion.MotionSpec | film.FilmSpec
 
@@ -141,11 +141,11 @@ def _preview_image(args: argparse.Namespace) -> int:
     encoder = find_encoder(kind)
     request = Request(kind, args.max_mb * 1e6, args.width, args.fps)
     reason = _draft_reason(project, full)
-    with tempfile.TemporaryDirectory(prefix="reels-preview-") as folder:
+    with work_folder("reels-preview-") as folder:
         if reason is None:
             source, render = _finished(args, path, full), None
         else:
-            source, render = _draft(args, path, Path(folder) / "draft.mp4")
+            source, render = _draft(args, path, folder / "draft.mp4")
         recipes = plan(request, source)
         console.show(_describe(source, reason))
         end = source.part.start + source.part.duration

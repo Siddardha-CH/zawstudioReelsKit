@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import tempfile
 from collections.abc import Sequence
 from math import log10
 from pathlib import Path
@@ -11,6 +10,7 @@ from reelskit.film.ducking import Pause
 from reelskit.film.spec import VOICE, FilmSpec, Scene
 from reelskit.film.tracks import all_tracks, voice_pauses
 from reelskit.standards import MIN_VOICE_OVER_MUSIC_DB
+from reelskit.work_folder import work_folder
 
 NOTICEABLE_SPEECH_S = 0.3
 
@@ -36,8 +36,8 @@ def loud_clips(spec: FilmSpec, root: Path) -> dict[int, int]:
     loud = {number: distance for number, distance in distances.items() if distance < MIN_VOICE_OVER_MUSIC_DB}
     if not loud:
         return {}
-    with tempfile.TemporaryDirectory(prefix="reels-voice-") as temporary:
-        pauses = voice_pauses(spec, root, Path(temporary))
+    with work_folder("reels-voice-") as folder:
+        pauses = voice_pauses(spec, root, folder)
     return {
         number: distance
         for number, distance in loud.items()

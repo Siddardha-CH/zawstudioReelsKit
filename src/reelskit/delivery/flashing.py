@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import shutil
 import subprocess
-import tempfile
 from collections import deque
 from collections.abc import Generator, Iterable
 from contextlib import closing
@@ -36,6 +35,7 @@ from reelskit.standards import (
     RED_FLASH_MIN_LIGHT,
     RED_FLASH_SHARE,
 )
+from reelskit.work_folder import work_folder
 
 type Frame = NDArray[np.uint8]
 type Numbers = NDArray[np.float32]
@@ -323,14 +323,14 @@ def save_frames(check: Check) -> list[Path]:
     rate = check.parts[0].span.fps
     numbers = sorted({frame for part in check.parts for frame in part.frames})
     chosen = "+".join(f"eq(n,{number})" for number in numbers)
-    with tempfile.TemporaryDirectory(prefix="reels-flashing-") as temporary:
+    with work_folder("reels-flashing-") as temporary:
         command = ["ffmpeg", "-nostdin", "-v", "error", *video_input(check.film), "-map", "0:v:0"]
         command += ["-vf", f"fps={rate},select='{chosen}'", "-fps_mode", "passthrough", *FORMATS[".jpg"]]
-        _run([*command, "-frames:v", str(len(numbers)), str(Path(temporary) / "%d.jpg")])
+        _run([*command, "-frames:v", str(len(numbers)), str(temporary / "%d.jpg")])
         folder.mkdir(exist_ok=True)
         saved = [folder / f"flash-{number / rate:07.3f}s.jpg" for number in numbers]
         for index, picture in enumerate(saved, 1):
-            shutil.move(Path(temporary) / f"{index}.jpg", picture)
+            shutil.move(temporary / f"{index}.jpg", picture)
     return saved
 
 

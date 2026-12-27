@@ -138,6 +138,14 @@ CATALOGUE = (
     ("project.not_checked", r"^\d+ of them have no valid check, run `reels list` to see them\.$"),
     ("project.not_recorded", r"^the result is not saved for `reels list`: .*$"),
     ("examples.missing", r"^no examples/ here: "),
+    (
+        "clean.not_deleted",
+        r"^Nothing is deleted yet\. To delete what stopped commands left \(.+\): `reels clean .*--yes`$",
+    ),
+    ("clean.nothing", r"^There is nothing to delete\.$"),
+    ("clean.deleted", r"^deleted \d+ folders?, \S+ [kMG]?B$"),
+    ("clean.failed", r"^cannot delete .+: .*$"),
+    ("clean.folder_missing", r"^no such folder: .+$"),
     ("setting.format", rf"^{_FILE}format must be one of: .+$"),
     ("setting.fps", rf"^{_FILE}fps must be (one of: [\w, ]+|greater than 0)$"),
     (

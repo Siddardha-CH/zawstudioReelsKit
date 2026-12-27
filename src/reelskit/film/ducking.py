@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import re
 import subprocess
-import tempfile
 import wave
 from array import array
 from collections.abc import Iterator
@@ -19,6 +18,7 @@ from reelskit.film.soundtrack import Track, chosen_part, prepare, save_sound, to
 from reelskit.film.spec import MUSIC, VOICE, Audio, FilmSpec
 from reelskit.sound.loudness import SILENCE_LUFS, TRUE_PEAK_DB
 from reelskit.standards import DUCK_ATTACK_S, DUCK_DB, DUCK_MIN_PAUSE_S, DUCK_RELEASE_S, MUSIC_BELOW_VOICE_DB
+from reelskit.work_folder import work_folder
 
 VOICE_LUFS = -20.0
 SPEECH_PEAK_DB = -14.0
@@ -197,8 +197,8 @@ def film_sound(spec: FilmSpec, root: Path) -> Iterator[Track | None]:
         yield _only_sound(spec, root)
         return
     mix = plan(spec.voice, spec.music, root, spec.duration_s, spec.duck_db)
-    with tempfile.TemporaryDirectory(prefix="reels-mix-") as temporary:
-        mixed = _save_mix(mix, Path(temporary))
+    with work_folder("reels-mix-") as folder:
+        mixed = _save_mix(mix, folder)
         track = to_target(mixed, [_limiter(mixed, spec.lufs)], spec.duration_s, spec.lufs)
         voice = Track(mix.voice.file, mix.voice.filters, VOICE)
         yield track.made_of([voice, Track(mixed.with_name(LOWERED_FILE), "anull", MUSIC)])

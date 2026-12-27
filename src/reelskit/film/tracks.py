@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import re
 import subprocess
-import tempfile
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, replace
 from functools import cache
@@ -20,6 +19,7 @@ from reelskit.film.soundtrack import SAMPLE_RATE, Track, add, chosen_part, one_g
 from reelskit.film.spec import EFFECT, MUSIC, TRACK_ROLES, VOICE, Audio, FilmSpec, SoundTrack
 from reelskit.sound.loudness import SILENCE_LUFS, TRUE_PEAK_DB, analyse
 from reelskit.standards import EFFECT_PEAK_OVER_VOICE_DB, MAX_PEAK_CUT_DB, MUSIC_BELOW_VOICE_DB
+from reelskit.work_folder import work_folder
 
 INPUTS_AT_ONCE = 32
 
@@ -189,6 +189,6 @@ def voice_over_music(spec: FilmSpec, root: Path) -> float | None:
         return ducking.voice_over_music(spec, root)
     if not {VOICE, MUSIC} <= {track.role for track in all_tracks(spec)}:
         return None
-    with tempfile.TemporaryDirectory(prefix="reels-tracks-") as temporary:
-        roles = _save_roles(spec, root, Path(temporary))
+    with work_folder("reels-tracks-") as folder:
+        roles = _save_roles(spec, root, folder)
         return ducking.distance(_under_voice(spec, roles[VOICE], roles[MUSIC]))

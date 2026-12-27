@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import subprocess
-import tempfile
 from collections.abc import Iterator, Sequence
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
@@ -15,6 +14,7 @@ from reelskit.film.ducking import PEAK_RESERVE_DB
 from reelskit.film.soundtrack import SAMPLE_RATE, Track, limited, save_sound, together
 from reelskit.film.spec import MUSIC, TRACK_ROLES
 from reelskit.sound.loudness import TRUE_PEAK_DB
+from reelskit.work_folder import work_folder
 
 FILM_WITHOUT_MUSIC = "no-music"
 ROLES = (*TRACK_ROLES, CLIP)
@@ -94,7 +94,7 @@ class Stems:
 @contextmanager
 def saving(film: Path, files: dict[str, Path], duration: float) -> Iterator[Stems]:
     """Collect the stems of a film during its render. No file gets its name before the render ended well."""
-    with tempfile.TemporaryDirectory(prefix="reels-stems-") as folder, ExitStack() as unfinished:
-        stems = Stems(files, round(duration * SAMPLE_RATE), Path(folder), unfinished)
+    with work_folder("reels-stems-") as folder, ExitStack() as unfinished:
+        stems = Stems(files, round(duration * SAMPLE_RATE), folder, unfinished)
         yield stems
         stems.save_film(film)

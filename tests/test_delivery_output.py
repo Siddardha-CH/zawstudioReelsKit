@@ -24,6 +24,7 @@ class OutputTestCase(unittest.TestCase):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.enterContext(contextlib.chdir(self.root))
         self.enterContext(mock.patch("reelskit.delivery.output.PATIENCE_S", 0.2))
+        self.enterContext(mock.patch("reelskit.work_folder.REMOVE_ATTEMPTS", 3))
         self.film = touch(self.root / "out/film.mp4", OLD)
 
     def assert_only_film(self, content: bytes) -> None:
@@ -33,7 +34,8 @@ class OutputTestCase(unittest.TestCase):
 class ReplacingTests(OutputTestCase):
     def test_finished_film_replaces_the_old_one(self) -> None:
         with replacing(Path("out/film.mp4")) as target:
-            self.assertEqual((target.parent, target.suffix, target.name[0]), (self.film.parent, ".mp4", "."))
+            hidden = target.parent
+            self.assertEqual((hidden.parent, hidden.name[0], target.name), (self.film.parent, ".", "film.mp4"))
             target.write_bytes(NEW)
             self.assertEqual(self.film.read_bytes(), OLD)
         self.assert_only_film(NEW)

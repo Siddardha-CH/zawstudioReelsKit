@@ -8,13 +8,13 @@ from dataclasses import asdict, dataclass
 from hashlib import sha256
 from pathlib import Path
 from string import Template
-from tempfile import TemporaryDirectory
 
 from reelskit.delivery.encoding import video_filter
 from reelskit.delivery.footage import Clip
 from reelskit.delivery.output import replacing
 from reelskit.delivery.video_input import video_input
 from reelskit.standards import MAX_DURATION_S, MAX_NOTE_LENGTH, MAX_NOTES, REVIEW_PAGE_MEGABYTES, REVIEW_WIDTH
+from reelskit.work_folder import work_folder
 
 TEMPLATE = Path(__file__).parent / "review"
 NOTES_VERSION = 1
@@ -129,8 +129,8 @@ def build(review: Review, clip: Clip, film: bytes) -> str:
 
 
 def save(review: Review, film: Path, clip: Clip, out: Path) -> None:
-    with TemporaryDirectory(prefix="reels-review-") as temporary:
-        small = Path(temporary) / "film.mp4"
+    with work_folder("reels-review-") as temporary:
+        small = temporary / "film.mp4"
         _encode(film, clip, small)
         page = build(review, clip, small.read_bytes())
     with replacing(out) as unfinished:

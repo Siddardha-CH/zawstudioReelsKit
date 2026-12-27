@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-import tempfile
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, fields
 from pathlib import Path
@@ -27,6 +26,7 @@ from reelskit.project.used_assets import WEB_TYPES
 from reelskit.schema import build, read_object
 from reelskit.sound.cues import Cue, warn
 from reelskit.sound.levels import Hit, Levels, find_hits, measure
+from reelskit.work_folder import work_folder
 
 SCENE_CHANGE_SCORE = 10
 SOUND_TYPES = FILE_TYPES[("music",)] | {".py"}
@@ -128,8 +128,8 @@ def _measure_sound(
 ) -> tuple[Levels, str]:
     if not reason:
         return measure(film, duration), f"read from the finished film {film.name}"
-    with tempfile.TemporaryDirectory(prefix="reels-wave-") as folder:
-        sound = _project_sound(spec, Path.cwd(), Path(folder) / "sound.wav", cues)
+    with work_folder("reels-wave-") as folder:
+        sound = _project_sound(spec, Path.cwd(), folder / "sound.wav", cues)
         return measure(sound, duration), f"made from the project, because {reason}"
 
 

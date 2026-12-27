@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import tempfile
 from collections.abc import Callable, Sequence
 from functools import partial
 from pathlib import Path
@@ -23,6 +22,7 @@ from reelskit.project import versions
 from reelskit.project.config import film_length
 from reelskit.project.results import results_place
 from reelskit.sound.target import LoudnessTarget
+from reelskit.work_folder import work_folder
 
 RENDERED, COPIED, ENCODED = "rendered", "copied", "encoded again"
 WHOLE_FILM = {"start": None, "end": None, "skip_loudness": False, "skip_picture_check": False}
@@ -82,9 +82,9 @@ class Export:
         for result in results:
             result.details = details
             result.warnings += [message for message in noted if concerns(message, result.target.name)]
-        with tempfile.TemporaryDirectory(prefix="reels-cover-") as folder:
+        with work_folder("reels-cover-") as folder:
             for result in made:
-                self._save_files(result, sources, Path(folder))
+                self._save_files(result, sources, folder)
 
     def _render(self, picture: Picture, results: Sequence[Result]) -> None:
         """Render the first film and make the others from it."""

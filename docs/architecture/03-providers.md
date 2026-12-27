@@ -39,8 +39,11 @@ All engines take their encoder settings from `delivery/encoding.py`: H.264 High,
 a bitrate cap from the size, a keyframe every two seconds with closed GOPs, 48 kHz audio and `+faststart`.
 See [13-render-settings.md](13-render-settings.md).
 
-All engines write the film through `replacing(out)` from `delivery/output.py`. It gives them a temporary name in the same folder and moves that file over `out` only when the render ends well,
+All engines write the film through `replacing(out)` from `delivery/output.py`. It gives them a name in a hidden folder next to `out` and moves that file over `out` only when the render ends well,
 so a failed or stopped render keeps the previous film.
+
+A temporary folder always comes from `work_folder()` in `work_folder.py`, never from `tempfile`. It puts a locked marker into the folder,
+and by this marker [`reels clean`](02-pipeline.md#cleaning-up) knows what a stopped command left behind and what a running one still needs.
 
 The last picture filter is shared too. `video_filter` converts RGB to limited range BT.709 and writes the tags `bt709` and `tv` into the file,
 so a hex color is the same color in every engine and in every player that reads the tags. Rounding to 8-bit YUV moves it by a few levels at most.
@@ -124,7 +127,7 @@ flowchart LR
 - The file server binds to `127.0.0.1` and runs only during a render. It opens only the project, `work/assets/` and the folders in `allow_folders`,
   see [what a film page can read](11-security-privacy.md#what-a-film-page-can-read).
 - The page cannot reach the internet or another local server, unless `allow_network` in `motion.json` names the address, see [network access](11-security-privacy.md#network-access-of-a-film-page).
-- Ctrl+C ends a render within five seconds: the workers stop, the browsers and `ffmpeg` of the render are closed, and the temporary files are removed. When one worker fails, the others stop too.
+- Ctrl+C ends a render within five seconds: the workers stop, the browsers and `ffmpeg` of the render are closed, and the temporary files are removed. When one worker fails, the others stop too. After a render that was ended by force, run [`reels clean`](02-pipeline.md#cleaning-up).
 - It needs `ffmpeg`, `numpy`, `scipy`, `playwright` and Chromium.
 
 ### Shape of the page
@@ -226,7 +229,7 @@ so `play(Math.min(t, 2))` freezes the picture after two seconds.
   and a landscape clip about three times as much, because the sides outside the film are kept.
   The kit counts one byte per pixel and stops before the cut when the disk has less free space.
 - **Cache.** The pictures are in `.cache/clips/` of the project, or next to a page that is in no project, and the kit removes them after the render, after an error and after Ctrl+C.
-  Only a process that was killed leaves them behind. Then delete the folder `.cache`. It is ignored by git.
+  Only a process that was killed leaves them behind, and [`reels clean`](02-pipeline.md#cleaning-up) deletes them then. The folder `.cache` is ignored by git.
 - **Formats.** MP4, MOV, WebM, MKV, AVI, MPEG-TS, MPEG-PS, FLV, WMV, OGV, MXF, DV and GIF. The content of the file decides, not its name.
   Playlists such as `.m3u8` and `.mpd` are refused, because they make `ffmpeg` open other files, also outside the project and on the network.
 - **Clear errors.** A missing or damaged file, a clip that ends before the film stops showing it and a full disk stop the command before the first frame.

@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 import re
-import tempfile
 from contextlib import suppress
 from dataclasses import dataclass
-from pathlib import Path
 from statistics import median
 
 from reelskit.delivery.camera_shake import FILTERS, camera_shake
@@ -15,6 +13,7 @@ from reelskit.delivery.runner import run_ffmpeg
 from reelskit.delivery.scenes import Scene
 from reelskit.delivery.video_input import video_input
 from reelskit.sound.bands import Bands, measure_bands
+from reelskit.work_folder import work_folder
 
 SAMPLE_S = 20.0
 EARLIER_S = 0.001
@@ -70,8 +69,7 @@ def _measure_picture(recording: Recording, start: float, length: float) -> tuple
     source = ("-ss", f"{start:.3f}", *limit, *video_input(recording.file.resolve()))
     graph = f"[0:V:0]split[motion][still];[motion]{FILTERS}[lines];[still]{_look_filters(recording, length)}[looks]"
     results = ("-map", "[lines]", *limit, "-f", "rawvideo", "-", "-map", "[looks]", *limit, "-f", "null", "-")
-    with tempfile.TemporaryDirectory(prefix="reels-scene-") as temporary:
-        folder = Path(temporary)
+    with work_folder("reels-scene-") as folder:
         lines = run_ffmpeg(*source, "-filter_complex", graph, *results, folder=folder)
         printed = (folder / LOOKS).read_text(encoding="utf-8")
     values: dict[str, list[float]] = {"YLOW": [], "YHIGH": [], "blur": []}
