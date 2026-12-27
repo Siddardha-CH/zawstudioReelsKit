@@ -494,6 +494,27 @@ const file = await fetch('../data/captions.json').then((response) => response.js
 const show = captions(document.getElementById('stage'), file.captions);
 createFilm({ duration: 2, scenes: [], always: show, ready: document.fonts.ready });
 """
+PARAMS = {
+    "name": {"type": "text", "default": "Jacket", "max_length": 20},
+    "price": {"type": "number", "default": 270, "min": 0, "max": 1080},
+    "is_new": {"type": "boolean", "default": False},
+}
+PARAMS_FILM = """
+import { createFilm, el } from 'motion';
+
+const block = (top, color) => {
+  const part = el(document.getElementById('stage'), 'div');
+  part.style.cssText = `position: absolute; left: 0; top: ${top}px; width: 1080px; height: 960px; background: ${color}`;
+  return part;
+};
+block(0, film.params.is_new ? '#00ff00' : '#ff0000');
+block(960, '#000000');
+const price = block(960, '#ffffff');
+const always = () => {
+  price.style.width = `${film.params.price}px`;
+};
+createFilm({ duration: 3, scenes: [], always });
+"""
 TIMELINE_FILM = """
 import { captions, createFilm, sequence } from 'motion';
 
@@ -1568,6 +1589,19 @@ class TextFilmTests(PaletteTestCase):
             with self.subTest(text=text):
                 self.assertGreater(special, single * 1.3)
 
+    def test_values_are_drawn_like_texts_written_by_hand(self) -> None:
+        name, marks = "Żółty: 'a' 100% %{x}", "{name}\n{price} EUR"
+        scene = self.film["scenes"][0] | {"size": 60, "fade_s": 0}
+        with_params = self.film | {"params": PARAMS, "scenes": [scene | {"text": marks}]}
+        by_hand = self.film | {"scenes": [scene | {"text": f"{name}\n49.5 EUR"}]}
+        values = ("--set", f"name={name}", "--set", "price=49.50")
+        for file, film, options in (("given", with_params, values), ("usual", with_params, ()), ("hand", by_hand, ())):
+            self.write("work/projects/text/data/film.json", film)
+            self.reels("cover", self.project, "--at", "1", "--out", self.root / f"{file}.png", *options)
+        given, usual, hand = ((self.root / f"{file}.png", 0.0) for file in ("given", "usual", "hand"))
+        self.assertEqual(picture_distance(given, hand), 0)
+        self.assertGreater(picture_distance(given, usual), 1)
+
     def test_missing_font_gives_a_readable_error(self) -> None:
         self.write("work/projects/text/data/film.json", self.film | {"font": "work/assets/fonts/None.ttf"})
         self.assertIn("missing font file", self.reels("render", self.project, code=2))
@@ -2327,6 +2361,22 @@ class MotionFilmTests(LiveTestCase):
             motion.render(MotionSpec(self.page, 0.2, samples=1), self.root, old, quality=broken, workers=1)
         self.assert_old_film(old)
         self.assert_survives_a_stop(old, "--quality", "draft", "--size", "1080p", "--workers", "2")
+
+    def test_one_page_gives_two_films_with_other_values(self) -> None:
+        self.write("work/projects/motion/film/film.js", PARAMS_FILM)
+        self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 3, "params": PARAMS})
+        short = ("--quality", "draft", "--size", "720p", "--workers", "1", "--from", "0", "--to", "0.2")
+        self.reels("render", self.project, *short)
+        self.reels("render", self.project, *short, "--params", self.write("sale.json", {"price": 810, "is_new": True}))
+        self.assertIn("--set price: must be a number", self.reels("render", self.project, "--set", "price=low", code=2))
+        self.assertEqual(self.reels("events").count("render_started"), 2)
+        green, red, white, black = (0, 255, 0), (255, 0, 0), (255, 255, 255), (0, 0, 0)
+        out = self.project / "out"
+        for file, new, shown in (("motion", red, black), ("motion.price-810.is_new-true", green, white)):
+            colors = shown_colors(out / f"{file}.preview.mp4", 0.1, ((540, 480), (200, 1440), (600, 1440)))
+            for color, expected in zip(colors, (new, white, shown), strict=True):
+                with self.subTest(file, expected=expected, shown=color):
+                    self.assertLess(max(abs(a - b) for a, b in zip(color, expected, strict=True)), 8)
 
     def test_4k_film_is_sharper_than_an_enlarged_one(self) -> None:
         self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 3})

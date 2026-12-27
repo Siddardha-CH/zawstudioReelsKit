@@ -1,13 +1,14 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from collections.abc import Mapping
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from reelskit.delivery.profiles import VERTICAL, Ratio, ratio_of
 from reelskit.delivery.settings import own_ratio, read_json
 from reelskit.motion import access
 from reelskit.motion.network import address_problems
-from reelskit.project import theme
+from reelskit.project import params, theme
 from reelskit.schema import SpecError, build, read_object
 from reelskit.sound.target import TargetFields
 from reelskit.standards import FRAME_RATES, LAYOUT_SIZE, MAX_DURATION_S, MIN_DURATION_S
@@ -19,7 +20,8 @@ class MotionSpec(TargetFields):
 
     ``width`` and ``height`` are the layout of the page for the chosen ratio, not the output size, and a file can name
     only the vertical one. ``shutter`` is the exposed fraction of each frame. ``allow_network`` lists the addresses
-    outside the film and ``allow_folders`` the folders outside the project that the page may use.
+    outside the film and ``allow_folders`` the folders outside the project that the page may use. ``params`` holds the
+    finished values of the parameters.
     """
 
     page: str
@@ -34,6 +36,7 @@ class MotionSpec(TargetFields):
     audio_lufs: float | None = None
     allow_network: tuple[str, ...] = ()
     allow_folders: tuple[str, ...] = ()
+    params: Mapping[str, params.Value] = field(default_factory=dict)
 
     @property
     def ratio(self) -> Ratio:
@@ -48,9 +51,11 @@ class MotionSpec(TargetFields):
         return [(frame + index / self.samples * self.shutter) / self.fps for index in range(self.samples)]
 
 
-def load_spec(path: Path, ratio: Ratio | None = None) -> MotionSpec:
-    """Read a film for one ratio, or for the ``format`` in ``reel.json`` next to it."""
-    spec = build(MotionSpec, read_object(path), path.name)
+def load_spec(path: Path, ratio: Ratio | None = None, given: params.Given = params.NOTHING) -> MotionSpec:
+    """Read a film for one ratio, or for the ``format`` in ``reel.json``. ``given`` replaces defaults of parameters."""
+    data = read_object(path)
+    chosen = params.choose(data, path.name, given)
+    spec = build(MotionSpec, params.without_rules(data), path.name)
     rules = {
         "width and height must be 1080 x 1920, choose the output with --size and the shape with --ratio": (
             (spec.width, spec.height) == LAYOUT_SIZE
@@ -63,7 +68,7 @@ def load_spec(path: Path, ratio: Ratio | None = None) -> MotionSpec:
     if broken := [f"{path.name}: {rule}" for rule, met in rules.items() if not met]:
         raise SpecError(broken)
     shape = ratio or own_ratio(read_json(path.with_name("reel.json")))
-    return replace(spec, width=shape.width, height=shape.height)
+    return replace(spec, width=shape.width, height=shape.height, params=chosen.values)
 
 
 def problems(spec: MotionSpec, root: Path) -> list[str]:

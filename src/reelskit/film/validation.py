@@ -46,7 +46,7 @@ def _composition_problems(spec: FilmSpec, page: Path) -> list[str]:
         problems.append(f"composition needs the provider '{HYPERFRAMES}', not '{spec.provider}'")
     if page.suffix.lower() != ".html" or not page.is_file():
         problems.append(f"missing composition: {spec.composition} (give the path to its HTML file)")
-    media = ("scenes", "logo", "audio", "voice", "music", "tracks", "captions")
+    media = ("scenes", "logo", "audio", "voice", "music", "tracks", "captions", "params")
     if unused := [name for name in media if getattr(spec, name)]:
         problems.append(f"{', '.join(unused)}: not used with a composition, put them in its HTML file")
     return problems

@@ -9,7 +9,7 @@ from functools import partial
 from pathlib import Path
 
 from reelskit import progress
-from reelskit.cli import checks, console, json_data, platforms, ratio, safe_area, stems, versions
+from reelskit.cli import checks, console, json_data, params, platforms, ratio, safe_area, stems, versions
 from reelskit.cli.arguments import Commands, positive
 from reelskit.cli.loop import check_after_render
 from reelskit.cli.loudness import (
@@ -43,6 +43,7 @@ from reelskit.motion import spec as motion
 from reelskit.project import workspace
 from reelskit.project.config import film_length, length_notes
 from reelskit.project.loudness_target import after_volume, loudness_target, with_target
+from reelskit.project.params import Chosen, Given
 from reelskit.project.results import claim_results, project_name, results_place
 from reelskit.project.scaffold import path_from_run_folder
 from reelskit.sound.target import LoudnessTarget
@@ -78,11 +79,11 @@ def report_file_size(file: Path, platform: Platform) -> int:
     return 0 if ok else 1
 
 
-def _planned_stills(path: Path, settings: Settings) -> list[Part]:
+def _planned_stills(path: Path, settings: Settings, given: Given) -> list[Part]:
     """Return the scenes of ``film.json`` without a clip. Their text stands still by design."""
     if path.name == "motion.json":
         return []
-    scenes = film.load_spec(path, settings.ratio, platform=settings.platform).scenes
+    scenes = film.load_spec(path, settings.ratio, given, platform=settings.platform).scenes
     return [Part(FROZEN, scene.start, scene.end) for scene in scenes if scene.clip is None]
 
 
@@ -91,7 +92,7 @@ def _warn_about_parts(args: argparse.Namespace, path: Path, out: Path, settings:
     if args.skip_picture_check:
         return
     try:
-        found = unexpected_parts(out, (*settings.allowed_parts, *_planned_stills(path, settings)))
+        found = unexpected_parts(out, (*settings.allowed_parts, *_planned_stills(path, settings, params.given(args))))
     except (OSError, RuntimeError, ValueError) as error:
         console.warning(f"the film was not checked for black, frozen and silent parts: {error}")
         return
@@ -124,6 +125,8 @@ def _logged(
     }
     if ratio.is_other(args.project_dir, settings.ratio):
         details["ratio"] = settings.ratio.name
+    if args.chosen.changed:
+        details["with_values"] = True
     if span is not None:
         details |= {"preview": True, "from": span.start, "to": span.start + span.duration}
     console.provide(engine=provider, preview=span and {"from_s": details["from"], "to_s": details["to"]})
@@ -170,7 +173,7 @@ def _warn_about_length(project: Path, fps: int, page: float | None = None) -> No
 
 def _render_motion(args: argparse.Namespace, path: Path, out: Path, settings: Settings) -> LoudnessTarget | None:
     root = Path.cwd()
-    spec = replace(motion.load_spec(path, settings.ratio), fps=settings.fps)
+    spec = replace(motion.load_spec(path, settings.ratio, params.given(args)), fps=settings.fps)
     if args.fps or args.quality or "samples" not in read_json(path):
         spec = replace(spec, samples=settings.quality.samples(spec.fps, spec.shutter))
     checks.require_renderable(spec)
@@ -184,7 +187,7 @@ def _render_motion(args: argparse.Namespace, path: Path, out: Path, settings: Se
     render = partial(motion_render.render, spec, root, out, size=size, quality=quality, workers=workers, span=span)
 
     def job() -> Path:
-        with stems.saving(args, out, _output(args), spec.frames / spec.fps) as on_sound:
+        with stems.saving(args, out, _output(args, args.chosen), spec.frames / spec.fps) as on_sound:
             return render(on_length=warn, on_steady=_report_steady, inspect=inspect, on_sound=on_sound)
 
     _logged(args, "motion", settings, span, job)
@@ -224,7 +227,7 @@ def _warn_about_loud_clips(spec: film.FilmSpec, root: Path) -> None:
 
 def _render_film(args: argparse.Namespace, path: Path, out: Path, settings: Settings) -> LoudnessTarget | None:
     root = Path.cwd()
-    spec = film.load_spec(path, settings.ratio, platform=settings.platform)
+    spec = film.load_spec(path, settings.ratio, params.given(args), platform=settings.platform)
     spec = replace(spec, fps=settings.fps, provider=args.provider or spec.provider)
     checks.require_renderable(spec)
     target = loudness_target(args.project_dir, settings.platform)
@@ -242,18 +245,18 @@ def _render_film(args: argparse.Namespace, path: Path, out: Path, settings: Sett
         _report_steady_scenes(spec, root)
         _warn_about_loud_clips(spec, root)
         length = round(spec.duration_s * spec.fps) / spec.fps
-        with stems.saving(args, out, _output(args), length, recordings) as on_sound:
+        with stems.saving(args, out, _output(args, args.chosen), length, recordings) as on_sound:
             return provider.render(spec, root, out, settings.size, settings.quality, span, on_sound)
 
     _logged(args, provider.name, settings, span, job)
     return after_volume(target, spec) if _measures_loudness(args) and has_sound(out) else None
 
 
-def _output(args: argparse.Namespace) -> Path:
+def _output(args: argparse.Namespace, chosen: Chosen) -> Path:
     """Choose the MP4 file. A preview never replaces the full render."""
     project: Path = args.project_dir
     folder = results_place(project) if args.out else claim_results(project)
-    name = ratio.named(project, project_name(project), ratio.chosen(args))
+    name = params.named(ratio.named(project, project_name(project), ratio.chosen(args)), chosen)
     full: Path = folder / f"{name}.mp4"
     if not _is_preview(args):
         return args.out or full
@@ -292,7 +295,7 @@ def check_film(
 ) -> tuple[int, float | None]:
     """Check what is the same on every platform. Return the exit code and the measured loudness."""
     _warn_about_parts(args, path, film, settings)
-    check_after_render(args.project_dir, film, _output(args))
+    check_after_render(args.project_dir, film, _output(args, args.chosen))
     return (0, None) if target is None else _report_loudness(film, target)
 
 
@@ -301,7 +304,7 @@ def run(args: argparse.Namespace) -> int:
     """Render the film of a project and check it. The exit code is 1 when a check fails."""
     project: Path = args.project_dir
     path = film_file(args)
-    out = _output(args)
+    out = _output(args, params.choose(args, path))
     require_type(out, ".mp4")
     settings = resolve(project, Choice(args.fps, args.size, args.quality, args.ratio))
     for problem in (*settings.footage_warnings, *cut_freshness.notes(project)):
@@ -324,7 +327,7 @@ def run(args: argparse.Namespace) -> int:
 def _motion_sheet(args: argparse.Namespace, path: Path, out: Path) -> list[float]:
     """Draw the sheet. It needs no frame rate or size, so both are given and the footage is not analysed."""
     shape = ratio.chosen(args)
-    spec = motion.load_spec(path, shape)
+    spec = motion.load_spec(path, shape, params.given(args))
     times = args.at or [spec.duration * (index + 0.5) / REVIEW_FRAMES for index in range(REVIEW_FRAMES)]
     for time_s in times:
         require_moment(time_s, spec.duration)
@@ -340,7 +343,7 @@ def _film_sheet(args: argparse.Namespace, path: Path, out: Path) -> list[float]:
     settings = resolve(args.project_dir, Choice(None, "1080p", ratio=args.ratio))
     for problem in settings.footage_warnings:
         console.warning(problem)
-    spec = replace(film.load_spec(path, settings.ratio), fps=settings.fps)
+    spec = replace(film.load_spec(path, settings.ratio, params.given(args)), fps=settings.fps)
     chosen = [frame_at(second, spec.duration_s, spec.fps).first for second in args.at or ()]
     checks.require_renderable(spec)
     checks.warn_about_platform(spec, settings.platform)
@@ -353,7 +356,7 @@ def _film_sheet(args: argparse.Namespace, path: Path, out: Path) -> list[float]:
 def _frames(args: argparse.Namespace) -> int:
     """Save the review sheet of the film that a render would make."""
     path = checks.require_engine_file(args.project_dir)
-    name = ratio.named(args.project_dir, "frames", ratio.chosen(args))
+    name = params.named(ratio.named(args.project_dir, "frames", ratio.chosen(args)), params.choose(args, path))
     out: Path = args.out or claim_results(args.project_dir) / f"{name}.png"
     require_type(out, ".png")
     draw = _motion_sheet if path.name == "motion.json" else _film_sheet
@@ -380,7 +383,7 @@ def add_settings(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--quality", choices=tuple(QUALITIES), help="encoder effort and motion blur density")
     workers = f"browsers for motion.json only (default: {SETTINGS['workers'].built_in})"
     parser.add_argument("--workers", type=positive, help=workers)
-    parser.set_defaults(stems=False)
+    parser.set_defaults(stems=False, given=None, values=None, params=None, chosen=Chosen())
 
 
 def register(commands: Commands) -> None:
@@ -396,6 +399,7 @@ def register(commands: Commands) -> None:
     render.add_argument("--to", dest="end", type=float, metavar="SECOND", help="render a preview up to this moment")
     render.add_argument("--keep", action="store_true", help="also save the film as a version, see reels versions")
     render.add_argument("--stems", action="store_true", help=stems.HELP)
+    params.add_options(render)
     render.set_defaults(handler=run)
 
     frames = commands.add_parser("frames", help="save a review sheet with frames of the film")
@@ -404,6 +408,7 @@ def register(commands: Commands) -> None:
     ratio.add_option(frames)
     frames.add_argument("--zones", action="store_true", help="shade what the platform covers and the side margins")
     frames.add_argument("--out", type=Path, help="PNG file (default: out/frames.png)")
+    params.add_options(frames)
     frames.set_defaults(handler=_frames)
 
     loudness = commands.add_parser("loudness", help="measure the loudness and peaks of a finished file (needs ffmpeg)")

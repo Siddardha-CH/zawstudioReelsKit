@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -16,7 +17,7 @@ from reelskit.film.track_checks import track_notes
 from reelskit.film.validation import font_notes, overlapping_texts, validate_film
 from reelskit.motion import spec as motion
 from reelskit.motion.page import font_files
-from reelskit.project import captions, cut_list, theme
+from reelskit.project import captions, cut_list, params, theme
 from reelskit.project.assets import has_license
 from reelskit.project.margins import Element, covered, violations
 from reelskit.schema import OBSOLETE, SpecError, build, read_object
@@ -85,8 +86,8 @@ def margin_problems(config: dict[str, Any]) -> list[str]:
     return violations(elements, ratio=ratio, platform=platform) + covered(elements, platform, ratio)
 
 
-def _motion_problems(path: Path, ratio: Ratio, _: str | None) -> list[str]:
-    return motion.problems(motion.load_spec(path, ratio), Path.cwd())
+def _motion_problems(path: Path, ratio: Ratio, _: str | None, given: params.Given) -> list[str]:
+    return motion.problems(motion.load_spec(path, ratio, given), Path.cwd())
 
 
 def _target_platform(project_dir: Path, chosen: str | None = None) -> Platform | None:
@@ -95,9 +96,9 @@ def _target_platform(project_dir: Path, chosen: str | None = None) -> Platform |
     return None if settings.problems(config) else settings.target_platform(config)
 
 
-def _film_problems(path: Path, ratio: Ratio, chosen: str | None) -> list[str]:
+def _film_problems(path: Path, ratio: Ratio, chosen: str | None, given: params.Given) -> list[str]:
     platform = _target_platform(path.parents[1], chosen)
-    spec = film.load_spec(path, ratio, platform=platform)
+    spec = film.load_spec(path, ratio, given, platform=platform)
     problems = validate_film(spec, Path.cwd(), platform)
     problems += covered_captions(spec, Path.cwd(), platform) if platform else []
     try:
@@ -157,11 +158,17 @@ def _cut_list_problems(path: Path, _: Ratio, _platform: str | None) -> list[str]
     return []
 
 
-def _engine_problems(data: Path, ratio: Ratio, platform: str | None) -> list[str]:
+def _values_for(path: Path, given: params.Given) -> params.Given:
+    """Give the values only to the film that is rendered. Another film in the project keeps its defaults."""
+    return given if path == settings.engine_file(path.parents[1]) else params.NOTHING
+
+
+def _engine_problems(data: Path, ratio: Ratio, given: params.Given, platform: str | None) -> list[str]:
     """Check each engine, the captions and the cut list. A text film already reports the captions that it shows."""
     problems: list[str] = []
+    finders = {name: partial(find, given=_values_for(data / name, given)) for name, find in ENGINES.items()}
     others = {captions.FILE_NAME: _captions_problems, cut_list.FILE_NAME: _cut_list_problems}
-    for name, find in (ENGINES | others).items():
+    for name, find in (finders | others).items():
         if (data / name).is_file():
             try:
                 found = find(data / name, ratio, platform)
@@ -220,10 +227,10 @@ def _platform_notes(project_dir: Path, ratio: Ratio | None) -> list[str]:
     return film_conflicts(platform, shape, film_length(project_dir))
 
 
-def warnings(project_dir: Path, ratio: Ratio | None = None) -> list[str]:
+def warnings(project_dir: Path, ratio: Ratio | None = None, given: params.Given = params.NOTHING) -> list[str]:
     """Return what a person should look at in a project without problems. It does not stop a render."""
     texts, path = (project_dir / "data" / name for name in (captions.FILE_NAME, "film.json"))
-    spec = film.load_spec(path, ratio) if path.is_file() else None
+    spec = film.load_spec(path, ratio, _values_for(path, given)) if path.is_file() else None
     if spec and spec.captions:
         texts = Path(spec.captions.file)
     items = captions.load(texts) if texts.is_file() else []
@@ -235,11 +242,14 @@ def warnings(project_dir: Path, ratio: Ratio | None = None) -> list[str]:
     return notes + length_notes(project_dir, _written_fps(project_dir)) + _platform_notes(project_dir, ratio)
 
 
-def check_project(project_dir: Path, ratio: Ratio | None = None, *, platform: str | None = None) -> list[str]:
-    """Return every problem found in the project's configuration files, for one ratio or the own one of the project.
+def check_project(
+    project_dir: Path, ratio: Ratio | None = None, given: params.Given = params.NOTHING, *, platform: str | None = None
+) -> list[str]:
+    """Return every problem in the files of the project and in the values given for its film, for one ratio.
 
-    ``platform`` checks the project as if ``reel.json`` named this one. The elements in ``reel.json`` are written for
-    the ``format`` next to them, so another ratio leaves them out.
+    Without a ratio the own one of the project counts, and ``platform`` checks the project as if ``reel.json`` named
+    this one. The elements in ``reel.json`` are written for the ``format`` next to them, so another ratio leaves them
+    out.
     """
     path = project_dir / "data" / "reel.json"
     if not path.exists():
@@ -250,4 +260,5 @@ def check_project(project_dir: Path, ratio: Ratio | None = None, *, platform: st
         return error.problems
     own = settings.own_ratio(config)
     problems = validate_config(config) or (margin_problems(config) if ratio in (None, own) else [])
-    return problems + _engine_problems(path.parent, ratio or own, platform)
+    unused = [] if settings.engine_file(project_dir) else params.without_film(given)
+    return problems + _engine_problems(path.parent, ratio or own, given, platform) + unused

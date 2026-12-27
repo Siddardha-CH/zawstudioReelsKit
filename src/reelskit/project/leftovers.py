@@ -22,7 +22,7 @@ from reelskit.work_folder import MARKER, PREFIX, State, is_link, remove, state
 
 FLASHING = "-flashing"
 PREVIEWS = tuple(f".preview{ending}" for ending in (".mp4", *(kind.endings[0] for kind in FORMATS.values())))
-_SHEET = re.compile(r"frames(\.\d+x\d+)?\.png|wave\.png")
+_SHEET = re.compile(r"frames(\.\d+x\d+)?(\.\w+[-.].+)?\.png|wave\.png")
 
 
 @dataclass(frozen=True, slots=True)

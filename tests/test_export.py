@@ -141,6 +141,20 @@ class FilesTests(ExportCase):
         self.assertEqual(old.read_bytes(), b"old")
         self.assertRegex(output, r"\ntiktok .*  passed\nx .*  passed, 1 warning\n")
 
+    def test_film_with_parameters_goes_to_the_folder_of_reels_toml(self) -> None:
+        touch(Path("reels.toml"), b'output = "ready"')
+        self.write(y=900, text="{name}{name}")
+        film = PROJECT / "data" / "film.json"
+        name = {"name": {"type": "text", "default": "A"}}
+        touch(film, json.dumps(json.loads(film.read_text(encoding="utf-8")) | {"params": name}).encode())
+        cover = touch(Path("ready") / "reel" / "cover.png", b"by hand")
+        output = self.run_reels("--platform", "tiktok,x")
+        self.assertEqual(self.engine.call_args.args[0].scenes[0].text, "AA")
+        self.assertIn('Values: name = "A"\n', output)
+        self.assertIn(f"platforms are ready in {cover.parent}\n", output)
+        self.assertEqual((cover.parent / "x" / "cover.png").read_bytes(), b"by hand")
+        self.assertFalse(OUT.exists())
+
     def test_other_shape_and_versions_keep_the_other_files(self) -> None:
         self.run_reels("--platform", "tiktok,x", "--size", "720p", "--keep")
         self.run_reels("--platform", "tiktok", "--ratio", "1:1")

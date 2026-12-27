@@ -5,14 +5,14 @@ from functools import partial
 from pathlib import Path
 
 from reelskit import doctor
-from reelskit.cli import console, json_data, platforms, ratio, safe_area
+from reelskit.cli import console, json_data, params, platforms, ratio, safe_area
 from reelskit.cli.arguments import Commands
 from reelskit.cli.beats import show_distances
 from reelskit.cli.checks import name_access
 from reelskit.cli.overview import record_check
 from reelskit.delivery.platform_limits import film_conflicts
 from reelskit.delivery.profiles import AUTO, CONTENT, PLATFORMS, RATIOS, VERTICAL
-from reelskit.delivery.settings import read_json, target_platform
+from reelskit.delivery.settings import engine_file, read_json, target_platform
 from reelskit.motion.spec import load_spec
 from reelskit.project import workspace
 from reelskit.project.config import check_project, film_length, warnings
@@ -53,13 +53,15 @@ def _init(args: argparse.Namespace) -> int:
 
 def _check(args: argparse.Namespace) -> int:
     project: Path = args.project_dir
-    ratios = ratio.to_check(args)
-    found = ratio.find_in(ratios, partial(check_project, project))
+    ratios, given = ratio.to_check(args), params.given(args)
+    found = ratio.find_in(ratios, partial(check_project, project, given=given))
     problems = ratio.messages(found)
     motion = project / "data" / "motion.json"
     if not problems and motion.is_file():
         name_access(load_spec(motion))
-    notes = [] if problems else ratio.messages(ratio.find_in(ratios, partial(warnings, project)))
+    if not problems and (path := engine_file(project)):
+        params.choose(args, path)
+    notes = [] if problems else ratio.messages(ratio.find_in(ratios, partial(warnings, project, given=given)))
     for note in notes:
         console.warning(note)
     target = None if problems else planned_target(project)
@@ -68,12 +70,12 @@ def _check(args: argparse.Namespace) -> int:
     if args.beats and not problems:
         show_distances(project)
     if args.deep and not problems:
-        found = safe_area.film_problems(project, ratios)
+        found = safe_area.film_problems(project, ratios, given)
         problems = ratio.messages(found)
     elif not problems:
         safe_area.name_unchecked(project, ratios)
     console.provide(**json_data.checked_project(project, ratios, problems, notes, target))
-    if not ratio.is_other(project, ratios[0]):
+    if not given and not ratio.is_other(project, ratios[0]):
         record_check(project, found[ratios[0]])
     shapes = f" for {', '.join(item.name for item in ratios)}" if args.ratio else ""
     return console.report(problems, f"configuration and margins are valid{shapes}")
@@ -93,4 +95,5 @@ def register(commands: Commands) -> None:
     choices = (*RATIOS, ratio.ALL)
     check.add_argument("--ratio", choices=choices, help="shape to check, or all of them (default: format in reel.json)")
     check.add_argument("--beats", action="store_true", help="show how far the scene changes are from the beats")
+    params.add_options(check)
     check.set_defaults(handler=_check)

@@ -29,7 +29,7 @@ from reelskit.schema import SpecError, read_object
 STATUSES = ("damaged", "failed", "outdated", "unchecked", "passed")
 RESULTS = {"check_passed": "passed", "check_failed": "failed", "render_finished": "finished", "render_failed": "failed"}
 STOPPED = "stopped by the user"
-SIDE_WORK = frozenset({"preview", "ratio"})
+SIDE_WORK = frozenset({"preview", "ratio", "with_values"})
 PATH_FIELDS = frozenset({"page", "score", "composition", "font", "logo", "file", "fill_image"})
 LOG_PRECISION_S = 1
 
@@ -129,7 +129,11 @@ def _entry(event: str, moment: str, properties: Mapping[Any, Any]) -> _Entry | N
 
 
 def _history(records: Sequence[Mapping[str, Any]]) -> _History:
-    """Keep the last check and the last full render of every project in its own shape. Stopped renders say nothing."""
+    """Keep the last check and the last full render of every project in its own shape. Stopped renders say nothing.
+
+    A preview, and a film in another shape or with values of its own, is another file than the one in the list, so it
+    says nothing as well.
+    """
     last: _History = {}
     for record in reversed(records):
         match record:
@@ -196,6 +200,7 @@ def _read_film(project: Path, found: _Film) -> None:
         text = film.load_spec(path)
         found.length_s, content = text.duration_s, asdict(text)
         found.engine = "text" if text.composition is None else "animated"
+    content.pop("params")
     names = dict.fromkeys(name for name in _named_files(content) if name)
     if missing := [name for name in names if not (run_folder(project) / name).is_file()]:
         raise SpecError([f"{path.name}: missing file {name}" for name in missing])

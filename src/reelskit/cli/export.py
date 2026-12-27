@@ -8,7 +8,7 @@ from functools import partial
 from pathlib import Path
 
 from reelskit import progress
-from reelskit.cli import console, export_files, export_plan, export_results, json_data, render
+from reelskit.cli import console, export_files, export_plan, export_results, json_data, params, render
 from reelskit.cli.arguments import Commands
 from reelskit.cli.export_plan import Picture, Target
 from reelskit.cli.export_results import CHECKS, FILM, LOUDNESS, Result
@@ -166,6 +166,7 @@ def _export(args: argparse.Namespace) -> int:
     for problem in found[0].settings.footage_warnings:
         console.warning(problem)
     export = Export(args, path, found)
+    params.choose(export.args, path)
     export.name_conflicts()
     sources = export_files.find(args, path, found)
     export.make_all(export_plan.pictures(path, found), sources)

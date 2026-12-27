@@ -13,6 +13,7 @@ from reelskit.motion.camera import Camera, MotionError
 from reelskit.motion.render import survey
 from reelskit.motion.safe_area import Edge, Moment, look, lost_texts, problems, texts_outside
 from reelskit.motion.spec import MotionSpec, load_spec
+from reelskit.project.params import NOTHING, Given
 from reelskit.shell import quoted
 from reelskit.standards import OUTSIDE_LIMIT_S
 
@@ -22,8 +23,8 @@ def _values(ratio: Ratio, edge: Edge) -> dict[str, object]:
     return {"ratio": ratio.name, "text": edge.text} | place
 
 
-def _look_at(path: Path, platform: Platform, ratio: Ratio) -> list[Moment]:
-    spec = load_spec(path, ratio)
+def _look_at(path: Path, platform: Platform, ratio: Ratio, given: Given) -> list[Moment]:
+    spec = load_spec(path, ratio, given)
     return survey(spec, Path.cwd(), partial(look, spec, zones=platform.zones_for(ratio)))
 
 
@@ -43,7 +44,7 @@ def _measured(project: Path, platform: Platform, ratio: Ratio, moments: Sequence
     return found
 
 
-def film_problems(project: Path, ratios: Sequence[Ratio]) -> Found:
+def film_problems(project: Path, ratios: Sequence[Ratio], given: Given = NOTHING) -> Found:
     """Look at the page of an animated film in a browser and return the texts that stay outside the safe area."""
     path = engine_file(project)
     if path is None or path.name != "motion.json":
@@ -51,7 +52,7 @@ def film_problems(project: Path, ratios: Sequence[Ratio]) -> Found:
         print("Note: --deep looks at the page of an animated film, and this project has no motion.json.")
         return {ratio: [] for ratio in ratios}
     platform = target_platform(read_json(path.with_name("reel.json")))
-    seen = {ratio: _look_at(path, platform, ratio) for ratio in ratios}
+    seen = {ratio: _look_at(path, platform, ratio, given) for ratio in ratios}
     found = {ratio: _measured(project, platform, ratio, moments) for ratio, moments in seen.items()}
     for ratio in ratios[1:]:
         for text in lost_texts(seen[ratios[0]], seen[ratio], (ratios[0].name, ratio.name)):

@@ -6,6 +6,7 @@ from urllib.parse import urljoin
 from reelskit.motion import camera as motion_camera
 from reelskit.motion.camera import CAPTURE_ATTEMPTS, CHROMIUM_FIX, SEEK_TIMEOUT_MS, Camera, MotionError
 from reelskit.motion.spec import MotionSpec
+from reelskit.project.params import Value, page_script
 from reelskit.sound.cues import Cue
 
 PAGE = "http://127.0.0.1:5000/work/projects/demo/film/index.html"
@@ -28,14 +29,22 @@ class PageStartTests(unittest.TestCase):
         self.browser = self.playwright.chromium.launch.return_value
         self.page = self.browser.new_page.return_value
 
-    def start(self) -> Camera:
-        spec = MotionSpec("film/index.html", 3)
+    def start(self, params: dict[str, Value] | None = None) -> Camera:
+        spec = MotionSpec("film/index.html", 3, params=params or {})
         return Camera(self.playwright, "http://127.0.0.1:5000/film/index.html", spec)
 
     def emit(self, event: str, value: object) -> None:
         for name, listener in [call.args for call in self.page.on.call_args_list]:
             if name == event:
                 listener(value)
+
+    def test_page_gets_a_script_with_the_values_only_when_the_film_has_parameters(self) -> None:
+        self.start()
+        usual = self.page.add_init_script.call_args_list
+        self.page.add_init_script.reset_mock()
+        self.start({"price": 49})
+        added = [call for call in self.page.add_init_script.call_args_list if call not in usual]
+        self.assertEqual(added, [mock.call(page_script({"price": 49}))])
 
     def test_ready_that_never_ends_names_the_open_requests(self) -> None:
         requests = [mock.Mock(url=f"https://example.com/{name}.json") for name in ("slow", "loaded", "late")]

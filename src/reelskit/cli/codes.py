@@ -125,6 +125,24 @@ CATALOGUE = (
         r"^the results folder .+ belongs to .+, not to .+: "
         r"rename one of the two project folders, or choose another output in reels\.toml$",
     ),
+    ("param.value", rf"^(--set \w+|{_JSON}\w+): must (be|have) .+, not .+$"),
+    (
+        "param.definition",
+        (
+            rf"^{_JSON}params: (the name '.*' must start with a letter and have only .+|\w+: (type must be one of: .+"
+            r"|(min and max work|max_length works) only with .+|max_length must be 1 or more"
+            r"|min must not be above max|default must (be|have) .+, not .+)"
+            r"|\w+ and \w+ differ only in the case of their letters, .+)$"
+        ),
+    ),
+    (
+        "param.unknown",
+        (
+            rf"^(--set[\w ]*: |{_JSON}([\w ]+(: texts item \d+)?: )?)(there is no parameter '.*', .+"
+            r"|\S+ has no parameters, describe .+ in its params first)$"
+        ),
+    ),
+    ("param.repeated", r"^--set[\w ]*: given more than once, keep one$"),
     ("project.created", r"^project created: (?P<file>[^\n]+)"),
     ("project.next_steps", r"^It already has a short sample film\. Next steps:"),
     ("project.exists", r"^project already exists: "),

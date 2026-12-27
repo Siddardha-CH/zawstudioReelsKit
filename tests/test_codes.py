@@ -97,6 +97,14 @@ QUOTED = (
         "the results folder D:/films/offer belongs to {}, not to D:/school/offer: "
         "rename one of the two project folders, or choose another output in reels.toml",
     ),
+    ("param.definition", "film.json: params: the name '{}' must start with a letter and have only the letters A to Z"),
+    ("param.definition", "film.json: params: price: default must be a number such as 49 or 49.99, not '{}'"),
+    ("param.unknown", "--set price: there is no parameter '{}', did you mean price?"),
+    ("param.unknown", "film.json: scenes item 1: texts item 2: there is no parameter '{}', use one of: price"),
+    ("param.unknown", "--set x: there is no parameter '{}', because the project has no motion.json or film.json yet"),
+    ("param.repeated", "--set price: given more than once, keep one"),
+    ("param.value", "--set price: must be a number such as 49 or 49.99, not '{}'"),
+    ("param.value", "offer.json: price: must be true or false, not '{}'"),
     ("film.color", "film.json: scenes item 1: invalid color: {}"),
     ("film.color", "film.json: scenes item 1: clip: invalid fill_end_color: {}"),
     ("clip.setting", "film.json: scenes item 1: clip: unknown fill '{}', use one of: blur, color, gradient, image"),
@@ -483,6 +491,44 @@ class RealMessagesTests(unittest.TestCase):
                 ({"motion": MOTION | {"audio_lufs": -16, "target_lufs": -16}}, ["setting.loudness"]),
             )
         )
+
+    def test_parameters(self) -> None:
+        price = {"type": "number", "default": 39, "min": 0}
+        for rules in (
+            {"type": "date"},
+            {"default": -1},
+            {"default": "39"},
+            {"max": -1},
+            {"max_length": 9},
+            {"type": "text", "default": "", "min": None, "max_length": 0},
+            {"type": "text", "default": ""},
+        ):
+            film = MOTION | {"params": {"price": price | rules}}
+            self.assert_check([({"motion": film}, ["param.definition"])])
+        self.assert_check(
+            (
+                ({"motion": MOTION | {"params": {"the price": price}}}, ["param.definition"]),
+                ({"motion": MOTION | {"params": {"price": price, "Price": price}}}, ["param.definition"]),
+                ({"motion": MOTION | {"params": {"price": {"type": "number"}}}}, ["json.missing_field"]),
+                ({"film": FILM | {"params": {"price": price}}}, ["loudness.target", "project.valid"]),
+                (
+                    {"film": FILM | {"params": {"price": price}, "scenes": [scene(texts=[{"text": "{prise}"}])]}},
+                    ["param.unknown"],
+                ),
+                (
+                    {"film": {"duration_s": 4, "composition": "reel/page.html", "params": {"price": price}}},
+                    ["composition.unused_fields"],
+                ),
+            )
+        )
+        self.write(motion=MOTION | {"params": {"price": price}}, film=None)
+        touch(Path("offer.json"), b'{"price": true, "Prise: a": 1, "!": 1}')
+        wrong = ["param.value", "param.unknown"]
+        self.assertEqual(self.codes("check", PROJECT, "--params", "offer.json"), [*wrong, "param.unknown"])
+        self.assertEqual(self.codes("render", PROJECT, "--set", "price=-1", "--set", "prise=1"), wrong)
+        self.assertEqual(self.codes("render", PROJECT, "--set", "price=1", "--set", "price=2"), ["param.repeated"])
+        self.write(motion=MOTION)
+        self.assertEqual(self.codes("render", PROJECT, "--set", "price=49"), ["param.unknown"])
 
     def test_text_film(self) -> None:
         touch(Path("song.wav"))

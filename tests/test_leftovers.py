@@ -127,9 +127,10 @@ class SizeTests(LeftoversCase):
     def test_project_is_split_into_sources_results_and_previews(self) -> None:
         touch(REEL / "data/reel.json", bytes(10))
         touch(REEL / "video/frames.png", bytes(20))
-        for name in ("reel.mp4", "cover.png", "wave.mp4", "notes.loop.mp4"):
+        for name in ("reel.mp4", "cover.png", "wave.mp4", "notes.loop.mp4", "frames.old.png"):
             touch(REEL / "out" / name, bytes(100))
         previews = ["reel.preview.mp4", "reel.preview.gif", "frames.png", "frames.4x5.png", "wave.png"]
+        previews += ["frames.price-49.png", "frames.4x5.name-hat.0a1b2c.png", "frames.name.0a1b2c.png"]
         for name in previews:
             touch(REEL / "out" / name, bytes(3))
         touch(REEL / "out/reel.loop.mp4", MARK.encode())
@@ -139,7 +140,7 @@ class SizeTests(LeftoversCase):
         touch(Path("work/assets/music/song.mp3"), bytes(7))
         found = self.find()
         (kept,) = found.projects
-        self.assertEqual((kept.name, kept.sources_bytes, kept.results_bytes), ("reel", 30, 400))
+        self.assertEqual((kept.name, kept.sources_bytes, kept.results_bytes), ("reel", 30, 500))
         sizes = {item.path.name: item.bytes for item in kept.previews}
         self.assertEqual(sizes, dict.fromkeys(previews, 3) | {"reel.loop.mp4": len(MARK), "reel.mp4-flashing": 8})
         assert found.assets is not None

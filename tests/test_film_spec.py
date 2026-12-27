@@ -25,6 +25,11 @@ class FilmSpecTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             Scene(start=0, end=2, text="x", color="red")
 
+    def test_wrong_times_name_the_scene_by_its_first_text(self) -> None:
+        for texts in ({"text": "One"}, {"texts": [{"text": "One"}, {"text": "Two"}]}):
+            with self.subTest(texts), self.assertRaisesRegex(ValueError, "scene 'One': start must be lower than end"):
+                film_spec(scenes=[{"start": 2, "end": 1} | texts])
+
     def test_only_a_scene_with_a_clip_can_go_without_text(self) -> None:
         clip = {"file": "clip.mp4"}
         shown = film_spec(scenes=[{"start": 0, "end": 2, "clip": clip}]).scenes[0]

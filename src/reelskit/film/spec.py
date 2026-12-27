@@ -14,7 +14,7 @@ from reelskit.film.clip_fill import Fill
 from reelskit.film.layout import Position, TextBlock, grown, place_problem, placed, require_known
 from reelskit.film.ratios import Change
 from reelskit.film.stabilize import strength
-from reelskit.project import theme
+from reelskit.project import params, theme
 from reelskit.schema import SpecError, build, read_object
 from reelskit.sound.target import TargetFields
 from reelskit.standards import LAYOUT_SIZE
@@ -113,7 +113,8 @@ class Scene(TextBlock):
         if not self.text.strip() and not self.texts and self.clip is None:
             raise ValueError("text cannot be empty, only a scene with a clip can go without it")
         if not 0 <= self.start < self.end:
-            name = self.text[:20] or (self.clip.file if self.clip else "")
+            text = self.text or next((block.text for block in self.texts), "")
+            name = text[:20] or (self.clip.file if self.clip else "")
             raise ValueError(f"scene '{name}': start must be lower than end")
         if self.texts:
             self._check_texts()
@@ -245,6 +246,7 @@ class FilmSpec(TargetFields):
     duck_db: float | None = None
     composition: str | None = None
     tracks: tuple[SoundTrack, ...] = ()
+    params: Mapping[str, params.Value] = field(default_factory=dict)
 
     @property
     def ratio(self) -> Ratio:
@@ -340,12 +342,18 @@ class FilmSpec(TargetFields):
         return {path: f"font{index}.ttf" for index, path in enumerate(paths)}
 
 
-def load_spec(path: Path, ratio: Ratio | None = None, *, platform: Platform | None = None) -> FilmSpec:
-    """Read a film for one ratio and one platform, which moves the named places.
+def load_spec(
+    path: Path, ratio: Ratio | None = None, given: params.Given = params.NOTHING, *, platform: Platform | None = None
+) -> FilmSpec:
+    """Read a film for one ratio and one platform, which moves the named places. ``given`` fills its texts.
 
     Without them ``reel.json`` next to it names both. A wrong platform there counts as all of them, because every
     command reports it anyway.
     """
     config = read_json(path.with_name("reel.json"))
     platform = platform or PLATFORMS.get(default_for(config, "platform").value, PLATFORMS["all"])
-    return FilmSpec.from_dict(theme.apply(read_object(path), Path.cwd()), platform, ratio or own_ratio(config))
+    data = read_object(path)
+    chosen = params.choose(data, path.name, given)
+    data = params.fill_texts(params.without_rules(data), chosen.values, path.name)
+    spec = FilmSpec.from_dict(theme.apply(data, Path.cwd()), platform, ratio or own_ratio(config))
+    return replace(spec, params=chosen.values)

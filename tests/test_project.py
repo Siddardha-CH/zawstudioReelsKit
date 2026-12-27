@@ -15,6 +15,7 @@ from reelskit.project import scaffold as scaffolding
 from reelskit.project.assets import AssetRecord, load_manifest, save_manifest
 from reelskit.project.config import check_project, default_config, length_notes, validate_config, warnings
 from reelskit.project.margins import Element, covered, violations
+from reelskit.project.params import Entry
 from reelskit.project.scaffold import CLONED_SAMPLE, FOLDERS, PACKED_SAMPLE, run_folder, sample_folder, scaffold
 from support import ROOT, scene, tiny_font, touch
 
@@ -113,6 +114,19 @@ class ConfigTests(unittest.TestCase):
         text.unlink()
         self.assertEqual(check_project(self.project), [])
         self.assertRegex(warnings(self.project)[0], r"^no film to render yet: .*motion\.json .*film\.json")
+
+    def test_values_are_only_for_the_film_that_is_rendered(self) -> None:
+        text, animation = (self.project / "data" / name for name in ("film.json", "motion.json"))
+        film = {"duration_s": 4, "size": [1080, 1920], "background": "#000000", "font": "Main.ttf"}
+        touch(Path("Main.ttf"))
+        text.write_text(json.dumps(film | {"scenes": [scene()]}), encoding="utf-8")
+        params = {"price": {"type": "number", "default": 39}}
+        animation.write_text(
+            json.dumps(json.loads(animation.read_text(encoding="utf-8")) | {"params": params}), encoding="utf-8"
+        )
+        self.assertEqual(check_project(self.project, given={"price": Entry("--set price", 49)}), [])
+        wrong = check_project(self.project, given={"price": Entry("--set price", "49")})
+        self.assertEqual(wrong, ["--set price: must be a number such as 49 or 49.99, not '49'"])
 
     def test_settings_written_by_older_versions_still_pass(self) -> None:
         self.configure(resolution=[1080, 1920], fps=60, loudness_lufs=-14)

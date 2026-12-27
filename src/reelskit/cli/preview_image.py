@@ -8,7 +8,7 @@ from fractions import Fraction
 from functools import partial
 from pathlib import Path
 
-from reelskit.cli import checks, console, ratio
+from reelskit.cli import checks, console, params, ratio
 from reelskit.cli.arguments import Commands, positive
 from reelskit.defaults import choose
 from reelskit.delivery.footage import UnusableClipError, probe
@@ -32,6 +32,7 @@ from reelskit.film import spec as film
 from reelskit.film.providers import require_provider
 from reelskit.motion import render as motion_render
 from reelskit.motion import spec as motion
+from reelskit.project.params import Given
 from reelskit.project.results import claim_results, finished_film
 from reelskit.standards import PREVIEW_IMAGE_MB, PREVIEW_IMAGE_S
 from reelskit.work_folder import work_folder
@@ -53,8 +54,10 @@ def _rate(text: str) -> Fraction:
     return Fraction(str(_above_zero(text)))
 
 
-def _load(path: Path, shape: Ratio) -> Spec:
-    return motion.load_spec(path, shape) if path.name == "motion.json" else film.load_spec(path, shape)
+def _load(path: Path, shape: Ratio, given: Given) -> Spec:
+    if path.name == "motion.json":
+        return motion.load_spec(path, shape, given)
+    return film.load_spec(path, shape, given)
 
 
 def _length(spec: Spec) -> float:
@@ -67,7 +70,8 @@ def _finished(args: argparse.Namespace, path: Path, file: Path) -> Source:
     except UnusableClipError as error:
         raise RuntimeError(f"cannot read {file}: {error}. Render the film again with `reels render`") from error
     fps = Fraction(clip.fps).limit_denominator(1001)
-    span = choose_part(args.start, args.end, min(_length(_load(path, ratio.chosen(args))), clip.duration), round(fps))
+    length = _length(_load(path, ratio.chosen(args), params.given(args)))
+    span = choose_part(args.start, args.end, min(length, clip.duration), round(fps))
     return Source(file, clip.width, clip.height, fps, span, span.start)
 
 
@@ -82,7 +86,7 @@ def _draft(args: argparse.Namespace, path: Path, file: Path) -> tuple[Source, Ca
     settings = resolve(args.project_dir, Choice(None, _draft_size(args.width, shape), "draft", shape.name))
     for problem in settings.footage_warnings:
         console.warning(problem)
-    spec, root, size, quality = _load(path, shape), Path.cwd(), settings.size, settings.quality
+    spec, root, size, quality = _load(path, shape, params.given(args)), Path.cwd(), settings.size, settings.quality
     checks.require_renderable(spec)
     span = choose_part(args.start, args.end, _length(spec), settings.fps)
     source = Source(file, size.width, size.height, Fraction(settings.fps), span, 0)
@@ -134,7 +138,7 @@ def _preview_image(args: argparse.Namespace) -> int:
     project: Path = args.project_dir
     path = checks.require_engine_file(project)
     kind, usual = FORMATS[args.format], finished_film(project)
-    name = ratio.named(project, usual.stem, ratio.chosen(args))
+    name = params.named(ratio.named(project, usual.stem, ratio.chosen(args)), params.choose(args, path))
     full = usual.with_name(f"{name}.mp4")
     out: Path = args.out or claim_results(project) / f"{name}.preview{kind.endings[0]}"
     require_ending(kind, out)
@@ -176,4 +180,5 @@ def register(commands: Commands) -> None:
         "--max-mb", type=_above_zero, default=PREVIEW_IMAGE_MB, help=f"size limit (default: {PREVIEW_IMAGE_MB})"
     )
     preview.add_argument("--out", type=Path, help="output file (default: out/<name>.preview with the ending)")
+    params.add_options(preview)
     preview.set_defaults(handler=_preview_image)
