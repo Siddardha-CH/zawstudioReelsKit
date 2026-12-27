@@ -4,7 +4,6 @@ import json
 import re
 import shutil
 import subprocess
-from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from fractions import Fraction
@@ -166,22 +165,26 @@ def _try_probe(path: Path) -> Clip | UnusableClipError:
         return error
 
 
-def _files(folder: Path) -> Iterator[Path]:
-    """Yield the files of a folder. Linked folders count too, each one only once, because links can form a circle."""
+def find_videos(folder: Path) -> list[Path]:
+    """Return the recordings in a folder and its subfolders, without hidden ones and without previews of a loop.
+
+    A folder can hold links to other folders. Each folder is read once, so links in a circle come to an end.
+    """
+    found: list[Path] = []
     seen: set[Path] = set()
     for place, folders, names in folder.walk(follow_symlinks=True):
-        real = place.resolve()
-        if real in seen:
+        if (real := place.resolve()) in seen:
             folders.clear()
             continue
         seen.add(real)
-        yield from (place / name for name in names)
+        folders[:] = sorted(name for name in folders if not name.startswith("."))
+        found += [place / name for name in names if not name.startswith(".")]
+    return sorted(path for path in found if path.suffix.lower() in VIDEO_SUFFIXES and not is_loop_preview(path))
 
 
 def scan(folder: Path) -> Footage:
     """Analyse every recording in a folder. The middle seconds of each clip stand for the whole clip."""
-    videos = (path for path in _files(folder) if path.suffix.lower() in VIDEO_SUFFIXES)
-    paths = sorted(path for path in videos if not is_loop_preview(path))
+    paths = find_videos(folder)
     if not paths:
         return Footage()
     if missing := [name for name in ("ffmpeg", "ffprobe") if shutil.which(name) is None]:

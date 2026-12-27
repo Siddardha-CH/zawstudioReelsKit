@@ -276,6 +276,18 @@ CATALOGUE = (
     ("footage.changing_rate", r": its frame rate changes around \d+ fps, .+ keeps the sound in place\.?$"),
     ("footage.hdr", r" is HDR, it will be converted to the normal colors of the film\.?$"),
     ("footage.soft_crop", r": a full-screen vertical crop is enlarged \S+ times and looks soft\.?$"),
+    ("footage.no_recording", r"^no recording to show in .+, copy your videos to this folder$"),
+    ("footage.not_shown", r" is left out of the contact sheet \("),
+    (
+        "footage.threshold",
+        (
+            r"^--threshold (must be above 0 and at most \d+, not \S+|belongs to the detector ffmpeg, leave it out with "
+            r"--detector scenedetect)$"
+        ),
+    ),
+    ("footage.scenes_saved", r"^\d+ scenes? saved: (?P<file>[^\n]+)"),
+    ("footage.sheet_saved", r"^contact sheet saved: (?P<file>[^\n]+)"),
+    ("footage.next_step", r"^Copy the scenes that you want to data/cuts\.json, `reels cut` joins them to one clip\.$"),
     (
         "clip.missing",
         (

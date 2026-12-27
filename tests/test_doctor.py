@@ -97,6 +97,7 @@ class EnvironmentTests(unittest.TestCase):
         self.enterContext(mock.patch.object(Path, "cwd", return_value=root / "subdir" / ".."))
         self.enterContext(mock.patch.object(render, "__file__", str(root / "src/reelskit/motion/render.py")))
         self.assertEqual(render.packages_fix(), 'python -m pip install -e ".[motion]"')
+        self.assertEqual(render.packages_fix("scenes"), 'python -m pip install -e ".[scenes]"')
 
     def test_write_access_leaves_nothing_behind(self) -> None:
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))

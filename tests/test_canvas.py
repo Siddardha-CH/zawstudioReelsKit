@@ -38,6 +38,12 @@ class CanvasTests(unittest.TestCase):
         self.canvas.rectangle(5, 5, 0, 5, RED)
         self.assertEqual(self.colored(), {(0, 0), (1, 0), (38, 18), (39, 18), (38, 19), (39, 19)})
 
+    def test_picture_is_copied_with_its_colors(self) -> None:
+        green, blue, red = bytes(range(6)), bytes(range(10, 16)), bytes(range(20, 26))
+        self.canvas.picture(5, 7, 3, green + blue + red)
+        self.assertEqual(self.colored(), {(x, y) for x in range(5, 8) for y in range(7, 9)})
+        self.assertEqual([self.canvas.color_at(*point) for point in ((5, 7), (7, 8))], ["#14000A", "#19050F"])
+
     def test_triangle_points_down(self) -> None:
         self.canvas.triangle(10, 3, 5, RED)
         widths = [sum((x, y) in self.colored() for x in range(40)) for y in range(3, 8)]

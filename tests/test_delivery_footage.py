@@ -8,7 +8,7 @@ from typing import Any
 from unittest import mock
 
 from live_support import DASH_LIST
-from reelskit.delivery.footage import Footage, measure_motion, scan
+from reelskit.delivery.footage import Footage, find_videos, measure_motion, scan
 from reelskit.delivery.loop_preview import MARK
 from support import link, touch
 
@@ -33,6 +33,45 @@ class MotionTests(unittest.TestCase):
 
     def test_still_picture_has_no_rate(self) -> None:
         self.assertIsNone(self.measure([0.0] * 60))
+
+
+class FolderTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.folder = Path(self.enterContext(tempfile.TemporaryDirectory())) / "video"
+
+    def names(self) -> list[str]:
+        return [path.relative_to(self.folder).as_posix() for path in find_videos(self.folder)]
+
+    def test_videos_of_all_folders_are_found_in_the_order_of_their_names(self) -> None:
+        for name in ("b.mp4", "dzień 2/a.MOV", "a.mkv", "notes.txt", "clips.mp4/one.mp4", "._b.mp4", "dzień 2/.c.mov"):
+            touch(self.folder / name)
+        self.assertEqual(self.names(), ["a.mkv", "b.mp4", "clips.mp4/one.mp4", "dzień 2/a.MOV"])
+
+    def test_hidden_folders_are_left_out(self) -> None:
+        for name in (".cache/proxy.mp4", "day/.Trashes/501/old.mp4", "day/take.mp4", "clips.old/b.mp4"):
+            touch(self.folder / name)
+        link(self.folder / ".day", self.folder / "day")
+        self.assertEqual(self.names(), ["clips.old/b.mp4", "day/take.mp4"])
+
+    def test_project_in_a_hidden_folder_has_its_videos(self) -> None:
+        self.folder = self.folder / ".work" / "video"
+        touch(self.folder / "take.mp4")
+        self.assertEqual(self.names(), ["take.mp4"])
+
+    def test_missing_folder_has_no_videos(self) -> None:
+        self.assertEqual(self.names(), [])
+
+    def test_links_in_a_circle_are_read_once(self) -> None:
+        touch(self.folder / "one" / "take.mp4")
+        touch(self.folder / "two" / "take.mp4")
+        link(self.folder / "one" / "other", self.folder / "two")
+        link(self.folder / "two" / "other", self.folder / "one")
+        self.assertEqual(self.names(), ["one/other/take.mp4", "one/take.mp4"])
+
+    def test_linked_disk_with_recordings_is_read(self) -> None:
+        touch(self.folder.with_name("disk") / "take.mp4")
+        link(self.folder / "disk", self.folder.with_name("disk"))
+        self.assertEqual(self.names(), ["disk/take.mp4"])
 
 
 def answer(**changes: Any) -> str:

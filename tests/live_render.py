@@ -1938,6 +1938,41 @@ class CutTests(LiveTestCase):
         self.assertTrue(before == self.clip.read_bytes())
 
 
+class SceneTests(LiveTestCase):
+    STARTS = (0, 24, 60, 81, 126, 150)
+    COLORS = ("red", "blue", "white", "gray", "black")
+    PIXELS = ((255, 0, 0), (0, 0, 255), (255, 255, 255), (128, 128, 128), (0, 0, 0))
+
+    def shot(self, pixel: bytes) -> str:
+        """Return the name of the color that is next to a pixel."""
+        return min(zip(self.COLORS, self.PIXELS, strict=True), key=lambda color: math.dist(color[1], pixel))[0]
+
+    def test_five_shots_give_five_scenes_that_can_be_cut(self) -> None:
+        project = self.root / "work/projects/film ż"
+        self.write("work/projects/film ż/data/cuts.json", "{}")
+        recording = self.write("work/projects/film ż/video/day 1/shots ż.mp4", "")
+        lengths = [end - start for start, end in itertools.pairwise(self.STARTS)]
+        shots = zip(self.COLORS, lengths, "abcde", strict=True)
+        parts = [f"color={color}:s=180x320:r=30:d={length / 30}[{name}];" for color, length, name in shots]
+        source = f"{''.join(parts)}[a][b][c][d][e]concat=n=5"
+        run("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", source, "-pix_fmt", "yuv420p", recording)
+        recorded = recording.read_bytes()
+        self.reels("footage", project)
+        cuts = json.loads((project / "out/footage/scenes.json").read_text(encoding="utf-8"))["cuts"]
+        frames = [(round(cut["from"] * 30), round(cut["to"] * 30)) for cut in cuts]
+        self.assertEqual(frames, list(itertools.pairwise(self.STARTS)))
+        for index, color in enumerate(self.COLORS):
+            x, sheet = 16 + index * 241, project / "out/footage/sheet-01.png"
+            self.assertEqual(self.shot(raw_picture(sheet, 0, (1, 1), f"9:9:{x + 110}:240", "rgb24")), color)
+            self.assertLess(min(raw_picture(sheet, 0, (225, 18), f"225:18:{x}:450")), 90, "no time below the picture")
+        self.write("work/projects/film ż/data/cuts.json", {"cuts": cuts[::-1]})
+        self.reels("cut", project, "--quality", "draft")
+        shown = [self.shot(pixel) for pixel in raw_pictures(project / "video/cut-01.mp4", (1, 1), "rgb24")]
+        backwards = zip(reversed(self.COLORS), reversed(lengths), strict=True)
+        self.assertEqual(shown, [color for color, length in backwards for _ in range(length)])
+        self.assertTrue(recorded == recording.read_bytes(), "the recording was changed")
+
+
 class PictureCheckTests(LiveTestCase):
     """Small films with one known part each, encoded with the colors of the engines."""
 

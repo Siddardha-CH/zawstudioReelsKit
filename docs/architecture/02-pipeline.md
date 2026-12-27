@@ -21,6 +21,7 @@ flowchart LR
 | `reels list` | overview | shows every project with its length, last render and last check, see [below](#list-of-projects) |
 | `reels profiles` | settings | lists the content, size, quality and platform choices |
 | `reels recommend <folder>` | settings | recommends fps and size with reasons |
+| `reels footage <folder>` | footage | splits the recordings in `video/` into [scenes](#scenes-of-your-recordings) and saves a contact sheet with one picture and the time of each scene |
 | `reels cut <folder>` | footage | joins the parts of your recordings that [`data/cuts.json`](#datacutsjson) names to one clip, `video/cut-01.mp4`, and moves their captions; the recordings stay as they are |
 | `reels cut <folder> --remove-silence` | footage | takes [long pauses](#long-pauses) out of the cut list, or makes the list from a recording; you read it before the next `reels cut` |
 | `reels captions <folder> <file>` | captions | imports an SRT, WebVTT or ASS file to `data/captions.json` and checks its timing; without a file it checks the saved captions |
@@ -950,6 +951,35 @@ def compose():
     rounds = mix.master(track.data)
     return rounds[len(rounds) // 3 : 2 * len(rounds) // 3]
 ```
+
+## Scenes of your recordings
+
+A long recording is hard to search. `reels footage <folder>` looks for the places where the picture changes at once, and shows every scene between them:
+
+```text
+recording       length     scenes
+--------------  ---------  --------
+video/oven.mov  0:41.300   1 to 6
+video/talk.mp4  10:03.133  7 to 21
+[OK] contact sheet saved: work/projects/launch/out/footage/sheet-01.png
+[OK] 21 scenes saved: work/projects/launch/out/footage/scenes.json
+Copy the scenes that you want to data/cuts.json, `reels cut` joins them to one clip.
+```
+
+| File in `out/footage/` | Content |
+|---|---|
+| `sheet-01.png`, `sheet-02.png` ... | the picture from the middle of each scene, with its number and its time in the recording. A sheet is at most 2100 pixels wide, and one with many scenes continues on the next |
+| `scenes.json` | the same scenes in the format of a [cut list](#datacutsjson), one in each line, with the number in `note` |
+
+The scenes of a recording follow each other without a gap. So copy the lines you like to `data/cuts.json`, change their times where needed, and run `reels cut <folder>`.
+
+- **Your recordings are only read.** The next run replaces the files in `out/footage/`, so change a copy of the list and not the list itself.
+- **What is shown:** all videos in `video/` and its subfolders, but no hidden files and folders, no clips from `reels cut` and no previews from `reels loop`. A file that cannot be read is left out with a `[WARN]`.
+- **What is a cut:** a sudden change of the whole picture. A soft transition, a fast pan or a recording without a cut stays one scene. A flash of light can start a new one.
+- **Short scenes:** a scene lasts at least 0.5 s. A shorter one belongs to the scene before it, and at the start of a recording to the one after it.
+- `--threshold 6` finds more cuts and `--threshold 20` fewer. The default is 10, on the scale from 0 to 100 of the ffmpeg filter [`scdet`](https://ffmpeg.org/ffmpeg-filters.html#scdet-1).
+
+`--detector scenedetect` uses [PySceneDetect](https://www.scenedetect.com) instead. Its [adaptive detector](https://www.scenedetect.com/docs/latest/api/detectors.html) compares each change with the changes around it, which should help where the camera moves fast (checked 2026-12-25). It is not part of the kit. Install it with `python -m pip install "zawstudioReelsKit[scenes]"`.
 
 ## `data/cuts.json`
 

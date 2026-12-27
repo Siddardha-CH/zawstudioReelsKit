@@ -22,7 +22,7 @@ A storyboard is a list of timed scenes. Every scene has one job.
 - **Something changes every 2 to 4 seconds:** the shot, the text or the direction of movement.
 - **On-screen text** stays in the safe area (`reel-safe-margins`), with a few words per line at most.
 - **Tone and content** come from the brief. Do not add promises the user did not make.
-- **Materials:** mark each shot as the user's footage or a graphic to create. Do not assume that footage exists.
+- **Materials:** mark each shot as the user's footage or a graphic to create. Do not assume that footage exists. For recordings in `video/` run `reels footage <folder>` and choose the moments on its contact sheet.
 - **Length:** scene times add up to the length from the brief, within 1 s.
 
 ## Approval

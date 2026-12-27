@@ -8,6 +8,7 @@ The project requires **Python 3.14**. The core has no external dependencies.
 | Build | hatchling |
 | Development tools (`dev` extra) | `ruff>=0.15`, `mypy>=1.19` |
 | Animation and sound (`motion` extra) | `numpy`, `scipy`, `playwright` |
+| Second [scene detector](02-pipeline.md#scenes-of-your-recordings) (`scenes` extra) | `scenedetect` |
 | Lint and format | `ruff check .`, `ruff format --check .` |
 | Types | `mypy` in strict mode for `src` and `tests` |
 | All checks | `reels ci` |
