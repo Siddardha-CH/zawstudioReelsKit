@@ -5,7 +5,7 @@ A token is a secret that allows an action in a service, such as signing a webhoo
 ## Rules
 
 1. **Only from the environment:** `REELS_<NAME>_TOKEN`, e.g. `REELS_WEBHOOK_TOKEN`.
-2. **Never in files:** not in `reel.json`, `film.json`, the README, logs or the repository.
+2. **Never in files:** not in `reel.json`, `film.json`, `reels.toml`, the README, logs or the repository.
 3. **At least 16 characters.** Shorter values are rejected.
 4. **Redaction:** `redact(text, tokens)` replaces the value with `<name:hidden>`. Use it before printing any text that may contain a token.
 5. **No value in `repr`:** `Token(name='webhook')`.

@@ -9,6 +9,7 @@ from reelskit.cli.arguments import Commands
 from reelskit.delivery.output import replacing
 from reelskit.project import caption_formats, captions
 from reelskit.project.config import caption_notes, film_length
+from reelskit.shell import quoted
 
 
 def _export(args: argparse.Namespace, items: list[captions.Caption], duration: float | None) -> int:
@@ -72,7 +73,7 @@ def _captions(args: argparse.Namespace) -> int:
     target: Path = data / captions.FILE_NAME
     is_import = args.file is not None or args.from_audio is not None
     if not is_import and not target.is_file():
-        command = f"reels captions {args.project_dir} <file>"
+        command = f"reels captions {quoted(args.project_dir)} <file>"
         raise FileNotFoundError(f"no {target}, import an SRT, WebVTT or ASS file first: {command}")
     if caption_edit.requested(args):
         return caption_edit.run(args, target)

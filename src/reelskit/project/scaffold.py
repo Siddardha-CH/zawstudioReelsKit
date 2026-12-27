@@ -7,6 +7,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
+from reelskit.defaults import choose
 from reelskit.delivery.profiles import AUTO
 from reelskit.project.config import default_config
 from reelskit.schema import read_object
@@ -50,7 +51,7 @@ def _write_json(path: Path, content: dict[str, Any]) -> None:
     path.write_text(json.dumps(content, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
-def scaffold(projects_root: Path, slug: str, content: str = AUTO, platform: str = "all") -> Path:
+def scaffold(projects_root: Path, slug: str, content: str = AUTO, platform: str | None = None) -> Path:
     """Create a new reel project with a sample film that renders at once, and return its directory."""
     if not _SLUG.match(slug):
         raise ValueError("a slug may contain only lowercase letters, digits and hyphens, e.g. `summer-in-gdansk`")
@@ -64,7 +65,7 @@ def scaffold(projects_root: Path, slug: str, content: str = AUTO, platform: str 
     shutil.copytree(sample / "film", target / "film", dirs_exist_ok=True)
     page = f"{path_from_run_folder(target)}/film/index.html"
     _write_json(target / "data" / "motion.json", film | {"page": page})
-    config = default_config(slug, content, platform) | {"duration_s": film["duration"]}
+    config = default_config(slug, content, platform or choose("platform").value) | {"duration_s": film["duration"]}
     _write_json(target / "data" / "reel.json", config)
     (target / "brief.md").write_text(_BRIEF.format(slug=slug), encoding="utf-8")
     return target

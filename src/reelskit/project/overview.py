@@ -21,6 +21,8 @@ from reelskit.film import spec as film
 from reelskit.integrations.events import Event, EventLog
 from reelskit.motion import spec as motion
 from reelskit.project import workspace
+from reelskit.project.results import finished_film
+from reelskit.project.results_owner import OtherProjectError
 from reelskit.project.scaffold import path_from_run_folder, run_folder
 from reelskit.schema import SpecError, read_object
 
@@ -209,7 +211,10 @@ def _last_change(project: Path) -> float:
 
 
 def _film_file(project: Path) -> Path | None:
-    path = project / "out" / f"{project.name}.mp4"
+    try:
+        path = finished_film(project)
+    except OtherProjectError:
+        return None
     return path if path.is_file() else None
 
 

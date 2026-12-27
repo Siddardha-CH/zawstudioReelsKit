@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import argparse
 import math
-import os
 import tempfile
 from collections.abc import Callable
 from dataclasses import replace
@@ -12,6 +11,7 @@ from pathlib import Path
 
 from reelskit.cli import checks, console, ratio
 from reelskit.cli.arguments import Commands, positive
+from reelskit.defaults import choose
 from reelskit.delivery.footage import UnusableClipError, probe
 from reelskit.delivery.freshness import changed_input
 from reelskit.delivery.output import replacing
@@ -33,6 +33,7 @@ from reelskit.film import spec as film
 from reelskit.film.providers import require_provider
 from reelskit.motion import render as motion_render
 from reelskit.motion import spec as motion
+from reelskit.project.results import claim_results, finished_film
 from reelskit.standards import PREVIEW_IMAGE_MB, PREVIEW_IMAGE_S
 
 type Spec = motion.MotionSpec | film.FilmSpec
@@ -90,7 +91,9 @@ def _draft(args: argparse.Namespace, path: Path, file: Path) -> tuple[Source, Ca
         provider = require_provider(spec.provider)
         return source, partial(provider.render, spec, root, file, size, quality, span)
     silent = replace(spec, fps=settings.fps, samples=1, score=None)
-    return source, partial(motion_render.render, silent, root, file, size=size, quality=quality, span=span)
+    workers = choose("workers").value
+    job = partial(motion_render.render, silent, root, file, size=size, quality=quality, workers=workers, span=span)
+    return source, job
 
 
 def _draft_reason(project: Path, file: Path) -> str | None:
@@ -130,13 +133,13 @@ def _describe_result(request: Request, source: Source, result: Result) -> str:
 def _preview_image(args: argparse.Namespace) -> int:
     project: Path = args.project_dir
     path = checks.require_engine_file(project)
-    kind = FORMATS[args.format]
-    name = ratio.named(project, os.path.basename(os.path.abspath(project)), ratio.chosen(args))
-    out: Path = args.out or project / "out" / f"{name}.preview{kind.endings[0]}"
+    kind, usual = FORMATS[args.format], finished_film(project)
+    name = ratio.named(project, usual.stem, ratio.chosen(args))
+    full = usual.with_name(f"{name}.mp4")
+    out: Path = args.out or claim_results(project) / f"{name}.preview{kind.endings[0]}"
     require_ending(kind, out)
     encoder = find_encoder(kind)
     request = Request(kind, args.max_mb * 1e6, args.width, args.fps)
-    full = project / "out" / f"{name}.mp4"
     reason = _draft_reason(project, full)
     with tempfile.TemporaryDirectory(prefix="reels-preview-") as folder:
         if reason is None:

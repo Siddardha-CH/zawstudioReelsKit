@@ -43,6 +43,7 @@ flowchart TB
 ```text
 src/reelskit/
   standards.py     production rules shared by all modules
+  defaults.py      your defaults from reels.toml
   ci.py            CI Runner checks
   doctor.py        checks of the programs a render needs
   progress.py      stage, speed and time left of a render

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import os
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from functools import cache
@@ -13,13 +12,13 @@ from reelskit.cli import ratio
 from reelskit.cli.platform_label import labelled
 from reelskit.delivery.file_type import require_type
 from reelskit.delivery.footage import scan
-from reelskit.delivery.freshness import RESULTS
 from reelskit.delivery.output import require_replaceable, require_unused
 from reelskit.delivery.profiles import PLATFORMS, Platform, pick
 from reelskit.delivery.settings import Choice, Settings, read_json, resolve, target_platform
 from reelskit.film import spec as film
 from reelskit.project.config import check_project
 from reelskit.project.loudness_target import loudness_target
+from reelskit.project.results import claim_results, project_name
 from reelskit.schema import SpecError
 
 
@@ -75,11 +74,12 @@ def targets(args: argparse.Namespace) -> list[Target]:
     """Pick the settings for every platform. The footage is analysed only once."""
     project: Path = args.project_dir
     look = cache(scan)
+    folder = claim_results(project)
     found = []
     for name in platforms(args):
         settings = resolve(project, Choice(args.fps, args.size, args.quality, args.ratio, name), look=look)
-        file = ratio.named(project, os.path.basename(os.path.abspath(project)), settings.ratio)
-        found.append(Target(settings, project / RESULTS / name / f"{file}.mp4"))
+        file = ratio.named(project, project_name(project), settings.ratio)
+        found.append(Target(settings, folder / name / f"{file}.mp4"))
     return found
 
 

@@ -10,7 +10,9 @@ from itertools import pairwise
 from pathlib import Path
 from types import ModuleType
 from typing import Any
+from unittest import mock
 
+from reelskit import defaults
 from reelskit.film.spec import FilmSpec
 from reelskit.film.stabilize import Move
 from reelskit.project.design_tokens import EXTENSION
@@ -18,6 +20,16 @@ from reelskit.project.workspace import THEME
 
 ROOT = Path(__file__).resolve().parents[1]
 FONT = "fonts/Main.ttf"
+
+
+def _hide_own_defaults() -> None:
+    """Keep a ``reels.toml`` in the repository or in the user's folder of this computer out of the tests."""
+    places = defaults.places
+    mock.patch.object(defaults, "user_folder", return_value=None).start()
+    mock.patch.object(defaults, "places", lambda: {} if Path.cwd() == ROOT else places()).start()
+
+
+_hide_own_defaults()
 
 
 def film_spec(**changes: Any) -> FilmSpec:

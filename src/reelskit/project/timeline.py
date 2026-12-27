@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import re
 import tempfile
 from collections.abc import Iterable, Sequence
@@ -23,6 +22,7 @@ from reelskit.project import captions
 from reelskit.project.assets import FILE_TYPES
 from reelskit.project.beats import FILE_NAME as BEATS_FILE
 from reelskit.project.captions import Caption
+from reelskit.project.results import finished_film
 from reelskit.project.used_assets import WEB_TYPES
 from reelskit.schema import build, read_object
 from reelskit.sound.cues import Cue, warn
@@ -58,10 +58,6 @@ class Timeline:
     change_source: str
     texts: dict[str, list[Caption]]
     beats: Beats
-
-
-def finished_film(project: Path) -> Path:
-    return project / "out" / f"{Path(os.path.abspath(project)).name}.mp4"
 
 
 def load_beats(path: Path) -> Beats:

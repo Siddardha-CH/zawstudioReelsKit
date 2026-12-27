@@ -20,6 +20,7 @@ flowchart LR
 | `reels check <folder> --ratio all` | configuration | checks the film in 9:16, 4:5, 1:1 and 16:9, see [Shape](13-render-settings.md#shape) |
 | `reels schema film.json` | configuration | prints the JSON Schema of a data file, so your editor [completes and checks its fields](#help-in-your-editor); without a name it lists the files, and `--out` saves the schemas |
 | `reels list` | overview | shows every project with its length, last render and last check, see [below](#list-of-projects) |
+| `reels config [folder]` | settings | shows [your defaults](13-render-settings.md#your-own-defaults) from `reels.toml` and where each value comes from |
 | `reels profiles` | settings | lists the content, size, quality and platform choices |
 | `reels recommend <folder>` | settings | recommends fps and size with reasons |
 | `reels footage <folder>` | footage | splits the recordings in `video/` into [scenes](#scenes-of-your-recordings), [grades](#grades-of-the-scenes) their picture and sound and saves a contact sheet that starts with the best ones |
@@ -270,10 +271,10 @@ The workflow `pages.yml` can publish the schemas on the project page. The number
 |---|---|---|
 | `slug`, `format` | yes | folder name and the [shape](13-render-settings.md#shape) that commands use without `--ratio`: `9:16`, `4:5`, `1:1` or `16:9` |
 | `content` | no | a name from `reels profiles`, default `auto` |
-| `platform` | no | `instagram`, `tiktok`, `youtube`, `facebook`, `linkedin`, `x`, `threads`, `pinterest`, `snapchat`, or `all` for the first three together, default `all`, see [Platform limits](13-render-settings.md#platform-limits) |
+| `platform` | no | `instagram`, `tiktok`, `youtube`, `facebook`, `linkedin`, `x`, `threads`, `pinterest`, `snapchat`, or `all` for the first three together, default from [`reels.toml`](13-render-settings.md#your-own-defaults) or `all`, see [Platform limits](13-render-settings.md#platform-limits) |
 | `fps` | yes | `auto`, 24, 25, 30, 50 or 60 |
 | `resolution` | yes | `auto`, `720p`, `1080p`, `4k` or a matching `[width, height]` |
-| `quality` | no | `draft`, `standard` or `master`, default `standard` |
+| `quality` | no | `draft`, `standard` or `master`, default from [`reels.toml`](13-render-settings.md#your-own-defaults) or `standard` |
 | `keep_versions` | no | `true` saves every whole film in `standard` or `master` quality as a [version](#earlier-versions-of-a-film), default `false` |
 | `loop` | no | `true` checks after each full render if the film [loops smoothly](#a-film-that-loops), default `false` |
 | `duration_s` | yes | from 3 to 180 s |

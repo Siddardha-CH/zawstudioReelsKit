@@ -9,6 +9,7 @@ flowchart LR
     footage[Clips in video/] --> advice
     advice --> settings[Render settings]
     files[reel.json, motion.json] --> settings
+    defaults[reels.toml] --> settings
     flags[--fps --size --quality] --> settings
     settings --> engine[Render engine]
 ```
@@ -28,7 +29,7 @@ The first source that names a value wins. The [shape](#shape) comes from `--rati
 3. `fps` and `resolution` in `reel.json`,
 4. the recommendation, when the value is `auto`.
 
-`--quality draft` renders at 720p unless you also give `--size`. The render prints every value with its source.
+The quality comes from the flag, `quality` in `reel.json`, [`reels.toml`](#your-own-defaults) or is `standard`. `--quality draft` renders at 720p unless you also give `--size`. The render prints every value with its source.
 The clips in `video/` are read only when the recommendation is needed, so a render with `--fps` and `--size` skips them.
 
 ## Shape
@@ -58,6 +59,66 @@ The film is laid out again and not cropped, so no text is cut off. The shorter s
 
 `reels check --ratio all` checks the own shape first. A message that is only about another shape starts with its name, for example `4:5: `.
 For an animated film add `--deep`, because only the page knows where its text is.
+
+## Your own defaults
+
+`reels.toml` holds values that you do not want to repeat for every film. Each line is optional:
+
+```toml
+platform = "instagram"
+quality = "draft"
+workers = 4
+language = "pl"
+output = 'D:\films'
+```
+
+| Name | Value | Without it |
+|---|---|---|
+| `platform` | where a film is published, one of the [platforms](#platform-limits); `reels init` writes it to `reel.json` | `all` |
+| `quality` | `draft`, `standard` or `master` | `standard` |
+| `workers` | browsers that draw an animated film at the same time, 1 or more | `6` |
+| `language` | language of your films as a code, such as `pl` or `en-US`; the kit checks and shows it, but no command uses it yet | not set |
+| `output` | folder for finished films, see below | `out/` in every project |
+
+The kit reads the file in the folder where you run `reels`, which is the main folder of the repository, and a second one in your user
+folder: `%USERPROFILE%` on Windows, `~` on macOS and Linux. The first of these that has a value decides:
+
+1. the option of the command,
+2. the file of the project, such as `reel.json`,
+3. `reels.toml` in the folder where `reels` runs,
+4. `reels.toml` in your user folder,
+5. the built-in value.
+
+`reels config` shows every value with its source, and `reels config work/projects/<slug>` also reads the file of that project:
+
+```text
+Setting   Value                      Source             What it is
+--------  -------------------------  -----------------  -----------------------------------------------------------
+platform  tiktok                     set in reel.json   where a film is published
+quality   draft                      set in reels.toml  quality of a render
+workers   6                          built-in value     browsers that draw an animated film at the same time
+language  not set                    built-in value     language of your films, no command uses it yet
+output    D:\films\summer-in-gdansk  set in reels.toml  folder that gets a folder with the results of every project
+```
+
+- **Older projects:** up to version 0.3 `reels init` wrote `"quality": "standard"` into `reel.json`. That value still wins, so delete the
+  line when `reels.toml` should decide. New projects do not have it.
+- **Finished films in another folder:** with `output` every project gets a folder with its name there, for films, covers, previews and
+  saved versions. The path starts at the folder of the `reels.toml` that holds it, and `~` is your user folder. Films that are already in
+  `out/` stay there, so move them if `reels list` and `reels versions` should see them.
+  Git ignores `work/`, so `work/films` keeps your films out of the repository.
+- **Two projects with the same folder name:** the folder in `output` belongs to the project that used it first, and the small file
+  `.reels-project.json` in it holds the path of that project. A command that would save there for another project, or read from there,
+  stops before its work and names both. Rename one of the two project folders, also in the paths of its `motion.json` or `film.json`,
+  or choose another `output`. `reels render --out` still saves a film anywhere. When the first project no longer exists at its path, the next one takes the folder over with everything in it.
+  So after you move or rename a project, rename its folder in `output` in the same way.
+- **A draft from `reels.toml`** renders at 720p only when `resolution` in `reel.json` is `auto`. A size in the project wins over your defaults.
+- **Mistakes:** an unknown name gives a warning with the closest match. A wrong value or a file that is not valid TOML stops the
+  command, so no film gets settings that you did not want.
+- **No secrets:** a name such as `token`, `password` or `api_key` stops the command too. A token belongs in an
+  [environment variable](05-access-tokens.md).
+
+The code is in `src/reelskit/defaults.py`. A new setting is one entry in `SETTINGS` and one call of `choose`.
 
 ## Frame rate
 

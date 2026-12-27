@@ -8,6 +8,7 @@ from pathlib import Path
 
 from reelskit.delivery.profiles import RATIOS, Ratio
 from reelskit.delivery.settings import own_ratio, read_json, target_ratio
+from reelskit.project.results import results_folder
 from reelskit.schema import SpecError
 
 ALL = "all"
@@ -49,7 +50,8 @@ def as_option(project: Path, ratio: Ratio) -> str:
 
 def finished_films(project: Path, name: str) -> Iterator[Path]:
     """Yield the rendered film of every shape that exists."""
-    films = (project / "out" / f"{named(project, name, ratio)}.mp4" for ratio in RATIOS.values())
+    folder = results_folder(project)
+    films = (folder / f"{named(project, name, ratio)}.mp4" for ratio in RATIOS.values())
     yield from (film for film in films if film.is_file())
 
 

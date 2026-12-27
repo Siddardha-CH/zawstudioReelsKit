@@ -7,12 +7,16 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+from reelskit.delivery.freshness import RESULTS
 from reelskit.delivery.profiles import Platform
 from reelskit.delivery.settings import engine_file, read_json, target_platform
 from reelskit.film import spec as film
 from reelskit.film.spec import FilmSpec
 from reelskit.motion import spec as motion
 from reelskit.motion.spec import MotionSpec
+from reelskit.project import workspace
+from reelskit.project.results import results_folder
+from reelskit.project.results_owner import OtherProjectError, existing_owner
 from reelskit.schema import SpecError
 from reelskit.sound.target import DEFAULT, LoudnessTarget, target_problems
 from reelskit.standards import TARGET_LUFS
@@ -106,9 +110,23 @@ def planned_target(project: Path) -> LoudnessTarget | None:
     return finished_target(project)
 
 
+def _results(project: Path) -> Path | None:
+    """Return the full path of the results, or None when their folder belongs to another project."""
+    try:
+        return Path(os.path.abspath(results_folder(project)))
+    except OtherProjectError:
+        return None
+
+
 def project_of(film: Path) -> Path | None:
-    """Return the project whose ``out`` folder holds a finished film or one of its saved versions."""
+    """Return the project that keeps a finished film or one of its saved versions in its results.
+
+    ``out`` lies in its project, and a folder from ``reels.toml`` has a note with its project. Without the note it is
+    compared with the folder of every project.
+    """
     folders = Path(os.path.abspath(film)).parents
-    return next(
-        (out.parent for out in folders if out.name == "out" and (out.parent / "data" / "reel.json").is_file()), None
-    )
+    named = (out.parent for out in folders if out.name == RESULTS and (out.parent / "data" / "reel.json").is_file())
+    owners = (owner for folder in folders if (owner := existing_owner(folder)))
+    projects = (file.parents[1] for file in workspace.PROJECTS.glob("*/data/reel.json"))
+    others = (project for project in projects if _results(project) in folders)
+    return next(named, None) or next(owners, None) or next(others, None)

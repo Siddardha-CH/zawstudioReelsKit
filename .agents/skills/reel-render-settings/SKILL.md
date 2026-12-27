@@ -42,7 +42,7 @@ Goal: settings that fit the film, with a reason the user understands. The user h
 
 | Symptom | Cause |
 |---|---|
-| your setting is ignored | `fps` in `motion.json` wins over `reel.json` |
+| your setting is ignored | `fps` in `motion.json` wins over `reel.json`, and both win over `reels.toml`; `reels config <folder>` shows the source |
 | 60 fps film looks choppy | the recording repeats frames; `reels recommend` names the clip |
 | footage looks soft | a landscape clip was enlarged; show it in a frame instead of full screen, in `film.json` with `"fit": "contain"` and `"fill": "blur"` |
 | `[WARN]` names a clip | the file cannot be read and did not count; copy it again and repeat `reels recommend` |

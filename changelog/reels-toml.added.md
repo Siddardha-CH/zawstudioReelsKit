@@ -1,0 +1,1 @@
+`reels.toml` in the repository or in your user folder holds your defaults for platform, quality, workers, language and the folder of finished films, and `reels config` shows every value with its source.

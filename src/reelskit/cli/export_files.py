@@ -10,7 +10,7 @@ from pathlib import Path
 
 from reelskit.cli import console, cover, ratio
 from reelskit.cli.export_plan import Target
-from reelskit.delivery.freshness import RESULTS, changed_input
+from reelskit.delivery.freshness import changed_input
 from reelskit.delivery.output import replacing
 from reelskit.delivery.platform_limits import listed
 from reelskit.delivery.timing import require_moment
@@ -18,6 +18,7 @@ from reelskit.film import sheet
 from reelskit.film import spec as film
 from reelskit.project import captions
 from reelskit.project.config import film_length
+from reelskit.project.results import results_place
 from reelskit.project.subtitles import subrip
 
 CAPTIONS = "captions.srt"
@@ -49,7 +50,7 @@ def _post_text(project: Path, platform: str) -> Path | None:
 
 def _finished_cover(project: Path, name: str) -> Path | None:
     """Return the cover that ``reels cover`` saved, and warn when the film changed since then."""
-    file = project / RESULTS / name
+    file = results_place(project) / name
     if not file.is_file():
         return None
     if changed := changed_input(project, file, Path.cwd()):

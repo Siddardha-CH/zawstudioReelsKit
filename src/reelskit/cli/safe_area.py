@@ -13,6 +13,7 @@ from reelskit.motion.camera import Camera, MotionError
 from reelskit.motion.render import survey
 from reelskit.motion.safe_area import Edge, Moment, look, lost_texts, problems, texts_outside
 from reelskit.motion.spec import MotionSpec, load_spec
+from reelskit.shell import quoted
 from reelskit.standards import OUTSIDE_LIMIT_S
 
 
@@ -28,7 +29,7 @@ def _look_at(path: Path, platform: Platform, ratio: Ratio) -> list[Moment]:
 
 def _measured(project: Path, platform: Platform, ratio: Ratio, moments: Sequence[Moment]) -> list[Edge] | None:
     """Return the texts outside the safe area. None means that the page has no text to measure."""
-    frames = f"`reels frames {project.as_posix()}{as_option(project, ratio)} --zones`"
+    frames = f"`reels frames {quoted(project.as_posix())}{as_option(project, ratio)} --zones`"
     if any(moment.unread for moment in moments):
         print(f"Note: text in the iframe or the shadow root of the film page is not checked, look at it with {frames}.")
     if not any(moment.boxes for moment in moments):

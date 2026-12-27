@@ -1,25 +1,15 @@
 from __future__ import annotations
 
 import argparse
-import os
 from pathlib import Path
 
 from reelskit.cli import console
 from reelskit.cli.arguments import Commands
+from reelskit.cli.checks import find_film
 from reelskit.delivery.file_type import require_type
 from reelskit.delivery.loop import Loop, check, save_preview
 from reelskit.delivery.loop_preview import loop_preview_file
 from reelskit.delivery.settings import read_json
-
-
-def _find_film(path: Path) -> Path:
-    """Accept a film, or a project folder with a rendered film."""
-    if not path.is_dir():
-        return path
-    film = path / "out" / f"{os.path.basename(os.path.abspath(path))}.mp4"
-    if not film.is_file():
-        raise FileNotFoundError(f"there is no {film}, run `reels render {path}` first or name another film")
-    return film
 
 
 def _checked(film: Path) -> Loop:
@@ -51,7 +41,7 @@ def check_after_render(project: Path, film: Path, usual: Path) -> None:
 
 
 def _loop(args: argparse.Namespace) -> int:
-    film = _find_film(args.film)
+    film = find_film(args.film)
     preview: Path = args.out or loop_preview_file(film)
     require_type(preview, ".mp4")
     _save(_checked(film), preview)

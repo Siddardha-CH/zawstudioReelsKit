@@ -7,7 +7,7 @@ from reelskit.delivery.platform_limits import listed, origin
 from reelskit.delivery.profiles import PLATFORMS, Platform
 
 NOT_STATED = "not stated"
-CHOICE_HELP = f"where the film will be published, all means {listed(PLATFORMS['all'].covers, 'and')} (default: all)"
+CHOICE_HELP = f"where the film will be published, all means {listed(PLATFORMS['all'].covers, 'and')}"
 
 
 def _limit(value: float | None, unit: str) -> str:

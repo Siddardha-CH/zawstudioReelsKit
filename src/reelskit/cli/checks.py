@@ -9,7 +9,9 @@ from reelskit.film.captions import covered_captions
 from reelskit.film.spec import FilmSpec
 from reelskit.film.validation import validate_film
 from reelskit.motion import spec as motion
+from reelskit.project.results import finished_film
 from reelskit.schema import SpecError
+from reelskit.shell import quoted
 
 
 def require_engine_file(project: Path) -> Path:
@@ -17,6 +19,17 @@ def require_engine_file(project: Path) -> Path:
     if path is None:
         raise FileNotFoundError(f"no motion.json or film.json in {project / 'data'}")
     return path
+
+
+def find_film(path: Path) -> Path:
+    """Accept a film, or a project folder with a rendered film."""
+    if not path.is_dir():
+        return path
+    film = finished_film(path)
+    if not film.is_file():
+        command = f"reels render {quoted(path)}"
+        raise FileNotFoundError(f"there is no {film}, run `{command}` first or name another film")
+    return film
 
 
 def require_renderable(spec: motion.MotionSpec | FilmSpec) -> None:

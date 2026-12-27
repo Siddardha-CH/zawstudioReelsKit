@@ -23,6 +23,8 @@ work/
   .cache/stabilize/    measured movement of shaky clips, can be deleted at any time
 ```
 
+`output` in [`reels.toml`](13-render-settings.md#your-own-defaults) puts the finished films of all projects into another folder instead of `out/`.
+
 All paths are defined in `src/reelskit/project/workspace.py`. A film page links files from the repository root,
 e.g. `/work/assets/fonts/brand.ttf`. It can read its own project and `work/assets/`. Any other folder needs its name in `allow_folders` of `motion.json`,
 see [what a film page can read](11-security-privacy.md#what-a-film-page-can-read).

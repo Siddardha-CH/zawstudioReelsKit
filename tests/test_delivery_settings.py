@@ -1,3 +1,4 @@
+import contextlib
 import json
 import tempfile
 import unittest
@@ -41,11 +42,53 @@ class ResolveTests(ProjectCase):
         self.assertEqual((self.resolve().fps, self.resolve().fps_source), (30, "set in motion.json"))
         self.assertEqual((self.resolve(fps=60).fps, self.resolve(fps=60).fps_source), (60, "your choice"))
 
+    def test_quality_comes_from_the_option_the_project_or_the_defaults(self) -> None:
+        self.enterContext(contextlib.chdir(self.enterContext(tempfile.TemporaryDirectory())))
+        cases: tuple[tuple[str, dict[str, str], dict[str, str], str, str], ...] = (
+            ("", {}, {}, "standard", "built-in value"),
+            ('quality = "draft"', {}, {}, "draft", "set in reels.toml"),
+            ('quality = "draft"', {"quality": "standard"}, {}, "standard", "set in reel.json"),
+            ('quality = "draft"', {"quality": "standard"}, {"quality": "master"}, "master", "your choice"),
+        )
+        for defaults, reel, choice, quality, source in cases:
+            with self.subTest(source):
+                touch(Path("reels.toml"), defaults.encode())
+                self.write("reel.json", **reel)
+                settings = self.resolve(**choice)
+                self.assertEqual((settings.quality.name, settings.quality_source), (quality, source))
+                self.assertIn(f"{quality} quality ({source})", str(settings))
+
+    def test_platform_of_the_defaults_counts_when_the_project_names_none(self) -> None:
+        self.enterContext(contextlib.chdir(self.enterContext(tempfile.TemporaryDirectory())))
+        touch(Path("reels.toml"), b'platform = "youtube"')
+        self.assertEqual(self.resolve().platform.name, "all")
+        path = self.project / "data" / "reel.json"
+        reel = json.loads(path.read_text(encoding="utf-8"))
+        del reel["platform"]
+        path.write_text(json.dumps(reel), encoding="utf-8")
+        self.assertEqual(self.resolve().platform.name, "youtube")
+
     def test_draft_is_small_unless_a_size_is_chosen(self) -> None:
         self.write("reel.json", resolution="4k")
         self.assertEqual(self.resolve().size.name, "4k")
         self.assertEqual(self.resolve(quality="draft").size.name, "720p")
         self.assertEqual(self.resolve(quality="draft", size="1080p").size.name, "1080p")
+
+    def test_size_of_the_project_wins_over_a_draft_that_only_the_defaults_ask_for(self) -> None:
+        self.enterContext(contextlib.chdir(self.enterContext(tempfile.TemporaryDirectory())))
+        touch(Path("reels.toml"), b'quality = "draft"')
+        cases: tuple[tuple[dict[str, str], dict[str, str], str, str], ...] = (
+            ({}, {}, "720p", "draft"),
+            ({"resolution": "4k"}, {}, "4k", "set in reel.json"),
+            ({"resolution": "4k"}, {"size": "1080p"}, "1080p", "your choice"),
+            ({"resolution": "4k"}, {"quality": "draft"}, "720p", "draft"),
+            ({"resolution": "4k", "quality": "draft"}, {}, "720p", "draft"),
+        )
+        for reel, choice, size, source in cases:
+            with self.subTest(reel=reel, choice=choice):
+                self.write("reel.json", **reel)
+                settings = self.resolve(**choice)
+                self.assertEqual((settings.size.name, settings.size_source), (size, source))
 
     def test_footage_is_not_read_when_everything_is_set(self) -> None:
         touch(self.project / "video" / "broken.mp4")

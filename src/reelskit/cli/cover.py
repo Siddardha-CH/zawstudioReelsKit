@@ -16,6 +16,7 @@ from reelskit.film import spec as film
 from reelskit.film.providers import require_provider
 from reelskit.motion import render as motion_render
 from reelskit.motion import spec as motion
+from reelskit.project.results import claim_results
 
 
 def _motion_still(path: Path, second: float, picture: Path, settings: Settings) -> None:
@@ -47,7 +48,7 @@ def _choice(path: Path, args: argparse.Namespace) -> Choice:
 def _cover(args: argparse.Namespace) -> int:
     project: Path = args.project_dir
     path = checks.require_engine_file(project)
-    out: Path = args.out or project / "out" / f"{ratio.named(project, 'cover', ratio.chosen(args))}.png"
+    out: Path = args.out or claim_results(project) / f"{ratio.named(project, 'cover', ratio.chosen(args))}.png"
     if args.grid:
         refuse_folder(stills.grid_file(out), stills.FORMATS)
     stills.require_format(out)

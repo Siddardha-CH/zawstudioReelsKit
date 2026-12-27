@@ -12,17 +12,19 @@ from reelskit.cli.checks import name_access
 from reelskit.cli.overview import record_check
 from reelskit.delivery.platform_limits import film_conflicts
 from reelskit.delivery.profiles import AUTO, CONTENT, PLATFORMS, RATIOS, VERTICAL
+from reelskit.delivery.settings import read_json, target_platform
 from reelskit.motion.spec import load_spec
 from reelskit.project import workspace
 from reelskit.project.config import check_project, film_length, warnings
 from reelskit.project.loudness_target import planned_target
 from reelskit.project.scaffold import path_from_run_folder, run_folder, scaffold
+from reelskit.shell import quoted
 
 
 def _next_steps(project: Path) -> str:
     """Tell how to get from a new project to a film, starting with what this computer or folder still needs."""
     folder, path = run_folder(project), path_from_run_folder(project)
-    argument = f'"{path}"' if " " in path else path
+    argument = quoted(path)
     steps = [
         f"run `reels render {argument}`",
         "fill in brief.md and change the animation in film/",
@@ -41,7 +43,7 @@ def _init(args: argparse.Namespace) -> int:
     if root is None:
         workspace.prepare(Path.cwd())
     console.success(f"project created: {target}")
-    platform = PLATFORMS[args.platform]
+    platform = target_platform(read_json(target / "data" / "reel.json"))
     platforms.explain(platform)
     for conflict in film_conflicts(platform, VERTICAL, film_length(target)):
         print(f"Note: {conflict}, so make the sample film longer.")
@@ -82,7 +84,7 @@ def register(commands: Commands) -> None:
     init.add_argument("slug", help="folder name, e.g. summer-in-gdansk")
     init.add_argument("--projects-root", type=Path, help="folder with projects (default: work/projects)")
     init.add_argument("--content", choices=(AUTO, *CONTENT), default=AUTO, help="kind of film, see `reels profiles`")
-    init.add_argument("--platform", choices=tuple(PLATFORMS), default="all", help=platforms.CHOICE_HELP)
+    init.add_argument("--platform", choices=tuple(PLATFORMS), help=platforms.CHOICE_HELP)
     init.set_defaults(handler=_init)
 
     check = commands.add_parser("check", help="check the configuration and margins of a project")

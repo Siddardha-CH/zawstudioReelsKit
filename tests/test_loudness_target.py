@@ -22,6 +22,7 @@ from reelskit.project.loudness_target import (
     project_of,
     with_target,
 )
+from reelskit.project.results_owner import claim
 from reelskit.schema import SpecError
 from reelskit.sound.target import LoudnessTarget
 from support import film_spec, scene, touch
@@ -131,6 +132,25 @@ class ProjectOfTests(ProjectTestCase):
         for film in (Path("reel.mp4"), self.project / "film" / "song.wav", Path("out/reel.mp4")):
             with self.subTest(film=film):
                 self.assertIsNone(project_of(film))
+
+    def test_film_in_the_output_of_the_defaults_belongs_to_its_project(self) -> None:
+        touch(Path("reels.toml"), b'output = "films"')
+        for film in ("films/reel/reel.mp4", "films/reel/versions/reel-v01.mp4"):
+            self.assertEqual(project_of(Path(film)), self.project)
+        self.assertIsNone(project_of(Path("films/other/other.mp4")))
+        touch(Path("shop/reel/data/reel.json"))
+        claim(Path("films/reel"), Path("shop/reel"))
+        self.assertEqual(project_of(Path("films/reel/reel.mp4")), Path("shop/reel").resolve())
+
+    def test_film_in_the_output_names_a_project_outside_the_usual_folder(self) -> None:
+        project, film = Path("clients/bakery"), Path("films/bakery/versions/bakery.mp4")
+        touch(project / "data" / "reel.json", b"{}")
+        touch(film)
+        self.assertIsNone(project_of(film))
+        claim(Path("films/bakery"), project)
+        self.assertEqual(project_of(film), project.resolve())
+        project.rename("clients/cafe")
+        self.assertIsNone(project_of(film))
 
 
 class CheckTests(ProjectTestCase):

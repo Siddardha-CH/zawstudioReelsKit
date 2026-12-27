@@ -32,6 +32,7 @@ from reelskit.motion import safe_area
 from reelskit.motion.camera import MotionError
 from reelskit.motion.score import load_score
 from reelskit.project import beats, sfx, workspace
+from reelskit.project.results_owner import claim
 from reelskit.project.timeline import Beats, Timeline
 from reelskit.sound import meter, speech_filter, speech_model
 from reelskit.sound.levels import Hit, Levels
@@ -76,9 +77,26 @@ QUOTED = (
     ("cue.outside", "the cue '{}' at 9.5 s comes after the end of the film (8 s)"),
     ("cue.not_read", "the cues of the film page were not read, so the picture is without them: {}"),
     ("name.unknown", "reel.json: unknown platform '{}'. Available: all, instagram, tiktok"),
+    ("name.unknown", "~/reels.toml: unknown quality '{}'. Available: draft, standard, master"),
     ("speech.unknown_model", "unknown speech model: {}. Use one of: tiny, base, small, medium, large-v3"),
     ("speech.not_downloaded", "the speech model small was not downloaded: {}"),
     ("json.unknown_field", "reel.json: unknown fields: {}"),
+    ("config.unknown_name", "reels.toml: unknown name {}, did you mean platform?"),
+    ("config.unknown_name", "reels.toml: unknown name {}, it can be platform, quality"),
+    (
+        "config.secret",
+        "reels.toml: a secret does not belong here, move {} to an environment variable, such as REELS_SERVICE_TOKEN",
+    ),
+    ("config.wrong_value", "reels.toml: output cannot start with {}, write ~/ for your user folder or the whole path"),
+    (
+        "config.output_folder",
+        "reels.toml: output puts the results of {} between its own files, choose another folder",
+    ),
+    (
+        "config.output_taken",
+        "the results folder D:/films/offer belongs to {}, not to D:/school/offer: "
+        "rename one of the two project folders, or choose another output in reels.toml",
+    ),
     ("film.color", "film.json: scenes item 1: invalid color: {}"),
     ("film.color", "film.json: scenes item 1: clip: invalid fill_end_color: {}"),
     ("clip.setting", "film.json: scenes item 1: clip: unknown fill '{}', use one of: blur, color, gradient, image"),
@@ -371,6 +389,28 @@ class RealMessagesTests(unittest.TestCase):
         )
         touch(PROJECT / "data" / "reel.json", '{"slug": "żółw"}'.encode("cp1250"))
         self.assertEqual(self.codes("check", PROJECT), ["json.encoding"])
+
+    def test_defaults(self) -> None:
+        for text, codes in (
+            ("platform = tiktok", ["config.syntax"]),
+            ("platfrom = 'tiktok'", ["config.unknown_name"]),
+            ("other = 1", ["config.unknown_name"]),
+            ("api_key = 'x'", ["config.secret"]),
+            ("platform = 'vimeo'\nquality = 'best'", ["name.unknown", "name.unknown"]),
+            ("workers = 0\nlanguage = 1\noutput = 1\nquality = 1", ["config.wrong_value"] * 4),
+            ("output = '~nobody-here/films'", ["config.wrong_value"]),
+        ):
+            with self.subTest(text):
+                touch(Path("reels.toml"), text.encode())
+                self.assertEqual(self.codes("config"), codes)
+        touch(Path("reels.toml"), "language = 'żółw'".encode("cp1250"))
+        self.assertEqual(self.codes("config"), ["config.syntax"])
+        touch(Path("reels.toml"), b"output = '.'")
+        self.assertEqual(self.codes("config", PROJECT), ["config.output_folder"])
+        touch(Path("reels.toml"), b"output = 'films'")
+        touch(Path("shop/film/data/reel.json"))
+        claim(Path("films") / PROJECT.name, Path("shop/film"))
+        self.assertEqual(self.codes("versions", PROJECT), ["config.output_taken"])
 
     def test_margins(self) -> None:
         wide = {"name": "wide", "x": 100, "width": 900}

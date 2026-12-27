@@ -59,7 +59,6 @@ def default_config(slug: str, content: str = AUTO, platform: str = "all") -> dic
         "platform": platform,
         "resolution": AUTO,
         "fps": AUTO,
-        "quality": "standard",
         "duration_s": 30,
         "elements": [],
         "lines": [],

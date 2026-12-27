@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from reelskit.delivery.profiles import PLATFORMS, VERTICAL, Platform, Ratio, ratio_of
-from reelskit.delivery.settings import own_ratio, read_json
+from reelskit.delivery.settings import default_for, own_ratio, read_json
 from reelskit.delivery.timing import first_frame
 from reelskit.film.clip_fill import Fill
 from reelskit.film.layout import Position, TextBlock, grown, place_problem, placed, require_known
@@ -347,5 +347,5 @@ def load_spec(path: Path, ratio: Ratio | None = None, *, platform: Platform | No
     command reports it anyway.
     """
     config = read_json(path.with_name("reel.json"))
-    platform = platform or PLATFORMS.get(str(config.get("platform")), PLATFORMS["all"])
+    platform = platform or PLATFORMS.get(default_for(config, "platform").value, PLATFORMS["all"])
     return FilmSpec.from_dict(theme.apply(read_object(path), Path.cwd()), platform, ratio or own_ratio(config))

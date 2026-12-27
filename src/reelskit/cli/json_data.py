@@ -7,7 +7,7 @@ from pathlib import Path
 
 from reelskit.delivery.advice import Advice
 from reelskit.delivery.profiles import PLATFORMS, Ratio, Size
-from reelskit.delivery.settings import Settings, engine_file, read_json
+from reelskit.delivery.settings import Settings, default_for, engine_file, read_json
 from reelskit.schema import SpecError
 from reelskit.sound.target import LoudnessTarget
 
@@ -26,6 +26,7 @@ def render_settings(settings: Settings) -> dict[str, object]:
         "size_source": settings.size_source,
         "ratio": settings.ratio.name,
         "quality": settings.quality.name,
+        "quality_source": settings.quality_source,
         "platform": settings.platform.name,
     }
 
@@ -41,9 +42,9 @@ def loudness_target(target: LoudnessTarget | None) -> dict[str, object]:
     return {"target_lufs": target.lufs, "target_source": target.source, "tolerance_lu": target.tolerance_lu}
 
 
-def _safe_area(platform: object, ratio: Ratio) -> dict[str, int] | None:
+def _safe_area(platform: str, ratio: Ratio) -> dict[str, int] | None:
     """Return the edges, in layout pixels, between which a project of this platform keeps its elements."""
-    known = PLATFORMS.get(str(platform))
+    known = PLATFORMS.get(platform)
     if known is None:
         return None
     zones = known.zones_for(ratio)
@@ -72,7 +73,8 @@ def checked_project(
         config = read_json(project / "data" / "reel.json")
     except SpecError:
         config = {}
-    areas = {ratio.name: _safe_area(config.get("platform", "all"), ratio) for ratio in ratios}
+    platform = default_for(config, "platform").value
+    areas = {ratio.name: _safe_area(platform, ratio) for ratio in ratios}
     return {
         "project": project,
         "problems": len(problems),
@@ -82,5 +84,5 @@ def checked_project(
         "safe_area": areas[ratios[0].name],
         "ratios": areas,
         **loudness_target(target),
-        "platforms": _platforms(config.get("platform", "all")),
+        "platforms": _platforms(platform),
     }

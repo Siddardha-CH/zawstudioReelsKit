@@ -14,7 +14,6 @@ from reelskit.cli.arguments import Commands
 from reelskit.cli.export_plan import Picture, Target
 from reelskit.cli.export_results import CHECKS, FILM, LOUDNESS, Result
 from reelskit.cli.platform_label import concerns
-from reelskit.delivery.freshness import RESULTS
 from reelskit.delivery.output import replacing
 from reelskit.delivery.platform_limits import film_conflicts, listed
 from reelskit.delivery.profiles import PLATFORMS
@@ -22,6 +21,7 @@ from reelskit.delivery.resize import resize
 from reelskit.delivery.runner import require_ffmpeg
 from reelskit.project import versions
 from reelskit.project.config import film_length
+from reelskit.project.results import results_place
 from reelskit.sound.target import LoudnessTarget
 
 RENDERED, COPIED, ENCODED = "rendered", "copied", "encoded again"
@@ -171,7 +171,7 @@ def _export(args: argparse.Namespace) -> int:
     export.make_all(export_plan.pictures(path, found), sources)
     results = list(export.results.values())
     export_results.show(results)
-    return export_results.report(results, project / RESULTS)
+    return export_results.report(results, results_place(project))
 
 
 def register(commands: Commands) -> None:

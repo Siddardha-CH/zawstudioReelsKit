@@ -12,6 +12,7 @@ from reelskit.delivery.settings import Choice, resolve
 from reelskit.film import cuts
 from reelskit.film.spec import FilmSpec, load_spec
 from reelskit.project import beats
+from reelskit.shell import quoted
 from reelskit.standards import SNAP_LIMIT_S
 
 
@@ -29,7 +30,7 @@ def _saved_beats(project_dir: Path) -> tuple[float, ...]:
     content, music = beats.load(project_dir), beats.film_music(project_dir)
     if music is None:
         return content.beats
-    advice = f"run `reels beats {project_dir}` to use the music of the film"
+    advice = f"run `reels beats {quoted(project_dir)}` to use the music of the film"
     if content.file != music.file:
         console.warning(f"{beats.FILE_NAME} is made from {content.file}, but the film plays {music.file}: {advice}")
     elif content.start_s not in (None, music.start_s):

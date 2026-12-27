@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import argparse
-import os
 import shutil
 import sys
 from pathlib import Path
@@ -13,13 +12,10 @@ from reelskit.delivery.file_type import require_type
 from reelskit.delivery.footage import Clip, UnusableClipError, probe
 from reelskit.delivery.freshness import changed_input
 from reelskit.project import notes
+from reelskit.project.results import claim_results, project_name, results_folder
 from reelskit.project.review import collect, film_id, length_note
+from reelskit.shell import quoted
 from reelskit.standards import MAX_DURATION_S, REVIEW_PAGE_MEGABYTES
-
-
-def _name(project: Path) -> str:
-    """Name the project after its folder, also when the path is ``.``."""
-    return os.path.basename(os.path.abspath(project))
 
 
 def _require_project(project: Path) -> None:
@@ -49,15 +45,14 @@ def _warn_about_film(project: Path, film: Path, clip: Clip) -> None:
 def _review(args: argparse.Namespace) -> int:
     project: Path = args.project_dir
     _require_project(project)
-    name, shape = _name(project), ratio.chosen(args)
+    name, shape = project_name(project), ratio.chosen(args)
     usual = ratio.named(project, name, shape)
-    film: Path = args.film or project / "out" / f"{usual}.mp4"
+    film: Path = args.film or results_folder(project) / f"{usual}.mp4"
     if not film.is_file():
-        advice = (
-            f"run `reels render {project}{ratio.as_option(project, shape)}` first or name a finished film with --film"
-        )
+        render = f"`reels render {quoted(project)}{ratio.as_option(project, shape)}`"
+        advice = f"run {render} first or name a finished film with --film"
         raise FileNotFoundError(f"there is no film to review at {film}: {advice}")
-    out: Path = args.out or project / "out" / f"{usual}.review.html"
+    out: Path = args.out or claim_results(project) / f"{usual}.review.html"
     require_type(out, ".html")
     clip = _probe(film)
     _warn_about_film(project, film, clip)
@@ -71,15 +66,16 @@ def _review(args: argparse.Namespace) -> int:
         console.warning(f"the page is larger than {REVIEW_PAGE_MEGABYTES} MB, some mailboxes will refuse it")
     console.provide(film=film, file_size_mb=megabytes, width=width, height=height)
     console.success(f"saved the review page, {megabytes:.1f} MB, film {width} x {height}: {out}")
-    console.show(f"Send the file yourself. Notes that come back are read with `reels notes {project} FILE`.")
+    console.show(f"Send the file yourself. Notes that come back are read with `reels notes {quoted(project)} FILE`.")
     return 0
 
 
 def _choose_notes(project: Path, name: str) -> Path:
-    found = notes.saved_files(project / "out", name)
+    folder = results_folder(project)
+    found = notes.saved_files(folder, name)
     if not found:
-        advice = f"save the file you got back there, or name it: `reels notes {project} FILE`"
-        raise FileNotFoundError(f"no notes in {project / 'out'}: {advice}")
+        advice = f"save the file you got back there, or name it: `reels notes {quoted(project)} FILE`"
+        raise FileNotFoundError(f"no notes in {folder}: {advice}")
     if len(found) > 1:
         newest = notes.brief(found[0].name)
         print(f"Note: {len(found)} files with notes in {found[0].parent}, this is the newest: {newest}")
@@ -110,7 +106,7 @@ def _values(found: notes.Notes) -> list[dict[str, object]]:
 def _notes(args: argparse.Namespace) -> int:
     project: Path = args.project_dir
     _require_project(project)
-    name = _name(project)
+    name = project_name(project)
     path: Path = args.file or _choose_notes(project, name)
     found = notes.load(path)
     _warn_about_notes(found, project, name)

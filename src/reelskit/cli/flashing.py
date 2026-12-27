@@ -2,12 +2,12 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
-import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from reelskit.cli import console
 from reelskit.cli.arguments import Commands
+from reelskit.cli.checks import find_film
 from reelskit.motion.render import packages_fix
 from reelskit.standards import MAX_FLASHES_PER_S
 
@@ -23,16 +23,6 @@ NOTE = (
 def _require_numpy() -> None:
     if importlib.util.find_spec("numpy") is None:
         raise RuntimeError(f"missing packages: numpy. Run: {packages_fix()}")
-
-
-def _finished_film(path: Path) -> Path:
-    """Return the film itself, or the full render of a project folder."""
-    if not path.is_dir():
-        return path
-    film = path / "out" / f"{os.path.basename(os.path.abspath(path))}.mp4"
-    if not film.is_file():
-        raise FileNotFoundError(f"there is no {film}, render the project first or give the path of a film")
-    return film
 
 
 def _describe(film: Path, part: Flashing) -> str:
@@ -90,7 +80,7 @@ def _soften(check: Check, *, agreed: bool) -> int:
 def _flashing(args: argparse.Namespace) -> int:
     if args.yes and not args.soften:
         raise ValueError("--yes works only with --soften")
-    film = _finished_film(args.film)
+    film = find_film(args.film)
     _require_numpy()
     from reelskit.delivery import flashing
 
