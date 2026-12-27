@@ -10,7 +10,6 @@ from reelskit.delivery.profiles import PLATFORMS, Ratio, Size
 from reelskit.delivery.settings import Settings, engine_file, read_json
 from reelskit.schema import SpecError
 from reelskit.sound.target import LoudnessTarget
-from reelskit.standards import SAFE_MARGIN
 
 REEL_FIELDS = ("content", "platform", "fps", "resolution", "quality", "duration_s", "target_lufs")
 
@@ -48,8 +47,14 @@ def _safe_area(platform: object, ratio: Ratio) -> dict[str, int] | None:
     if known is None:
         return None
     zones = known.zones_for(ratio)
-    right, bottom = ratio.width - SAFE_MARGIN, ratio.height - zones.bottom
-    return {"left": SAFE_MARGIN, "right": right, "top": zones.top, "bottom": bottom}
+    right, bottom = ratio.width - zones.right, ratio.height - zones.bottom
+    return {"left": zones.left, "right": right, "top": zones.top, "bottom": bottom}
+
+
+def _platforms(platform: object) -> tuple[str, ...]:
+    """Name the platforms that the check stands for. A wrong name stands for none."""
+    known = PLATFORMS.get(str(platform))
+    return () if known is None else known.covers or (known.name,)
 
 
 def checked_project(
@@ -77,4 +82,5 @@ def checked_project(
         "safe_area": areas[ratios[0].name],
         "ratios": areas,
         **loudness_target(target),
+        "platforms": _platforms(config.get("platform", "all")),
     }

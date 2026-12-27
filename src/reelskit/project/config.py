@@ -6,7 +6,8 @@ from typing import Any
 
 from reelskit.delivery import cut_freshness, cut_sources, settings
 from reelskit.delivery.picture_check import Part
-from reelskit.delivery.profiles import AUTO, Ratio
+from reelskit.delivery.platform_limits import film_conflicts
+from reelskit.delivery.profiles import AUTO, Platform, Ratio
 from reelskit.film import spec as film
 from reelskit.film.captions import covered_captions
 from reelskit.film.clips import clip_notes
@@ -81,22 +82,25 @@ def validate_config(config: dict[str, Any]) -> list[str]:
 
 def margin_problems(config: dict[str, Any]) -> list[str]:
     elements, ratio = build(ReelConfig, config, "reel.json").elements, settings.own_ratio(config)
-    return violations(elements, ratio=ratio) + covered(elements, settings.target_platform(config), ratio)
+    platform = settings.target_platform(config)
+    return violations(elements, ratio=ratio, platform=platform) + covered(elements, platform, ratio)
 
 
 def _motion_problems(path: Path, ratio: Ratio) -> list[str]:
     return motion.problems(motion.load_spec(path, ratio), Path.cwd())
 
 
-def _covered_captions(spec: film.FilmSpec, config: dict[str, Any]) -> list[str]:
-    """Compare captions with the interface of the platform. Wrong settings in ``reel.json`` have their own message."""
-    return [] if settings.problems(config) else covered_captions(spec, Path.cwd(), settings.target_platform(config))
+def _target_platform(project_dir: Path) -> Platform | None:
+    """Return the platform of a project. Wrong settings in ``reel.json`` have their own message."""
+    config = settings.read_json(project_dir / "data" / "reel.json")
+    return None if settings.problems(config) else settings.target_platform(config)
 
 
 def _film_problems(path: Path, ratio: Ratio) -> list[str]:
     spec = film.load_spec(path, ratio)
-    problems = validate_film(spec, Path.cwd())
-    problems += _covered_captions(spec, settings.read_json(path.with_name("reel.json")))
+    platform = _target_platform(path.parents[1])
+    problems = validate_film(spec, Path.cwd(), platform)
+    problems += covered_captions(spec, Path.cwd(), platform) if platform else []
     try:
         get_provider(spec.provider)
     except ValueError as error:
@@ -209,6 +213,14 @@ def _unused_loudness(project_dir: Path) -> list[str]:
     return [f'reel.json: loudness_lufs has no effect, write "target_lufs": {lufs:g} instead of it']
 
 
+def _platform_notes(project_dir: Path, ratio: Ratio | None) -> list[str]:
+    platform = _target_platform(project_dir)
+    if platform is None:
+        return []
+    shape = ratio or settings.own_ratio(settings.read_json(project_dir / "data" / "reel.json"))
+    return film_conflicts(platform, shape, film_length(project_dir))
+
+
 def warnings(project_dir: Path, ratio: Ratio | None = None) -> list[str]:
     """Return what a person should look at in a project without problems. It does not stop a render."""
     texts, path = (project_dir / "data" / name for name in (captions.FILE_NAME, "film.json"))
@@ -221,7 +233,7 @@ def warnings(project_dir: Path, ratio: Ratio | None = None) -> list[str]:
     notes += _unused_loudness(project_dir) + _film_file_notes(project_dir) + theme.notes(project_dir, Path.cwd())
     if spec:
         notes += [f"film.json: {note}" for note in _film_notes(spec)]
-    return notes + length_notes(project_dir, _written_fps(project_dir))
+    return notes + length_notes(project_dir, _written_fps(project_dir)) + _platform_notes(project_dir, ratio)
 
 
 def check_project(project_dir: Path, ratio: Ratio | None = None) -> list[str]:

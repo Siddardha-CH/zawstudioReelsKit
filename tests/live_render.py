@@ -53,7 +53,7 @@ from reelskit.delivery.cut_freshness import list_mark
 from reelskit.delivery.encoding import video_arguments, video_filter
 from reelskit.delivery.picture_check import unexpected_parts
 from reelskit.delivery.preview_image import FORMATS, Request, Source, encode, plan
-from reelskit.delivery.profiles import PLATFORMS, QUALITIES, SIZES
+from reelskit.delivery.profiles import PLATFORMS, QUALITIES, SIZES, VERTICAL
 from reelskit.delivery.recording import file_tags
 from reelskit.delivery.timing import Span
 from reelskit.film import ffmpeg, libplacebo, stabilize
@@ -1211,17 +1211,20 @@ class TextFilmTests(PaletteTestCase):
 
     def test_sheet_with_shaded_zones_needs_only_ffmpeg(self) -> None:
         self.write("work/projects/text/data/film.json", self.film)
-        self.write("work/projects/text/data/reel.json", {"platform": "tiktok"})
         command = ("frames", self.project, "--zones", "--at", "0")
-        result = run(sys.executable, "-c", ONLY_FFMPEG, *command, cwd=self.root)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        picture = raw_picture(self.project / "out/frames.png", 0, (360, 640), "360:640:0:0")
-        column, row = picture[180::360], picture[320 * 360 : 321 * 360]
-        covered = PLATFORMS["tiktok"].zones
-        top, bottom, side = covered.top // 3, 640 - covered.bottom // 3, 130 // 3
-        clear = picture[320 * 360 + 180]
-        self.assertGreater(min(column[: top - 1] + column[bottom + 1 :] + row[: side - 1]), clear + 10)
-        self.assertLess(max(column[top + 1 : bottom - 1] + row[side + 1 : -side - 1]), clear + 2)
+        for platform in ("tiktok", "pinterest"):
+            self.write("work/projects/text/data/reel.json", {"platform": platform})
+            result = run(sys.executable, "-c", ONLY_FFMPEG, *command, cwd=self.root)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            picture = raw_picture(self.project / "out/frames.png", 0, (360, 640), "360:640:0:0")
+            column, row = picture[180::360], picture[320 * 360 : 321 * 360]
+            zones = PLATFORMS[platform].zones_for(VERTICAL)
+            top, bottom, left, right = zones.top // 3, 640 - zones.bottom // 3, zones.left // 3, 360 - zones.right // 3
+            clear = picture[320 * 360 + 180]
+            shaded = column[: top - 1] + column[bottom + 1 :] + row[: left - 1] + row[right + 1 :]
+            with self.subTest(platform):
+                self.assertGreater(min(shaded), clear + 10)
+                self.assertLess(max(column[top + 1 : bottom - 1] + row[left + 1 : right - 1]), clear + 2)
 
     def test_preview_images_keep_the_brand_colors(self) -> None:
         self.write_palette_film()
@@ -2169,6 +2172,12 @@ class MotionFilmTests(LiveTestCase):
         self.reels("render", self.project, "--ratio", "16:9", *options)
         picture = probe(self.project / "out/motion.16x9.preview.mp4")["video"]
         self.assertEqual((picture["width"], picture["height"], picture["nb_frames"]), (1280, 720, "6"))
+
+    def test_new_project_fits_the_platform_that_covers_most(self) -> None:
+        reel = self.project / "data/reel.json"
+        settings = json.loads(reel.read_text(encoding="utf-8")) | {"platform": "pinterest"}
+        reel.write_text(json.dumps(settings), encoding="utf-8")
+        self.assertNotIn("[WARN]", self.reels("check", self.project, "--deep"))
 
     def test_page_knows_its_shape(self) -> None:
         script = self.project / "film/film.js"

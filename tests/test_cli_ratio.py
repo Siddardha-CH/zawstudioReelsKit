@@ -8,7 +8,7 @@ from typing import Any
 from unittest import mock
 
 from reelskit.cli.app import main
-from reelskit.delivery.profiles import RATIOS, Size
+from reelskit.delivery.profiles import RATIOS, Size, Zones
 from reelskit.motion.render import Inspection
 from reelskit.motion.safe_area import Moment, TextBox
 from reelskit.motion.spec import MotionSpec
@@ -128,7 +128,7 @@ class DeepCheckTests(RatioCase):
         survey = mock.patch("reelskit.cli.safe_area.survey", side_effect=lambda _, __, inspect: inspect(None))
         self.survey = self.enterContext(survey)
 
-    def look(self, spec: MotionSpec, _: object) -> list[Moment]:
+    def look(self, spec: MotionSpec, _: object, zones: Zones) -> list[Moment]:
         inside = (130, 300, 900, 600)
         place = self.places.get(spec.ratio.name, inside)
         boxes = () if place is None else (TextBox("/0", "Order today", *place),)

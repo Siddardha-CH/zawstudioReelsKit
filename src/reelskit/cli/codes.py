@@ -143,11 +143,17 @@ CATALOGUE = (
     ("setting.motion_blur", rf"^{_FILE}(samples must be 1 or more|shutter must be from 0 to 1)$"),
     (
         "margin.left",
-        r": left edge at \S+ px, minimum is \d+ px(, put a line break in its text or use a smaller size)?$",
+        (
+            r": left edge at \S+ px, ([\w ]+ covers? everything left of|minimum is) \d+ px"
+            r"(, put a line break in its text or use a smaller size)?$"
+        ),
     ),
     (
         "margin.right",
-        r": right edge at \S+ px, maximum is \d+ px(, put a line break in its text or use a smaller size)?$",
+        (
+            r": right edge at \S+ px, ([\w ]+ covers? everything right of|maximum is) \d+ px"
+            r"(, put a line break in its text or use a smaller size)?$"
+        ),
     ),
     (
         "margin.top",
@@ -376,6 +382,11 @@ CATALOGUE = (
     ("recommend.choose", r"^To choose yourself: "),
     ("platform.width", r"^\w+ is \d+ px wide, the limit for "),
     ("platform.bitrate", r"^\w+ peaks at \d+ Mbps, the limit for "),
+    ("platform.length", r"^the film is \S+ s long, (\w+ needs at least|the limit for \w+ is) "),
+    ("platform.ratio", r"^the film is \d+:\d+, \w+ asks for "),
+    ("platform.shared", r"^the platform \w+ stands for "),
+    ("platform.no_zones", r"^\w+ publishes no covered zones, "),
+    ("platform.outdated", r"^the limits of the platform \w+ were read on "),
     ("output.folder", r"^cannot save to .+, it is a folder: "),
     ("output.file_type", r"^(--out must end with [^'\n]+, not '.*'|cannot save a cover as '.*', choose a .+ file)$"),
     ("output.locked", r"^cannot (replace|save|remove) .+: close the program that has it open.*$"),

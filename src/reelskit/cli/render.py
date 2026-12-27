@@ -10,7 +10,7 @@ from functools import partial
 from pathlib import Path
 
 from reelskit import progress
-from reelskit.cli import checks, console, json_data, ratio, safe_area, stems, versions
+from reelskit.cli import checks, console, json_data, platforms, ratio, safe_area, stems, versions
 from reelskit.cli.arguments import Commands, positive
 from reelskit.cli.loop import check_after_render
 from reelskit.cli.loudness import (
@@ -25,8 +25,9 @@ from reelskit.delivery import cut_freshness
 from reelskit.delivery.file_type import require_type
 from reelskit.delivery.output import require_unused
 from reelskit.delivery.picture_check import FROZEN, Part, unexpected_parts
+from reelskit.delivery.platform_limits import film_conflicts
 from reelskit.delivery.profiles import QUALITIES, SIZES, Platform
-from reelskit.delivery.settings import Choice, Settings, read_json, resolve
+from reelskit.delivery.settings import Choice, Settings, read_json, resolve, target_platform
 from reelskit.delivery.timing import Span, choose_span, frame_at, require_moment
 from reelskit.film import sheet
 from reelskit.film import spec as film
@@ -40,7 +41,7 @@ from reelskit.integrations.events import Event, EventLog
 from reelskit.motion import render as motion_render
 from reelskit.motion import spec as motion
 from reelskit.project import workspace
-from reelskit.project.config import length_notes
+from reelskit.project.config import film_length, length_notes
 from reelskit.project.loudness_target import after_volume, loudness_target, with_target
 from reelskit.project.scaffold import path_from_run_folder
 from reelskit.sound.target import LoudnessTarget
@@ -239,6 +240,8 @@ def _render_film(args: argparse.Namespace, path: Path, out: Path, settings: Sett
     provider = require_provider(spec.provider)
     span = choose_span(args.start, args.end, spec.duration_s, spec.fps) if _is_preview(args) else None
     _warn_about_length(args.project_dir, spec.fps)
+    if span is None:
+        checks.warn_about_platform(spec, settings.platform)
 
     def job() -> Path:
         _report_voice(spec, root)
@@ -288,7 +291,9 @@ def _render(args: argparse.Namespace) -> int:
         console.warning(problem)
     console.provide(project=project, film_file=path)
     console.show(f"Settings: {settings}", settings=json_data.render_settings(settings))
-    for conflict in settings.platform.conflicts(settings.size):
+    length = None if _is_preview(args) else film_length(project)
+    conflicts = film_conflicts(settings.platform, settings.ratio, length)
+    for conflict in settings.platform.conflicts(settings.size) + conflicts:
         print(f"Note: {conflict}.")
     engine = _render_motion if path.name == "motion.json" else _render_film
     loudness = versions.run_engine(engine, _project_name(args), args, path, out, settings)
@@ -324,6 +329,7 @@ def _film_sheet(args: argparse.Namespace, path: Path, out: Path) -> list[float]:
     spec = replace(film.load_spec(path, settings.ratio), fps=settings.fps)
     chosen = [frame_at(second, spec.duration_s, spec.fps).first for second in args.at or ()]
     checks.require_renderable(spec)
+    checks.warn_about_platform(spec, settings.platform)
     frames = chosen or sheet.review_frames(spec, REVIEW_FRAMES)
     zones = settings.platform.zones_for(settings.ratio) if args.zones else None
     sheet.contact_sheet(spec, Path.cwd(), frames, out, zones)
@@ -337,6 +343,8 @@ def _frames(args: argparse.Namespace) -> int:
     out: Path = args.out or args.project_dir / "out" / f"{name}.png"
     require_type(out, ".png")
     draw = _motion_sheet if path.name == "motion.json" else _film_sheet
+    if args.zones:
+        platforms.explain(target_platform(read_json(path.with_name("reel.json"))))
     times = draw(args, path, out)
     console.provide(times_s=times)
     console.success(f"saved a sheet of {len(times)} frames: {out}")

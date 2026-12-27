@@ -46,6 +46,10 @@ def problems(show: Show, platform: Platform = EVERYWHERE, ratio: Ratio = VERTICA
     return safe_area.problems(safe_area.texts_outside(every_moment(show), platform, ratio))
 
 
+def look(camera: mock.Mock, duration: float = 3, platform: Platform = EVERYWHERE) -> list[Moment]:
+    return safe_area.look(MotionSpec("page.html", duration), camera, platform.zones_for(VERTICAL))
+
+
 def film_page(show: Show, unread: bool = False) -> mock.Mock:
     """Return a camera whose page answers like the script."""
     camera = mock.Mock()
@@ -113,6 +117,13 @@ class SideTests(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(len(problems(always(top=270), PLATFORMS[name])), count)
 
+    def test_buttons_at_the_right_side_come_from_the_platform(self) -> None:
+        for name, limit in (("snapchat", 918), ("pinterest", 885)):
+            with self.subTest(name):
+                found = problems(always(right=940), PLATFORMS[name])
+                self.assertIn(f"its right edge is at 940 px, the limit is {limit} px", found[0])
+        self.assertEqual(problems(always(right=940)), [])
+
     def test_limits_belong_to_the_shape_of_the_film(self) -> None:
         wide = always(left=130, top=130, right=1790, bottom=950)
         self.assertEqual(problems(wide, ratio=RATIOS["16:9"]), [])
@@ -172,7 +183,7 @@ class MessageTests(unittest.TestCase):
 class LookTests(unittest.TestCase):
     def test_good_film_is_read_once_per_time_limit(self) -> None:
         camera = film_page(always())
-        moments = safe_area.look(MotionSpec("page.html", 3.05), camera)
+        moments = look(camera, 3.05)
         times = [moment.time for moment in moments]
         self.assertEqual((times[:3], times[-1], len(times)), ([0, 0.1, 0.2], 3, 31))
         self.assertEqual(reading_times(camera), [0, 0.5, 1, 1.5, 2, 2.5, 3])
@@ -189,7 +200,7 @@ class LookTests(unittest.TestCase):
             (0, 0.3, [0.1, 0.2, 0.3]),
         ):
             camera = film_page(between(start, end, left=20))
-            safe_area.look(MotionSpec("page.html", 3), camera)
+            look(camera)
             with self.subTest(start=start, end=end):
                 extra = [time for time in reading_times(camera) if time not in {0, 0.5, 1, 1.5, 2, 2.5}]
                 self.assertEqual(extra, expected)
@@ -207,23 +218,23 @@ class LookTests(unittest.TestCase):
             def show(time: float, places: dict[tuple[str, float], float] = places) -> list[TextBox]:
                 return [text_box(element, text=element, left=places[element, time]) for element in ("/0", "/1", "/2")]
 
-            moments = safe_area.look(MotionSpec("page.html", 3), film_page(show))
+            moments = look(film_page(show))
             with self.subTest(film=film):
                 self.assertEqual(
                     safe_area.problems(safe_area.texts_outside(moments, EVERYWHERE, VERTICAL)), problems(show)
                 )
 
-    def test_readings_fit_every_platform(self) -> None:
-        for name, platform in PLATFORMS.items():
-            for ratio in RATIOS.values():
-                with self.subTest(name, ratio=ratio.name):
-                    zones, largest = platform.zones_for(ratio), EVERYWHERE.zones_for(ratio)
-                    self.assertLessEqual(zones.top, largest.top)
-                    self.assertLessEqual(zones.bottom, largest.bottom)
+    def test_readings_follow_the_zones_of_the_platform(self) -> None:
+        show = between(0.6, 1.3, right=940)
+        for name, count in (("all", 0), ("snapchat", 1), ("pinterest", 1)):
+            with self.subTest(name):
+                platform = PLATFORMS[name]
+                found = safe_area.texts_outside(look(film_page(show), platform=platform), platform, VERTICAL)
+                self.assertEqual(len(found), count)
 
     def test_part_of_the_page_without_an_answer_is_passed_on(self) -> None:
         for unread in (False, True):
-            moments = safe_area.look(MotionSpec("page.html", 3), film_page(always(), unread))
+            moments = look(film_page(always(), unread))
             with self.subTest(unread=unread):
                 self.assertEqual(any(moment.unread for moment in moments), unread)
 

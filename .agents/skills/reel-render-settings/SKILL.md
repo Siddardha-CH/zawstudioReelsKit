@@ -12,7 +12,8 @@ Goal: settings that fit the film, with a reason the user understands. The user h
 
 ## Steps
 
-1. Set `content` and `platform` in `data/reel.json`. `reels profiles` lists the choices.
+1. Set `content` and `platform` in `data/reel.json`. `reels profiles` lists the choices and the limits of every platform. `all` means only
+   Instagram, TikTok and YouTube, so name any other platform.
 2. Copy the footage to `video/` first, because the recommendation measures it.
 3. Run `reels recommend work/projects/<slug>` and tell the user the result, the reason and every note.
 4. Preview with `reels render work/projects/<slug> --quality draft --out work/projects/<slug>/out/draft.mp4`.
@@ -44,4 +45,5 @@ Goal: settings that fit the film, with a reason the user understands. The user h
 | 60 fps film looks choppy | the recording repeats frames; `reels recommend` names the clip |
 | footage looks soft | a landscape clip was enlarged; show it in a frame instead of full screen, in `film.json` with `"fit": "contain"` and `"fill": "blur"` |
 | `[WARN]` names a clip | the file cannot be read and did not count; copy it again and repeat `reels recommend` |
+| `[WARN]` says that the limits were read long ago | update the kit, or read the sources that `reels profiles` names; never guess a limit |
 | 3D looks soft in 4K | the page does not call `renderer.setPixelRatio(devicePixelRatio)` |

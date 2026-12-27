@@ -5,7 +5,7 @@ from dataclasses import dataclass, replace
 from itertools import combinations, product
 from pathlib import Path
 
-from reelskit.delivery.profiles import RATIOS, Ratio
+from reelskit.delivery.profiles import RATIOS, Platform, Ratio
 from reelskit.film.captions import caption_blocks, caption_problems
 from reelskit.film.clips import clip_problems
 from reelskit.film.font import Font, FontError, describe, load_font, readable_font
@@ -165,8 +165,11 @@ def _range_problems(block: Scene, ratio: Ratio) -> list[str]:
     return problems
 
 
-def validate_film(spec: FilmSpec, root: Path) -> list[str]:
-    """Return every rule the spec breaks. An empty list means it can be rendered."""
+def validate_film(spec: FilmSpec, root: Path, platform: Platform | None = None) -> list[str]:
+    """Return every rule the spec breaks. An empty list means it can be rendered.
+
+    With a ``platform`` the buttons that it draws at a side of the frame count too.
+    """
     problems = _shared_problems(spec)
     if spec.composition is not None:
         return problems + _composition_problems(spec, root / spec.composition)
@@ -181,7 +184,8 @@ def validate_film(spec: FilmSpec, root: Path) -> list[str]:
         if _has_valid_size(block):
             width = max(line_widths(block, fonts[block.font or spec.font]))
             elements.append(Element(name=name, x=block.left(width, spec.ratio.width), width=width))
-    return problems + violations(elements, ratio=spec.ratio) + caption_problems(spec, root)
+    problems += violations(elements, ratio=spec.ratio, platform=platform)
+    return problems + caption_problems(spec, root, platform)
 
 
 @dataclass(frozen=True, slots=True)

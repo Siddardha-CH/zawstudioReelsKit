@@ -163,9 +163,8 @@ def place_problem(block: TextBlock, platform: Platform, ratio: Ratio = VERTICAL)
     free = free_height(platform, ratio)
     if block.place is None or block.height <= free:
         return None
-    app = "the apps leave" if platform.name == "all" else f"{platform.name} leaves"
     advice = "use fewer lines, a smaller size or y instead of place"
-    return f"the text is {block.height} px high, but {app} only {free} px uncovered, {advice}"
+    return f"the text is {block.height} px high, but {platform.does('leave')} only {free} px uncovered, {advice}"
 
 
 def placed[Block: TextBlock](block: Block, platform: Platform, ratio: Ratio = VERTICAL) -> Block:

@@ -3,7 +3,9 @@ from __future__ import annotations
 from pathlib import Path
 
 from reelskit.cli import console
+from reelskit.delivery.profiles import Platform
 from reelskit.delivery.settings import engine_file
+from reelskit.film.captions import covered_captions
 from reelskit.film.spec import FilmSpec
 from reelskit.film.validation import validate_film
 from reelskit.motion import spec as motion
@@ -25,6 +27,13 @@ def require_renderable(spec: motion.MotionSpec | FilmSpec) -> None:
         raise SpecError(problems)
     if isinstance(spec, motion.MotionSpec):
         name_access(spec)
+
+
+def warn_about_platform(spec: FilmSpec, platform: Platform) -> None:
+    """Name the texts of a film that the buttons of its platform cover. It is drawn anyway, as it may be meant so."""
+    root = Path.cwd()
+    for problem in validate_film(spec, root, platform) + covered_captions(spec, root, platform):
+        console.warning(f"film.json: {problem}")
 
 
 def name_access(spec: motion.MotionSpec) -> None:

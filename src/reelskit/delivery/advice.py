@@ -66,6 +66,8 @@ def _crop_name(ratio: Ratio) -> str:
 
 
 def _advise_size(platform: Platform, clips: Sequence[Clip], ratio: Ratio) -> tuple[Size, str]:
+    if platform.best_size:
+        return SIZES[platform.best_size].shaped(ratio), platform.note
     full_hd, ultra_hd = (SIZES[name].shaped(ratio) for name in ("1080p", "4k"))
     sharp = bool(clips) and all(clip.cropped_width(ratio) >= ultra_hd.width for clip in clips)
     if sharp and platform.prefers_4k:
@@ -77,8 +79,7 @@ def _advise_size(platform: Platform, clips: Sequence[Clip], ratio: Ratio) -> tup
     return full_hd, "it is sharp on a phone and every platform accepts it"
 
 
-def _warnings(clips: Sequence[Clip], ratio: Ratio) -> list[str]:
-    needed = SIZES["1080p"].shaped(ratio).width
+def _warnings(clips: Sequence[Clip], ratio: Ratio, needed: int) -> list[str]:
     found: list[str] = []
     for clip in clips:
         if clip.changing_fps is not None:
@@ -100,4 +101,4 @@ def advise(content: Content | None, platform: Platform, clips: Sequence[Clip], r
     """Recommend a frame rate and a size, with reasons, from the content, the platform and the footage."""
     fps, fps_reason = _advise_fps(content, clips)
     size, size_reason = _advise_size(platform, clips, ratio)
-    return Advice(fps, size, fps_reason, size_reason, tuple(_warnings(clips, ratio)))
+    return Advice(fps, size, fps_reason, size_reason, tuple(_warnings(clips, ratio, size.width)))

@@ -8,14 +8,13 @@ from dataclasses import dataclass
 from operator import attrgetter
 from pathlib import Path
 
-from reelskit.delivery.profiles import PLATFORMS, Platform, Ratio
+from reelskit.delivery.profiles import Platform, Ratio, Zones
 from reelskit.motion.camera import Camera
 from reelskit.motion.spec import MotionSpec
 from reelskit.standards import (
     OUTSIDE_LIMIT_S,
     OUTSIDE_STEP_S,
     OUTSIDE_TOLERANCE,
-    SAFE_MARGIN,
     VISIBLE_OPACITY,
 )
 
@@ -70,8 +69,8 @@ _ABSENT = Edge(-math.inf)
 _distance = attrgetter("distance")
 
 
-def look(spec: MotionSpec, camera: Camera) -> list[Moment]:
-    """Read the boxes of all visible texts at moments that are close enough to notice every longer stay outside.
+def look(spec: MotionSpec, camera: Camera, zones: Zones) -> list[Moment]:
+    """Read the boxes of all visible texts at moments that are close enough to notice every longer stay in ``zones``.
 
     Drawing a heavy page takes long, so only one moment per time limit is always read. Every longer stay meets one of
     them. The steps before and after it are read for as long as the same text stays outside. The rest stays empty.
@@ -84,7 +83,7 @@ def look(spec: MotionSpec, camera: Camera) -> list[Moment]:
         if index not in seen:
             answer = camera.ask(times[index], script, VISIBLE_OPACITY)
             seen[index] = Moment(times[index], tuple(TextBox(**box) for box in answer["boxes"]), answer["unread"])
-        return _outside(seen[index], spec.ratio)
+        return _outside(seen[index], zones, spec.ratio)
 
     for start in range(0, len(times), WINDOW):
         before = range(start - 1, max(start - WINDOW, -1), -1)
@@ -98,17 +97,15 @@ def look(spec: MotionSpec, camera: Camera) -> list[Moment]:
     return [seen.get(index, Moment(time, ())) for index, time in enumerate(times)]
 
 
-def _outside(moment: Moment, ratio: Ratio) -> set[str]:
-    """Return the elements that are outside the safe area of at least one platform."""
-    edges = ((box.element, _worst_edge(box, moment.time, PLATFORMS["all"], ratio)) for box in moment.boxes)
+def _outside(moment: Moment, zones: Zones, ratio: Ratio) -> set[str]:
+    edges = ((box.element, _worst_edge(box, moment.time, zones, ratio)) for box in moment.boxes)
     return {element for element, edge in edges if edge.distance > OUTSIDE_TOLERANCE}
 
 
-def _worst_edge(box: TextBox, time: float, platform: Platform, ratio: Ratio) -> Edge:
-    zones = platform.zones_for(ratio)
-    right, bottom = ratio.width - SAFE_MARGIN, ratio.height - zones.bottom
+def _worst_edge(box: TextBox, time: float, zones: Zones, ratio: Ratio) -> Edge:
+    right, bottom = ratio.width - zones.right, ratio.height - zones.bottom
     edges = (
-        Edge(SAFE_MARGIN - box.left, "left", box.left, SAFE_MARGIN, time, box.text),
+        Edge(zones.left - box.left, "left", box.left, zones.left, time, box.text),
         Edge(box.right - right, "right", box.right, right, time, box.text),
         Edge(zones.top - box.top, "top", box.top, zones.top, time, box.text),
         Edge(box.bottom - bottom, "bottom", box.bottom, bottom, time, box.text),
@@ -138,11 +135,12 @@ def _lasting(edges: Sequence[Edge]) -> list[Edge]:
 
 def texts_outside(moments: Sequence[Moment], platform: Platform, ratio: Ratio) -> list[Edge]:
     """Return the worst edge of each text that stays outside the margins or under the interface of the platform."""
+    zones = platform.zones_for(ratio)
     tracks: dict[str, list[Edge]] = {}
     for index, moment in enumerate(moments):
         for box in moment.boxes:
             track = tracks.setdefault(box.element, [_ABSENT] * len(moments))
-            track[index] = _worst_edge(box, moment.time, platform, ratio)
+            track[index] = _worst_edge(box, moment.time, zones, ratio)
     found = [edge for track in tracks.values() for edge in _lasting(track)]
     return sorted(found, key=attrgetter("time"))
 

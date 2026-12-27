@@ -163,7 +163,7 @@ class ConfigTests(unittest.TestCase):
             ("fps", True, "fps must be one of: auto, 24, 25, 30, 50, 60"),
             ("resolution", 1080, "unknown resolution '1080'. Available: auto, 720p, 1080p, 4k"),
             ("content", "opera", f"unknown content 'opera'. Available: auto, {', '.join(CONTENT)}"),
-            ("platform", ["tiktok"], "unknown platform '['tiktok']'. Available: all, instagram, tiktok, youtube"),
+            ("platform", ["tiktok"], f"unknown platform '['tiktok']'. Available: {', '.join(PLATFORMS)}"),
             ("format", 9, "format must be one of: 9:16, 4:5, 1:1, 16:9"),
             ("elements", {}, "elements must be a list"),
             ("loop", "yes", "loop must be true or false"),
@@ -498,11 +498,21 @@ class MarginTests(unittest.TestCase):
                     ],
                 )
 
-    def test_shared_profile_is_as_strict_as_every_platform(self) -> None:
-        shared = PLATFORMS["all"].zones
-        for platform in PLATFORMS.values():
-            self.assertGreaterEqual(shared.top, platform.zones.top)
-            self.assertGreaterEqual(shared.bottom, platform.zones.bottom)
+    def test_buttons_at_a_side_count_for_their_platform(self) -> None:
+        wide = [Element("text", 100, 830)]
+        left = "text: left edge at 100 px, minimum is 130 px"
+        for name, limit in (("snapchat", 918), ("pinterest", 885)):
+            right = f"text: right edge at 930 px, {name} covers everything right of {limit} px"
+            self.assertEqual(violations(wide, platform=PLATFORMS[name]), [left, right])
+        for name in ("all", "instagram", "facebook", "x"):
+            self.assertEqual(violations(wide, platform=PLATFORMS[name]), [left])
+
+    def test_zones_that_a_platform_does_not_publish_belong_to_the_apps(self) -> None:
+        for name, app in (("all", "the apps cover"), ("linkedin", "the apps cover"), ("facebook", "facebook covers")):
+            with self.subTest(name):
+                found = covered([Element("text", 130, 820, 200, 100)], PLATFORMS[name])
+                self.assertEqual(len(found), 1)
+                self.assertIn(f"{app} everything above", found[0])
 
     def test_elements_without_a_height_are_not_checked_vertically(self) -> None:
         self.assertEqual(covered([Element("title", 130, 820)], PLATFORMS["all"]), [])

@@ -54,7 +54,7 @@ class SafeAreaCommandTests(unittest.TestCase):
     def test_deep_check_confirms_a_good_film(self) -> None:
         self.assertEqual(main(["check", str(PROJECT), "--deep"]), 0)
         self.assertIn("\n[OK] no text stays outside the safe area for 0.5 s\n", self.output.getvalue())
-        self.assertNotIn("Note:", self.output.getvalue())
+        self.assertNotIn("Note: the film page", self.output.getvalue())
         self.assertTrue(self.output.getvalue().endswith("[OK] configuration and margins are valid\n"))
 
     def test_deep_check_fails_like_the_margins_of_a_text_film(self) -> None:

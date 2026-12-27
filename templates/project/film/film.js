@@ -8,7 +8,7 @@ function title(stage) {
   const text = el(root, 'h1.title', 'Your title');
   const bar = el(root, 'div.bar');
   const letters = split(text);
-  fit(text, 760);
+  fit(text, 640);
 
   return {
     root,

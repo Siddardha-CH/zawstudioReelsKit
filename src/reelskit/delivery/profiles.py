@@ -3,12 +3,18 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import KW_ONLY, dataclass, replace
+from datetime import date
 from math import ceil
 
 from reelskit.standards import LAYOUT_SIZE, LOUDNESS_TOLERANCE_LU, SAFE_MARGIN
 
 AUTO = "auto"
+PUBLISHED = "published"
+MEASURED = "measured"
+NOT_PUBLISHED = "not published"
+STRICTEST = "strictest of its platforms"
+API_UPLOADS = "for uploads through its API"
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,17 +88,23 @@ class Quality:
 
 @dataclass(frozen=True, slots=True)
 class Zones:
-    """Pixels at the top and bottom of the layout that a platform covers with its own interface."""
+    """Pixels at the edges of the layout that a platform covers with its own interface."""
 
     top: int
     bottom: int
+    left: int = 0
+    right: int = 0
 
 
 @dataclass(frozen=True, slots=True)
 class Platform:
     """Upload limits, covered zones and loudness of a platform. ``None`` means that its documentation names no number.
 
-    ``tolerance_lu`` is how far a finished film may be from the loudness target of its project.
+    Without ``ratios`` the platform takes every shape. ``best_size`` is set when a platform plays another size than
+    1080p. ``covers`` names the platforms that a shared profile stands for. ``limits_for`` names the uploads that the
+    limits are about when other ones can differ. ``zones_basis`` tells where the zones come from, and ``checked`` when a
+    person read the ``sources``. ``tolerance_lu`` is how far a finished film may be from the loudness target of its
+    project.
     """
 
     name: str
@@ -102,21 +114,37 @@ class Platform:
     prefers_4k: bool
     zones: Zones
     note: str
+    _: KW_ONLY
+    checked: date
+    sources: tuple[str, ...]
+    min_s: float | None = None
+    max_s: float | None = None
+    min_fps: int | None = None
+    max_fps: int | None = None
+    ratios: tuple[str, ...] = ()
+    formats: tuple[str, ...] = ("mp4",)
+    best_size: str | None = None
+    zones_basis: str = PUBLISHED
+    covers: tuple[str, ...] = ()
+    limits_for: str = ""
     target_lufs: float | None = None
     tolerance_lu: float = LOUDNESS_TOLERANCE_LU
 
     def zones_for(self, ratio: Ratio) -> Zones:
-        """Return the covered parts of a film of another shape. ``zones`` belongs to a film that fills the phone.
+        """Return the edges that stay free in a film of this shape: the covered part, but at least the safe margin.
 
-        Another film is as wide as the phone and stands in the middle of its height, so the interface reaches less of
-        it. The safe margin stays free on every side.
+        ``zones`` belongs to a film that fills the phone. Another film is as wide as the phone and stands in the middle
+        of its height, so the interface reaches less of its top and bottom.
         """
-        if ratio == VERTICAL:
-            return self.zones
         zoom = ratio.width / VERTICAL.width
         beside = (VERTICAL.height - ratio.height / zoom) / 2
-        top, bottom = (max(SAFE_MARGIN, ceil((zone - beside) * zoom)) for zone in (self.zones.top, self.zones.bottom))
-        return Zones(top, bottom)
+        ends = (self.zones.top - beside, self.zones.bottom - beside)
+        return Zones(*(max(SAFE_MARGIN, ceil(zone * zoom)) for zone in (*ends, self.zones.left, self.zones.right)))
+
+    def does(self, verb: str) -> str:
+        """Start a message about the zones. The ones that no platform published for itself belong to the apps."""
+        shared = self.covers or self.zones_basis == NOT_PUBLISHED
+        return f"the apps {verb}" if shared else f"{self.name} {verb}s"
 
     def conflicts(self, size: Size) -> list[str]:
         """Return the reasons why the platform would refuse this output size."""
@@ -169,11 +197,48 @@ QUALITIES = {
     )
 }
 
+_FIRST_CHECK, _SECOND_CHECK = date(2026, 12, 22), date(2026, 12, 25)
+_META_GUIDES = "https://www.facebook.com/business/ads-guide/update/video"
+
 PLATFORMS = {
     item.name: item
     for item in (
-        Platform("all", 1920, 25, 300, False, Zones(288, 672), "Instagram rejects files wider than 1920 px"),
-        Platform("instagram", 1920, 25, 300, False, Zones(269, 672), "Instagram rejects files wider than 1920 px"),
+        Platform(
+            "all",
+            1920,
+            25,
+            300,
+            False,
+            Zones(288, 672),
+            "Instagram rejects files wider than 1920 px",
+            checked=_FIRST_CHECK,
+            sources=(),
+            min_s=3,
+            max_s=180,
+            min_fps=23,
+            max_fps=60,
+            zones_basis=STRICTEST,
+            covers=("instagram", "tiktok", "youtube"),
+        ),
+        Platform(
+            "instagram",
+            1920,
+            25,
+            300,
+            False,
+            Zones(269, 672, 65, 65),
+            "Instagram rejects files wider than 1920 px",
+            checked=_FIRST_CHECK,
+            sources=(
+                "https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-user/media",
+                f"{_META_GUIDES}/instagram-reels?locale=en_US",
+            ),
+            min_s=3,
+            max_s=900,
+            min_fps=23,
+            max_fps=60,
+            formats=("mp4", "mov"),
+        ),
         Platform(
             "tiktok",
             4096,
@@ -182,8 +247,141 @@ PLATFORMS = {
             False,
             Zones(240, 660),
             "the TikTok upload rules accept 4K but do not mention 4K playback",
+            checked=_FIRST_CHECK,
+            sources=(
+                "https://developers.tiktok.com/doc/content-posting-api-media-requirements",
+                "https://ads.tiktok.com/help/article/video-ads-specifications?lang=en",
+            ),
+            max_s=600,
+            min_fps=23,
+            max_fps=60,
+            formats=("mp4", "webm", "mov"),
+            zones_basis=MEASURED,
         ),
-        Platform("youtube", None, None, None, True, Zones(288, 672), "YouTube recommends bitrates for 4K uploads"),
+        Platform(
+            "youtube",
+            None,
+            None,
+            None,
+            True,
+            Zones(288, 672),
+            "YouTube recommends bitrates for 4K uploads",
+            checked=_FIRST_CHECK,
+            sources=(
+                "https://support.google.com/youtube/answer/1722171?hl=en",
+                "https://support.google.com/youtube/answer/15424877?hl=en",
+                "https://support.google.com/google-ads/answer/13547298?hl=en",
+            ),
+            max_s=180,
+            zones_basis=MEASURED,
+        ),
+        Platform(
+            "facebook",
+            None,
+            None,
+            None,
+            False,
+            Zones(269, 672, 65, 65),
+            "Facebook recommends 1080 x 1920 px for a reel",
+            checked=_SECOND_CHECK,
+            sources=(
+                "https://developers.facebook.com/documentation/video-api/guides/reels-publishing",
+                f"{_META_GUIDES}/facebook-facebook-reels?locale=en_US",
+            ),
+            min_s=3,
+            max_s=90,
+            min_fps=24,
+            max_fps=60,
+            ratios=("9:16",),
+            limits_for=API_UPLOADS,
+        ),
+        Platform(
+            "linkedin",
+            4096,
+            30,
+            5000,
+            False,
+            Zones(288, 672),
+            "LinkedIn accepts 30 Mbps at most, and 4K needs more",
+            checked=_SECOND_CHECK,
+            sources=("https://www.linkedin.com/help/linkedin/answer/a1311816",),
+            min_s=3,
+            max_s=600,
+            min_fps=10,
+            max_fps=60,
+            formats=("mp4", "webm", "mkv"),
+            zones_basis=NOT_PUBLISHED,
+            limits_for="for videos of a Page",
+        ),
+        Platform(
+            "x",
+            None,
+            None,
+            512,
+            False,
+            Zones(288, 672),
+            "X recommends 720p and plays 1080p only from subscribers",
+            checked=_SECOND_CHECK,
+            sources=(
+                "https://docs.x.com/x-api/media/quickstart/best-practices",
+                "https://docs.x.com/x-api/media/quickstart/media-upload-chunked",
+            ),
+            min_s=0.5,
+            max_s=1200,
+            max_fps=60,
+            best_size="720p",
+            zones_basis=NOT_PUBLISHED,
+            limits_for=API_UPLOADS,
+        ),
+        Platform(
+            "threads",
+            1920,
+            100,
+            1000,
+            False,
+            Zones(288, 672),
+            "Threads rejects files wider than 1920 px",
+            checked=_SECOND_CHECK,
+            sources=("https://developers.facebook.com/docs/threads/posts/",),
+            max_s=300,
+            min_fps=23,
+            max_fps=60,
+            formats=("mp4", "mov"),
+            zones_basis=NOT_PUBLISHED,
+            limits_for=API_UPLOADS,
+        ),
+        Platform(
+            "pinterest",
+            None,
+            None,
+            None,
+            False,
+            Zones(270, 790, 65, 195),
+            "Pinterest recommends 1080 x 1920 px",
+            checked=_SECOND_CHECK,
+            sources=("https://help.pinterest.com/en/article/review-pin-specs",),
+            min_s=4,
+            max_s=300,
+            ratios=("9:16", "4:5", "1:1"),
+            formats=("mp4", "m4v"),
+        ),
+        Platform(
+            "snapchat",
+            None,
+            None,
+            1000,
+            False,
+            Zones(192, 672, 65, 162),
+            "the Snapchat upload rules accept every size but do not mention 4K playback",
+            checked=_SECOND_CHECK,
+            sources=(
+                "https://developers.snap.com/marketing-api/Public-Profile-API/ProfileAssetManagement",
+                "https://businesshelp.snapchat.com/s/article/safe-zones?language=en_US",
+            ),
+            min_s=5,
+            max_s=300,
+            limits_for=API_UPLOADS,
+        ),
     )
 }
 

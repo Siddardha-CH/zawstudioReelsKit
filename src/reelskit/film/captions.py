@@ -105,11 +105,13 @@ def _frame_problems(style: Captions, elements: list[Element], ratio: Ratio) -> l
     return []
 
 
-def _layout_problems(style: Captions, items: list[captions.Caption], font: Font | None, ratio: Ratio) -> list[str]:
+def _layout_problems(
+    style: Captions, items: list[captions.Caption], font: Font | None, ratio: Ratio, platform: Platform | None
+) -> list[str]:
     if not MIN_TEXT_SIZE <= style.size <= MAX_TEXT_SIZE:
         return [f"captions: size is {style.size}, it must be from {MIN_TEXT_SIZE} to {MAX_TEXT_SIZE} px"]
     elements = _elements(style, items, font, ratio)
-    edges = [edge for element in elements for edge in violations([element], ratio=ratio)[:1]]
+    edges = [edge for element in elements for edge in violations([element], ratio=ratio, platform=platform)[:1]]
     advice = "put a line break in its text or use a smaller size"
     return _frame_problems(style, elements, ratio) + [f"{edge}, {advice}" for edge in edges]
 
@@ -138,7 +140,7 @@ def caption_blocks(spec: FilmSpec, root: Path) -> dict[str, CaptionScene]:
     }
 
 
-def caption_problems(spec: FilmSpec, root: Path) -> list[str]:
+def caption_problems(spec: FilmSpec, root: Path, platform: Platform | None = None) -> list[str]:
     """Return every rule that the captions of a text film break, in their file and in their style.
 
     A font that cannot be read already has its own message.
@@ -153,7 +155,7 @@ def caption_problems(spec: FilmSpec, root: Path) -> list[str]:
     problems += [f"{Path(style.file).name}: {problem}" for problem in found]
     if font is not None:
         problems += [f"captions: {problem}" for problem in captions.font_problems(items, root, [file])]
-    return problems + _layout_problems(style, items, font, spec.ratio)
+    return problems + _layout_problems(style, items, font, spec.ratio, platform)
 
 
 def covered_captions(spec: FilmSpec, root: Path, platform: Platform) -> list[str]:

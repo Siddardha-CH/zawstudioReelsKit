@@ -1,0 +1,1 @@
+Facebook, LinkedIn, X, Threads, Pinterest and Snapchat are platforms with their own limits and covered zones, each with an official source and the day on which it was read. `reels check` warns when a film is too long, too short or has the wrong shape for its platform.

@@ -123,7 +123,7 @@ class Change:
     def problems(self, scenes: Sequence[Scene]) -> list[str]:
         """Name every scene whose parts are too high to keep their distances in the new shape."""
         free = free_height(self.platform, self.target)
-        app = "the apps leave" if self.platform.name == "all" else f"{self.platform.name} leaves"
+        app = self.platform.does("leave")
         found: list[str] = []
         for number, scene in enumerate(scenes, start=1):
             span = None if self.base == self.target else self._span(scene)

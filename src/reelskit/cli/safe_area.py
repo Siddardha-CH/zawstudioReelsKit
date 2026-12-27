@@ -20,12 +20,12 @@ def _values(ratio: Ratio, edge: Edge) -> dict[str, object]:
     return {"ratio": ratio.name, "text": edge.text} | place
 
 
-def _look_at(path: Path, ratio: Ratio) -> list[Moment]:
+def _look_at(path: Path, platform: Platform, ratio: Ratio) -> list[Moment]:
     spec = load_spec(path, ratio)
-    return survey(spec, Path.cwd(), partial(look, spec))
+    return survey(spec, Path.cwd(), partial(look, spec, zones=platform.zones_for(ratio)))
 
 
-def _measured(project: Path, ratio: Ratio, moments: Sequence[Moment]) -> list[Edge] | None:
+def _measured(project: Path, platform: Platform, ratio: Ratio, moments: Sequence[Moment]) -> list[Edge] | None:
     """Return the texts outside the safe area. None means that the page has no text to measure."""
     frames = f"`reels frames {project.as_posix()}{as_option(project, ratio)} --zones`"
     if any(moment.unread for moment in moments):
@@ -34,7 +34,7 @@ def _measured(project: Path, ratio: Ratio, moments: Sequence[Moment]) -> list[Ed
         advice = f"look at text in a canvas or a picture with {frames}"
         print(f"Note: the film page has no text that the browser can measure, {advice}.")
         return None
-    found = texts_outside(moments, target_platform(read_json(project / "data" / "reel.json")), ratio)
+    found = texts_outside(moments, platform, ratio)
     if not found:
         shape = f"{ratio.name}: " if is_other(project, ratio) else ""
         console.success(f"{shape}no text stays outside the safe area for {OUTSIDE_LIMIT_S:g} s")
@@ -48,8 +48,9 @@ def film_problems(project: Path, ratios: Sequence[Ratio]) -> Found:
         console.provide(texts_outside=None)
         print("Note: --deep looks at the page of an animated film, and this project has no motion.json.")
         return {ratio: [] for ratio in ratios}
-    seen = {ratio: _look_at(path, ratio) for ratio in ratios}
-    found = {ratio: _measured(project, ratio, moments) for ratio, moments in seen.items()}
+    platform = target_platform(read_json(path.with_name("reel.json")))
+    seen = {ratio: _look_at(path, platform, ratio) for ratio in ratios}
+    found = {ratio: _measured(project, platform, ratio, moments) for ratio, moments in seen.items()}
     for ratio in ratios[1:]:
         for text in lost_texts(seen[ratios[0]], seen[ratio], (ratios[0].name, ratio.name)):
             console.warning(text)
@@ -70,7 +71,8 @@ def name_unchecked(project: Path, ratios: Sequence[Ratio]) -> None:
 def warn(spec: MotionSpec, platform: Platform, camera: Camera) -> None:
     """Warn about text outside the safe area during a render. The film may be meant so, so it does not stop."""
     try:
-        found = problems(texts_outside(look(spec, camera), platform, spec.ratio))
+        moments = look(spec, camera, platform.zones_for(spec.ratio))
+        found = problems(texts_outside(moments, platform, spec.ratio))
     except MotionError as error:
         found = [f"the safe area was not checked: {error}"]
     for problem in found:

@@ -1,7 +1,10 @@
 import unittest
+from dataclasses import astuple
+from math import inf
 
 from reelskit.delivery.profiles import PLATFORMS, RATIOS, SIZES, VERTICAL, ratio_of
-from reelskit.standards import LAYOUT_SIZE, SAFE_MARGIN
+from reelskit.standards import FRAME_RATES, LAYOUT_SIZE, SAFE_MARGIN
+from support import ROOT
 
 
 class RatioTests(unittest.TestCase):
@@ -45,7 +48,10 @@ class ZonesTests(unittest.TestCase):
     def test_film_that_fills_the_phone_has_the_zones_of_the_platform(self) -> None:
         for name, platform in PLATFORMS.items():
             with self.subTest(name):
-                self.assertEqual(platform.zones_for(VERTICAL), platform.zones)
+                free, covered = platform.zones_for(VERTICAL), platform.zones
+                self.assertEqual((free.top, free.bottom), (covered.top, covered.bottom))
+                self.assertEqual(free.left, SAFE_MARGIN)
+                self.assertEqual(free.right, max(SAFE_MARGIN, covered.right))
 
     def test_interface_reaches_less_of_a_lower_film(self) -> None:
         for name, zones in {"4:5": (130, 387), "1:1": (130, 252), "16:9": (130, 130)}.items():
@@ -53,12 +59,56 @@ class ZonesTests(unittest.TestCase):
                 found = PLATFORMS["all"].zones_for(RATIOS[name])
                 self.assertEqual((found.top, found.bottom), zones)
 
+    def test_buttons_at_the_side_grow_with_a_wider_film(self) -> None:
+        for name, right in {"9:16": 195, "4:5": 195, "1:1": 195, "16:9": 347}.items():
+            with self.subTest(name):
+                self.assertEqual(PLATFORMS["pinterest"].zones_for(RATIOS[name]).right, right)
+
     def test_margin_stays_free_on_every_platform(self) -> None:
         for name, platform in PLATFORMS.items():
             for ratio in RATIOS.values():
                 with self.subTest(name, ratio=ratio.name):
-                    zones = platform.zones_for(ratio)
-                    self.assertGreaterEqual(min(zones.top, zones.bottom), SAFE_MARGIN)
+                    self.assertGreaterEqual(min(astuple(platform.zones_for(ratio))), SAFE_MARGIN)
+
+
+class PlatformTests(unittest.TestCase):
+    def test_shared_profile_is_as_strict_as_the_platforms_that_it_covers(self) -> None:
+        shared = PLATFORMS["all"]
+        self.assertEqual(shared.covers, ("instagram", "tiktok", "youtube"))
+        for name in shared.covers:
+            platform = PLATFORMS[name]
+            for ratio in RATIOS.values():
+                zones = zip(astuple(shared.zones_for(ratio)), astuple(platform.zones_for(ratio)), strict=True)
+                self.assertTrue(all(ours >= theirs for ours, theirs in zones), (name, ratio.name))
+            for field in ("max_width", "max_mbps", "max_megabytes", "max_s", "max_fps"):
+                self.assertLessEqual(getattr(shared, field), getattr(platform, field) or inf, (name, field))
+            for field in ("min_s", "min_fps"):
+                self.assertGreaterEqual(getattr(shared, field), getattr(platform, field) or 0, (name, field))
+
+    def test_every_platform_takes_the_files_of_the_kit(self) -> None:
+        for name, platform in PLATFORMS.items():
+            with self.subTest(name):
+                self.assertIn("mp4", platform.formats)
+                self.assertGreaterEqual(min(FRAME_RATES), platform.min_fps or 0)
+                self.assertLessEqual(max(FRAME_RATES), platform.max_fps or inf)
+                self.assertEqual(platform.conflicts(SIZES["1080p"]), [])
+                self.assertLessEqual(set(platform.ratios), set(RATIOS))
+                self.assertIn(platform.best_size, (None, *SIZES))
+
+    def test_every_number_has_a_source_and_a_day_in_the_documentation(self) -> None:
+        settings = (ROOT / "docs/architecture/13-render-settings.md").read_text(encoding="utf-8")
+        pages = settings + (ROOT / "docs/research.md").read_text(encoding="utf-8")
+        for name, platform in PLATFORMS.items():
+            with self.subTest(name):
+                self.assertEqual(bool(platform.sources), not platform.covers)
+                self.assertEqual([source for source in platform.sources if f"]({source})" not in pages], [])
+                row = next(line for line in settings.splitlines() if line.startswith(f"| `{name}` |"))
+                self.assertIn("strictest" if platform.covers else f"| {platform.checked} |", row)
+
+    def test_messages_name_a_platform_only_for_its_own_zones(self) -> None:
+        for name, start in (("all", "the apps leave"), ("threads", "the apps leave"), ("tiktok", "tiktok leaves")):
+            with self.subTest(name):
+                self.assertEqual(PLATFORMS[name].does("leave"), start)
 
 
 if __name__ == "__main__":
