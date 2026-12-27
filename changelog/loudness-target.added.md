@@ -1,1 +1,0 @@
-`target_lufs` in `reel.json` sets the loudness of the film for `reels render`, `loudness` and `check`, and each of them prints the target with the place it comes from. A film file can set its own, and `audio_lufs` keeps working as its older name.

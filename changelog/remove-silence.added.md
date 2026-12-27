@@ -1,1 +1,0 @@
-`reels cut <project> --remove-silence` finds long pauses in a talking video and takes them out of the cut list, which you can change before the next cut. `reels cut <project> --zoom-cuts` hides the jumps with a small zoom.

@@ -4,15 +4,49 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
-## [0.3.1] - 2026-12-26
+## [0.3.1] - 2026-12-27
 
 ### Added
 
 - `reels captions <project> --export srt` or `--export vtt` saves the captions of a film as a separate UTF-8 file, for platforms where viewers switch captions on. `--language pl` adds the language to the file name, and WebVTT keeps the word times.
+- Animated films have five ready caption styles: `captions(stage, list, { style: 'pop', accent: '#FF3B30' })` with `minimal`, `karaoke`, `pop`, `box` or `typewriter`.
+- Phone clips with a changing frame rate stay in sync to the last second, also when the sound of the phone runs on its own clock, and `reels recommend` names such clips and says what the render does with them. The sound of a video that is used as `audio`, `voice` or `music` now starts where the recording has it, so check the scene times of an old film that uses one. HDR clips in animated films get the same colors as in text films, so their bright parts look a little brighter than before.
+- `reels clean` lists the temporary folders that stopped commands left behind, with their size and age, and deletes them only with `--yes`. It never deletes a folder in use, a folder without the marker of the kit, or any source, asset or film.
+- `reels cut` joins the parts of your recordings that `data/cuts.json` names to one clip. Sound, picture and captions stay together, and the recordings are never changed.
+- A film can take values such as a name or a price: describe them in `params` of `motion.json` or `film.json`, read `film.params.price` in the page or write `{price}` in a scene text, and render another version with `--set price=49` or `--params offer.json`. Wrong values stop the command before the render, and every version gets its own file.
+- Every command that draws or checks a film accepts `--ratio 9:16`, `4:5`, `1:1` or `16:9`, so one project gives a version for every feed and player. `reels check --ratio all` finds text that does not fit one of them.
+- `reels batch <project> offers.csv` renders one film for each row of a table, whose columns have the names of the `params` of the film. It checks every row before the first render, goes on after a failed film, saves a list of the results, and a second run renders only what changed.
+- `reels footage` splits long recordings into scenes and saves a contact sheet with one picture and the time of each scene. It also saves the scenes as a cut list, so you only copy the ones you want.
+- `reels recommend` names HDR clips and says that they will be converted, and the conversion uses `libplacebo` when the installed ffmpeg and graphics driver support it.
+- `reels schema` prints a JSON Schema for each data file of a project, and `--out` saves them, so an editor completes the fields and marks wrong values. The kit ignores the field `$schema` in these files.
+- `lottie(parent, file)` plays Lottie and dotLottie animations inside an animated film, sharp at 4K and with motion blur. Such files are a new kind of asset, `animation`, which needs a license.
+- `reels render` warns when the voice of a text film speaks over a clip whose sound is too loud for it.
+- `target_lufs` in `reel.json` sets the loudness of the film for `reels render`, `loudness` and `check`, and each of them prints the target with the place it comes from. A film file can set its own, and `audio_lufs` keeps working as its older name.
+- Facebook, LinkedIn, X, Threads, Pinterest and Snapchat are platforms with their own limits and covered zones, each with an official source and the day on which it was read. `reels check` warns when a film is too long, too short or has the wrong shape for its platform.
+- `reels export --platform instagram,tiktok,youtube` makes a folder for every platform with the film, the cover, the captions and the post text, and ends with one table of the results. Equal pictures are rendered only once, a smaller size is encoded from the finished film, and nothing is uploaded.
+- `reels.toml` in the repository or in your user folder holds your defaults for platform, quality, workers, language and the folder of finished films, and `reels config` shows every value with its source.
+- `reels cut <project> --remove-silence` finds long pauses in a talking video and takes them out of the cut list, which you can change before the next cut. `reels cut <project> --zoom-cuts` hides the jumps with a small zoom.
+- `reels footage` grades every scene by its light, sharpness, shake and sound, for example `too dark` or `out of focus`, and the contact sheet starts with the best ones. The grade is technical, you still choose the content.
+- CSS `@keyframes` and `element.animate()` in a film page follow the film time, with motion blur and the same frames in every render.
+- Tab completes commands, options, their values and the projects of the folder in bash, zsh, fish and PowerShell. `reels completion <shell>` prints the script for it.
+- `cue(1.2, 'whoosh', { strength: 0.7 })` in the page of an animated film names a sound at its time, so a moved scene moves its sound too. The built-in effects play the cues, or `compose(cues)` in `score.py` gets them, and `reels frames` and `reels wave` show them.
+- `reels sfx` has 20 built-in sound effects, such as a whoosh, a click and a camera. `reels sfx add` saves them in a project with their license.
+- `reels render --stems` also saves the voice, the music and the effects of a film as WAV files of the same length, and a film without its music. A `score.py` can return a dictionary with these sounds instead of one array.
+- A text film plays several sounds at their own times: `tracks` in `film.json` lists each file with its start, its volume and its role (voice, music or effect), and a sound tied to a scene by name moves with it.
+- A wide clip in a text film can keep its whole picture: `fill` fills the space around it with a blurred copy, a color, a gradient or a picture, and `y` sets its height in the frame.
+- `reels captions --from-audio` turns a voice recording into captions with the time of every word. A speech model does this on your computer, and the recording never leaves it.
+- `"stabilize": true`, or a strength from 0 to 1, takes the shake of the hand out of a clip in text films and animated films. No empty border shows, the render names the zoom, and a second render uses the saved measurement.
 
 ### Fixed
 
 - After a render, black, frozen and silent parts of the film are found with ffmpeg 9 too. Before, the check said that there were none.
+- `reels recommend` and `reels render` read each folder with recordings once. Before, linked folders in `video/` that form a circle showed the same videos many times or stopped the command from ending. Hidden files such as `._clip.mov` are ignored now.
+- HLG clips from phones keep their real colors instead of too strong ones, and animated films also convert wide colors and HDR clips with missing color tags. For an animated film with a Display P3 clip this needs a full build of ffmpeg, with the filter `zscale`.
+- The loop check of a film with a very low frame rate no longer stops with an ffmpeg error.
+- The message about a scene that ends before it starts names the scene also when it has several `texts`.
+- A `score.py` that calls `sys.exit()` stops the render with an error and its line. Before, `reels render` ended without a film and reported success.
+- An SRT file with thousands of unfinished tags such as `<a` is read at once. Before, `reels captions` could need many seconds for it.
+- The sound of a text film with a voice and music starts exactly with the picture. It was 5 ms late before.
 
 ## [0.3.0] - 2026-12-25
 
