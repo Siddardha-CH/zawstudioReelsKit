@@ -1,3 +1,4 @@
+import re
 import sys
 import unittest
 
@@ -72,7 +73,9 @@ class WatchTests(LiveTestCase):
         result = run(sys.executable, "-c", WATCHED, project, FILM, cwd=self.root)
 
         self.assertEqual(result.returncode, 130, result.stdout + result.stderr)
-        self.assertRegex(result.stdout, r"new sheet after \d+\.\d s")
+        measured = re.search(r"new sheet after \d+\.\d s", result.stdout)
+        assert measured, result.stdout
+        print(measured[0])
         self.assertIn("[FAIL] the film page did not start", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
         red, green, blue = raw_picture(project / "out/frames.png", 0, (1, 1), pixels="rgb24")
