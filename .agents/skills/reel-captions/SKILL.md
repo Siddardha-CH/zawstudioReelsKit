@@ -21,6 +21,8 @@ Text first, timing second. Captions are only as good as the text behind them.
    caption for exact highlights. Remove lines that automatic captions repeat in the next block. Fix every `[FAIL]` in the
    file that you import. For a `[WARN]` about the reading time, give the caption more time or shorten the text. For
    missing characters, use a font that has them. Import again with `--replace`.
+   `reels cut work/projects/<slug> --remove-silence` takes long pauses of a person who speaks out of the cut list. Add B-roll
+   to the list after this step, because its silent parts are removed too.
    For a recording that `reels cut` joins from parts, save the file next to it as `talk.srt` for `talk.mp4`: every cut moves its captions.
    When the recording was cut again in another program, move the saved captions instead: `--shift -0.4 --from 12`, `--scale 0.96` or
    `--merge 0.8`. Show the user the table from `--dry-run` first.

@@ -1911,6 +1911,22 @@ class CutTests(LiveTestCase):
         self.assertLess(max(sound_levels(self.clip, "highpass=f=6000,highpass=f=6000")), -60)
         self.assertGreater(min(sound_levels(self.clip, "anull")[5:45]), -20)
 
+    def test_long_pauses_go_and_every_word_stays_in_step(self) -> None:
+        words = "between(t,0.6,1.4)+between(t,1.7,2)+between(t,3.2,4.1)"
+        recorded = self.record(f"aevalsrc='0.3*sin(2*PI*700*t)*({words})+0.004*(random(0)-0.5)':s=48000")
+        (self.project / "data").mkdir()
+        saved = self.reels("cut", self.project, "--remove-silence")
+        self.assertIn("5.0 s -> 3.1 s, 3 cuts saved: ", saved)
+        self.reels("cut", self.project, "--quality", "draft")
+        frames = [stripe_number(picture) for picture in raw_pictures(self.clip, (8, 1))]
+        self.assertEqual(frames, [*range(12, 66), *range(90, 129)])
+        levels = sound_levels(self.clip, "highpass=f=300")
+        loud = [index for index, level in enumerate(levels) if level > -30]
+        edges = [index / 100 for index in loud if index - 1 not in loud or index + 1 not in loud]
+        for edge, expected in zip(edges, (0.2, 0.99, 1.3, 1.59, 2, 2.89), strict=True):
+            self.assertAlmostEqual(edge, expected, delta=0.02)
+        self.assertTrue(recorded == self.recording.read_bytes(), "the recording was changed")
+
     def test_stopped_cut_keeps_the_old_clip(self) -> None:
         self.record("sine=f=220")
         self.cut((0, 1, 1))

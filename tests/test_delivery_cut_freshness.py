@@ -51,9 +51,13 @@ class CutFreshnessTests(unittest.TestCase):
 
     def test_clip_of_another_list_is_named_with_the_command(self) -> None:
         self.assertEqual(self.found(), [])
+        self.assertEqual(self.found(description=list_mark(load(self.project), zoom=True)), [])
         self.mark(PART)
         text = "cut-01.mp4 was made from an older cuts.json: run `reels cut {}`"
         self.assertEqual(self.found(), [text.format("work/projects/launch")])
+        self.assertEqual(
+            self.found(description=f"{self.old} with zoom"), [text.format("work/projects/launch --zoom-cuts")]
+        )
         self.project = self.project.rename(self.project.with_name("my film"))
         self.assertEqual(self.found(), [text.format('"work/projects/my film"')])
 

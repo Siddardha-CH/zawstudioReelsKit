@@ -12,6 +12,7 @@ from collections.abc import Iterator, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from fractions import Fraction
+from itertools import pairwise
 from pathlib import Path
 from typing import IO
 
@@ -43,6 +44,7 @@ class Piece:
     start: float
     speed: float
     frames: range
+    zoom: float = 1.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,15 +84,28 @@ def _clip_size(sizes: Sequence[tuple[int, int]]) -> tuple[int, int]:
     return _even(width), _even(height)
 
 
-def plan(parts: Sequence[tuple[Recording, float, float, float]]) -> CutClip:
+def _zooms(parts: Sequence[tuple[Recording, float, float, float]], zoom: float) -> list[float]:
+    """Enlarge every second part where one recording jumps, so that the jump looks like a change of the shot."""
+    chosen = [1.0]
+    for (before, _, end, _), (after, start, _, _) in pairwise(parts):
+        if before.file != after.file:
+            chosen.append(1.0)
+        elif start == end:
+            chosen.append(chosen[-1])
+        else:
+            chosen.append(zoom if chosen[-1] == 1 else 1.0)
+    return chosen
+
+
+def plan(parts: Sequence[tuple[Recording, float, float, float]], zoom: float = 1.0) -> CutClip:
     """Give every part its frames. Each one holds a recording, its first and its last second, and the speed."""
     recordings = [recording for recording, *_ in parts]
     rate = max(recording.rate for recording in recordings)
     pieces: list[Piece] = []
     first = 0
-    for recording, start, end, speed in parts:
+    for (recording, start, end, speed), enlarged in zip(parts, _zooms(parts, zoom), strict=True):
         frames = range(first, first + max(1, round((end - start) / speed * rate)))
-        pieces.append(Piece(recording, start, speed, frames))
+        pieces.append(Piece(recording, start, speed, frames, enlarged))
         first = frames.stop
     return CutClip(tuple(pieces), _clip_size([recording.size for recording in recordings]), rate)
 
@@ -111,6 +126,7 @@ def _picture_filters(piece: Piece, clip: CutClip) -> str:
     """
     offset = piece.start - _opened_at(piece.start)
     width, height = clip.size
+    wide, high = _even(width * piece.zoom), _even(height * piece.zoom)
     filters = [
         "settb=AVTB",
         f"setpts=(PTS-{offset:.6f}/TB)/{piece.speed:g}+{float(FRAME_SHIFT / clip.rate):.6f}/TB",
@@ -118,7 +134,7 @@ def _picture_filters(piece: Piece, clip: CutClip) -> str:
         "tpad=stop=-1:stop_mode=clone",
         f"trim=end_frame={len(piece.frames)}",
         *video_colors(piece.recording.source),
-        f"scale=w=max({width}\\,round({height}*dar)):h=max({height}\\,round({width}/dar)):flags={SCALING}",
+        f"scale=w=max({wide}\\,round({high}*dar)):h=max({high}\\,round({wide}/dar)):flags={SCALING}",
         f"crop={width}:{height}",
         video_filter(width, height, SCALING),
     ]

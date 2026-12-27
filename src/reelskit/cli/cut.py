@@ -5,7 +5,7 @@ import shutil
 from collections.abc import Sequence
 from pathlib import Path
 
-from reelskit.cli import console
+from reelskit.cli import console, pauses
 from reelskit.cli.arguments import Commands
 from reelskit.delivery.cut_clip import MARK, CutClip, has_one_shape, plan, save
 from reelskit.delivery.cut_freshness import list_mark
@@ -17,14 +17,19 @@ from reelskit.project import captions, cut_captions, cut_list
 from reelskit.project.backup import write_file
 from reelskit.project.cut_captions import Moved, Span
 from reelskit.schema import SpecError
+from reelskit.standards import CUT_ZOOM
 
 HEADERS = ("part", "recording", "from", "to", "speed", "in the clip", "note")
 SHOWN_CAPTIONS = 10
 
 
-def _recordings(project: Path, cuts: Sequence[cut_list.Cut]) -> dict[str, Recording]:
+def _require_programs() -> None:
     if missing := [name for name in PROGRAMS if shutil.which(name) is None]:
         raise RuntimeError(f"{' and '.join(missing)} not found in PATH, `reels cut` needs it")
+
+
+def _recordings(project: Path, cuts: Sequence[cut_list.Cut]) -> dict[str, Recording]:
+    _require_programs()
     recordings, problems = read_recordings(project, cuts)
     if problems:
         raise SpecError(problems)
@@ -90,10 +95,19 @@ def _warn_about_captions(target: Path, recording: Path) -> None:
         )
 
 
+def _remove_silence(project: Path, args: argparse.Namespace) -> int:
+    _require_programs()
+    cuts = pauses.choose_parts(project, args.file)
+    return pauses.write_list(project, cuts, _recordings(project, cuts), args)
+
+
 def _cut(args: argparse.Namespace) -> int:
     project: Path = args.project_dir
     if not (project / "data").is_dir():
         raise FileNotFoundError(f"no such project: {project}")
+    pauses.require_fitting_options(args)
+    if args.remove_silence:
+        return _remove_silence(project, args)
     out: Path = args.out or cut_list.clip_of(project)
     require_type(out, ".mp4")
     cuts = cut_list.load(project)
@@ -101,10 +115,13 @@ def _cut(args: argparse.Namespace) -> int:
     _require_own_clip(out, recordings)
     files = {name: file for name, found in recordings.items() if (file := cut_captions.file_of(found.file))}
     texts = {name: cut_captions.load(file) for name, file in files.items()}
-    clip = plan([(recordings[cut.file], cut.from_, cut.to, cut.speed) for cut in cuts])
+    parts = [(recordings[cut.file], cut.from_, cut.to, cut.speed) for cut in cuts]
+    clip = plan(parts, CUT_ZOOM if args.zoom_cuts else 1)
     spans = _spans(cuts, clip)
     _show(cuts, spans)
-    _render(clip, out, args.quality, list_mark(cuts))
+    _render(clip, out, args.quality, list_mark(cuts, args.zoom_cuts))
+    if args.zoom_cuts:
+        console.show("Add --zoom-cuts to every `reels cut` of this project, because a cut without it has no zoom.")
     target = _captions_of(out) if args.out else project / "data" / captions.FILE_NAME
     if texts:
         _save_captions(target, cut_captions.move(spans, texts), files)
@@ -130,4 +147,7 @@ def register(commands: Commands) -> None:
     cut.add_argument("project_dir", type=Path, help="project folder with the cut list data/cuts.json")
     cut.add_argument("--out", type=Path, help="MP4 file for the clip (default: video/cut-01.mp4 in the project)")
     cut.add_argument("--quality", choices=tuple(QUALITIES), default="standard", help="encoder effort")
+    zoom = f"enlarge every second part {CUT_ZOOM:g} times where a recording jumps, which hides the jump"
+    cut.add_argument("--zoom-cuts", action="store_true", help=zoom)
+    pauses.add_options(cut)
     cut.set_defaults(handler=_cut)

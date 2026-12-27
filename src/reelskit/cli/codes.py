@@ -478,7 +478,19 @@ CATALOGUE = (
     ),
     (
         "cuts.no_recording",
-        r": there is no recording .+\. Put it in .+ or correct the path, which starts in the project$",
+        (
+            r"(: there is no recording .+\. Put it in .+ or correct the path, which starts in the project"
+            r"|^there is no recording in .+, put one there or name it with --file"
+            r"|^there is no recording .+ in .+ or in the folder where reels runs)$"
+        ),
+    ),
+    (
+        "cuts.which_recording",
+        (
+            r"^(name a recording with --file, .+ has .+ and .+"
+            r"|.+ is the clip that `reels cut` makes, name the recording"
+            r"|the recording .+ must be in the project or in the folder where reels runs)$"
+        ),
     ),
     ("cuts.too_long", rf"^{_FIELD}to is \S+ s, but .+ ends at \S+ s$"),
     ("cuts.other_file", r" is not a clip from `reels cut`, so it stays as it is\. Choose another --out$"),
@@ -494,6 +506,25 @@ CATALOGUE = (
         "cuts.shapes",
         r"^the recordings have different shapes, so each one fills \d+x\d+ and loses its edges$",
     ),
+    (
+        "cuts.options",
+        (
+            r"^(--remove-silence only writes the cut list, use --.+ in the next run"
+            r"|--.+ can only be used with --remove-silence"
+            r"|--min-pause must be more than two margins, so more than \S+ s, not \S+"
+            r"|--margin \S+ is too long for pauses of \S+ s: lower it or raise --min-pause)$"
+        ),
+    ),
+    ("cuts.no_sound", r" has no sound, so its parts stay as they are$"),
+    ("cuts.all_quiet", r"^every part of the list is quiet, so nothing would stay\. Choose a lower --threshold$"),
+    (
+        "cuts.no_pauses",
+        r"^no pause of \S+ s or more to take out, so no list was written\. If you hear one, raise the limit with \S+$",
+    ),
+    ("cuts.list_copy", r"^copy of the old cut list saved: (?P<file>[^\n]+)"),
+    ("cuts.pauses_removed", r"^\S+ s -> \S+ s, \d+ cuts? saved: (?P<file>[^\n]+)"),
+    ("cuts.next", r"^Read the list and change what you like\. `reels cut` without --remove-silence makes the clip\.$"),
+    ("cuts.zoom", r"^Add --zoom-cuts to every `reels cut` of this project, because a cut without it has no zoom\.$"),
     ("cuts.failed", r"^the cut of .+ at \S+ s failed: .*$"),
     ("cuts.saved", r"^clip of \S+ s from \d+ parts? saved: (?P<file>[^\n]+)"),
     ("cuts.captions_moved", r"^\d+ captions? moved to the times of the clip: (?P<file>[^\n]+)"),

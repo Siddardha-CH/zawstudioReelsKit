@@ -134,6 +134,12 @@ class CutCommandTests(unittest.TestCase):
         self.assertEqual(found[-1][1], "cuts.json: cuts item 2: to is 6.05 s, but video/talk.mp4 ends at 6.000 s")
         self.assertFalse(self.clip.exists())
 
+    def test_zoom_is_remembered_and_belongs_to_every_cut(self) -> None:
+        self.assertEqual(self.messages("--zoom-cuts")[1][0], "cuts.zoom")
+        self.assertTrue(Path("made_from.txt").read_text().endswith(" with zoom"))
+        self.assertNotIn("cuts.zoom", [code for code, _ in self.messages()])
+        self.assertNotIn("zoom", Path("made_from.txt").read_text())
+
     def test_old_clip_is_named_until_the_next_cut(self) -> None:
         self.run_cut()
         self.enterContext(mock.patch.object(cut_freshness, "file_tags", fake_tags))

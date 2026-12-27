@@ -5,6 +5,7 @@ from fractions import Fraction
 from pathlib import Path
 from unittest import mock
 
+from reelskit import standards
 from reelskit.delivery import cut_clip
 from reelskit.delivery.cut_clip import CutClip, has_one_shape, plan
 from reelskit.delivery.recording import Recording
@@ -54,6 +55,14 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(clip.size, (1080, 1920))
         self.assertFalse(has_one_shape(clip))
 
+    def test_every_second_part_is_enlarged_only_where_one_recording_jumps(self) -> None:
+        talk, other = recording(), Recording(Source(Path("b.mp4"), (9, 16), 9), (9, 16), Fraction(30), 0)
+        parts = [(talk, 0, 1), (talk, 2, 3), (talk, 3, 4), (talk, 5, 6), (talk, 1, 2), (other, 2, 3), (other, 0, 1)]
+        clip = plan([(*part, 1.0) for part in parts], 1.1)
+        self.assertEqual([piece.zoom for piece in clip.pieces], [1, 1.1, 1.1, 1, 1.1, 1, 1.1])
+        self.assertEqual({piece.zoom for piece in plan([(*part, 1.0) for part in parts]).pieces}, {1})
+        self.assertGreater(standards.CUT_ZOOM, 1)
+
     def test_clip_has_sound_when_one_recording_has_it(self) -> None:
         silent = recording(channels=0)
         self.assertFalse(plan([(silent, 0, 1, 1)]).has_sound)
@@ -67,6 +76,12 @@ class FilterTests(unittest.TestCase):
         self.assertIn(",trim=end_frame=30,", filters)
         self.assertIn("scale=w=max(1080", filters)
         self.assertIn("setpts=(PTS-0.500000/TB)/1+", picture_filters(plan([(recording(), 0.5, 2, 1)])))
+
+    def test_enlarged_part_is_cropped_to_the_size_of_the_clip(self) -> None:
+        clip = plan([(recording(), 0, 1, 1), (recording(), 2, 3, 1)], 1.08)
+        filters = cut_clip._picture_filters(clip.pieces[1], clip)
+        self.assertIn("scale=w=max(1166\\,round(2074*dar)):h=max(2074\\,round(1166/dar)):", filters)
+        self.assertIn(",crop=1080:1920,", filters)
 
     @mock.patch("reelskit.film.libplacebo.is_usable", return_value=False)
     def test_hdr_gets_the_colors_of_the_film(self, _usable: mock.Mock) -> None:

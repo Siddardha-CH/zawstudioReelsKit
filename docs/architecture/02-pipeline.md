@@ -22,6 +22,7 @@ flowchart LR
 | `reels profiles` | settings | lists the content, size, quality and platform choices |
 | `reels recommend <folder>` | settings | recommends fps and size with reasons |
 | `reels cut <folder>` | footage | joins the parts of your recordings that [`data/cuts.json`](#datacutsjson) names to one clip, `video/cut-01.mp4`, and moves their captions; the recordings stay as they are |
+| `reels cut <folder> --remove-silence` | footage | takes [long pauses](#long-pauses) out of the cut list, or makes the list from a recording; you read it before the next `reels cut` |
 | `reels captions <folder> <file>` | captions | imports an SRT, WebVTT or ASS file to `data/captions.json` and checks its timing; without a file it checks the saved captions |
 | `reels captions <folder> --shift -0.4 --from 12` | captions | moves the saved captions after a new cut; `--scale` stretches their times, `--merge` joins short ones, `--dry-run` only shows the result |
 | `reels captions <folder> --export srt` | captions | saves the checked captions as a separate SRT or WebVTT file in `out/` |
@@ -993,6 +994,27 @@ in a film with `other.mp4`, `reels check` and `reels credits` ask for a license 
 - **The same list gives the same file** on the same computer with the same ffmpeg.
 - **Size and frame rate** come from the largest and the fastest recording. The rate is one of the usual ones up to 60 fps, because phones save a changing rate. Recordings with different shapes all fill 1080 x 1920, with a `[WARN]`.
 - **HDR recordings** are converted to BT.709, like the clips of a film.
+
+### Long pauses
+
+`reels cut <folder> --remove-silence` finds the pauses of a person who speaks and takes them out of the list. It makes no clip, so you can read and change the list first:
+
+```text
+recording       quiet below  quietest place  cuts  removed
+--------------  -----------  --------------  ----  -------
+video/talk.mp4  -44.7 dB     -56.7 dB        6     8.8 s
+[OK] 24.7 s -> 15.9 s, 6 cuts saved: work/projects/launch/data/cuts.json
+Read the list and change what you like. `reels cut` without --remove-silence makes the clip.
+```
+
+- **Which recordings.** Without a list it takes the only video in `video/`. With a list it looks at all its recordings and keeps the order, the speeds and the notes. `--file video/talk.mp4` starts again with a whole recording. The old list stays as `data/cuts.backup-1.json`.
+- **Add B-roll after this step**, because its silent parts are removed too.
+- **What is quiet.** The limit is 35 dB below the loud parts of the voice. In a room with steady noise it is 6 dB above the noise. When the noise is less than 18 dB below the loud parts of the voice, no pause is found, because quiet ends of words would go too. `--threshold -30` sets your own limit in dB of full scale.
+- **What stays.** Only pauses of 0.6 s or more are cut, and 0.2 s of each one stays before and after the words. Change this with `--min-pause` and `--margin`. A smaller margin can cut the end of a quiet word.
+- **Loud breathing, music and other people** count as sound, so a pause with them stays.
+
+After such a cut the picture of the person jumps. `reels cut <folder> --zoom-cuts` enlarges every second part 1.08 times where a recording jumps, so the jump looks like a change of the shot.
+Add `--zoom-cuts` to every `reels cut` of the project, because a cut without it has no zoom.
 
 ### Captions of a cut recording
 

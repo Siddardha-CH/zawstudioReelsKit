@@ -6,7 +6,7 @@ Every command that makes or changes a cut list uses this module, so the format h
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from itertools import chain
 from pathlib import Path
@@ -99,6 +99,25 @@ def save(project_dir: Path, cuts: Sequence[Cut]) -> Path | None:
     """Write a list with times in milliseconds and return the copy of the old one, when there was another."""
     rounded = [replace(cut, from_=round(cut.from_, TIME_DIGITS), to=round(cut.to, TIME_DIGITS)) for cut in cuts]
     return write_file(path_of(project_dir), to_text(CutList(tuple(rounded)).cuts).encode())
+
+
+def _without(cut: Cut, start: float, end: float) -> list[Cut]:
+    sides = (cut.from_, min(cut.to, start)), (max(cut.from_, end), cut.to)
+    return [replace(cut, from_=first, to=last) for first, last in sides if last > first]
+
+
+def take_out(cuts: Iterable[Cut], spans: Mapping[str, Sequence[tuple[float, float]]], shortest: float) -> list[Cut]:
+    """Remove moments of recordings, named by ``file`` and in seconds, from every part that shows them.
+
+    What is left of a part and lasts ``shortest`` seconds or less goes too, because nobody could follow it.
+    """
+    kept: list[Cut] = []
+    for cut in cuts:
+        rest = [cut]
+        for start, end in spans.get(cut.file, ()):
+            rest = [side for part in rest for side in _without(part, start, end)]
+        kept += rest if rest == [cut] else [part for part in rest if part.to - part.from_ > shortest]
+    return kept
 
 
 def recording_of(project_dir: Path, file: str) -> Path | None:
