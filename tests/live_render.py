@@ -1,3 +1,4 @@
+import base64
 import contextlib
 import itertools
 import json
@@ -76,6 +77,7 @@ from support import ROOT, load_script, movements
 from test_motion_timeline import MISTAKES, SEQUENCES
 
 easing_curves = load_script("easing_curves")
+caption_styles = load_script("caption_styles")
 SCORE = """
 from reelskit.sound import mix, synth
 
@@ -559,6 +561,64 @@ const always = () => {
 };
 createFilm({ duration: 3, scenes: [], always });
 """
+CAPTION_STYLES_FILM = """
+import { captions, captionStyles, createFilm } from 'motion';
+
+const stage = document.getElementById('stage');
+const text = 'Każdy DŹWIĘK ma swoją chwilę, a najdłuższe zdanie mieści się w bezpiecznym polu';
+const show = Object.keys(captionStyles).map((style, i) =>
+  captions(stage, [{ start: i * 0.6, end: (i + 1) * 0.6, text }], { style, accent: '#ff3b30' }),
+);
+createFilm({ duration: 3, scenes: [], always: (t) => show.forEach((draw) => draw(t)), ready: document.fonts.ready });
+"""
+CAPTION_STYLE_STAGE = """
+body { margin: 0; background: #7b8a99; }
+#stage { position: absolute; inset: 0; font: 700 64px sans-serif; }
+"""
+DRAW_CAPTION = """(() => {
+  const words = ['Twoją', 'swoją', 'moją'].map((text, i) => ({ text, start: 0.2 + i * 0.6 }));
+  document.body.innerHTML = '<div id="stage" style="position: relative; height: 700px; background: #7b8a99"></div>';
+  const stage = document.getElementById('stage');
+  window.show = captions(stage, [{ start: 0, end: 2, text: 'Twoją swoją moją', words }], OPTIONS);
+})()"""
+BOX_COLORS = """['#FF3B30', '#FFD400', '#FFFFFF', '#14120F', '#2447E6', '#7F7F7F', '#00C853'].map((accent) => {
+  const pen = new OffscreenCanvas(1, 1).getContext('2d');
+  const stage = el(document.body, 'div');
+  captions(stage, [{ start: 0, end: 1, text: 'Teraz' }], { style: 'box', accent })(0.5);
+  const luminance = (color) => {
+    pen.fillStyle = color;
+    pen.fillRect(0, 0, 1, 1);
+    const [r, g, b] = Array.from(pen.getImageData(0, 0, 1, 1).data, (level) =>
+      level > 10 ? ((level / 255 + 0.055) / 1.055) ** 2.4 : level / 255 / 12.92);
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const text = getComputedStyle(stage.querySelector('.now')).color;
+  const [low, high] = [accent, text].map(luminance).sort((a, b) => a - b);
+  return [accent, (high + 0.05) / (low + 0.05)];
+})"""
+WRONG_CAPTION_OPTIONS = {
+    "{ style: 'neon' }": "captions(): there is no style 'neon', use minimal, karaoke, pop, box, typewriter",
+    "{ style: 'toString' }": "captions(): there is no style 'toString', use minimal, karaoke, pop, box, typewriter",
+    "{ style: 'pop', accent: 'FF3B30' }": "captions(): accent must be a color of CSS such as '#FF3B30', not FF3B30",
+    "{ accent: 16 }": "captions(): accent must be a color of CSS such as '#FF3B30', not 16",
+    "{ acent: '#FF3B30' }": "captions(): there is no option 'acent', use style, accent",
+    "'pop'": "captions(): the options must be an object such as { style: 'pop' }, not pop",
+    "null": "captions(): the options must be an object such as { style: 'pop' }, not null",
+}
+TYPED_CAPTIONS = ((54, "TERAZ TAŃSZA DOSTAWA DO TWOJEGO DOMU"), (64, "teraz żółw Łódź Twojego Wóz film Każdy WAWA"))
+TYPED_WORDS = """(() => {
+  document.body.innerHTML = '<div id="stage" style="position: absolute; width: 1080px; height: 1920px"></div>';
+  const stage = document.getElementById('stage');
+  const show = captions(stage, [{ start: 0, end: 3, text: 'TEXT' }], { style: 'typewriter' });
+  stage.querySelector('.caption').style.font = "SIZEpx 'Archivo'";
+  return Array.from({ length: 90 }, (_, frame) => {
+    show(frame / 30);
+    return Array.from(stage.querySelectorAll('.word'), (word) => {
+      const { left, top, width } = word.getBoundingClientRect();
+      return [left, top, width].join(' ');
+    }).join(', ');
+  });
+})()"""
 TIMELINE_FILM = """
 import { captions, createFilm, sequence } from 'motion';
 
@@ -2581,6 +2641,77 @@ class MotionFilmTests(LiveTestCase):
         self.assertGreater(bright_2, bright_1 * 1.5)
         self.assertLess(dim_2, dim_1 / 3)
         self.assertEqual((bright_3, dim_3), (0, 0), "a caption stays after its time")
+
+    def test_caption_styles_give_the_same_film_with_any_number_of_workers(self) -> None:
+        self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 3})
+        self.write("work/projects/motion/film/film.js", CAPTION_STYLES_FILM)
+        self.write("work/projects/motion/film/style.css", CAPTION_STYLE_STAGE)
+        self.assertNotIn(" leaves the safe area ", self.reels("check", self.project, "--deep"))
+        films = [self.root / f"{workers}.mp4" for workers in (1, 2)]
+        for workers, film in enumerate(films, 1):
+            options = ("--quality", "draft", "--size", "720p", "--workers", str(workers), "--out", film)
+            self.reels("render", self.project, *options)
+        self.assertEqual(films[0].read_bytes(), films[1].read_bytes())
+        looks = [raw_picture(films[0], index * 0.6 + 0.3, (270, 480)) for index in range(5)]
+        for first, second in itertools.combinations(range(5), 2):
+            with self.subTest(first=first, second=second):
+                self.assertLess(picture_likeness(looks[first], looks[second]), 35)
+
+    def test_caption_styles_do_not_remember_earlier_frames(self) -> None:
+        moments = (0.1, 0.3, 0.81, 1.1, 1.45, 1.95)
+        orders = (moments, (1.45, 0.3, 1.95, 1.1, 0.1, 0.81))
+        with easing_curves.library_page() as page:
+            for style in easing_curves.evaluate(page, "Object.keys(captionStyles)"):
+                pictures: dict[float, set[bytes]] = {moment: set() for moment in moments}
+                for order in orders:
+                    easing_curves.evaluate(page, DRAW_CAPTION.replace("OPTIONS", f"{{ style: '{style}' }}"))
+                    for moment in order:
+                        page.evaluate("(t) => window.show(t)", moment)
+                        pictures[moment].add(page.locator("#stage").screenshot())
+                different = {"minimal": 1, "box": 4}.get(style, len(moments))
+                with self.subTest(style=style):
+                    self.assertEqual([len(found) for found in pictures.values()], [1] * len(moments))
+                    self.assertEqual(len(set.union(*pictures.values())), different)
+
+    def test_words_of_the_typewriter_keep_their_place_while_they_are_typed(self) -> None:
+        font = base64.b64encode(caption_styles.FONT.read_bytes()).decode()
+        load = f"new FontFace('Archivo', 'url(data:font/ttf;base64,{font})').load()"
+        with easing_curves.library_page() as page:
+            self.assertTrue(easing_curves.evaluate(page, f"{load}.then((font) => document.fonts.add(font).size)"))
+            for size, text in TYPED_CAPTIONS:
+                places = easing_curves.evaluate(page, TYPED_WORDS.replace("SIZE", str(size)).replace("TEXT", text))
+                with self.subTest(text=text):
+                    self.assertEqual(len(set(places)), 1, "a word moves or jumps to another line")
+
+    def test_captions_without_a_style_look_as_before(self) -> None:
+        with easing_curves.library_page() as page:
+            for options in ("undefined", "{}"):
+                easing_curves.evaluate(page, DRAW_CAPTION.replace("OPTIONS", options))
+                page.evaluate("window.show(1)")
+                self.assertEqual(
+                    page.locator("#stage").inner_html(),
+                    '<p class="caption"><span class="word spoken">Twoją</span> '
+                    '<span class="word spoken">swoją</span> <span class="word">moją</span></p>',
+                )
+                self.assertEqual(page.locator("style.caption-look").count(), 0)
+
+    def test_text_in_the_box_of_a_caption_is_readable_on_every_accent(self) -> None:
+        with easing_curves.library_page() as page:
+            for accent, contrast in easing_curves.evaluate(page, BOX_COLORS):
+                with self.subTest(accent=accent):
+                    self.assertGreaterEqual(contrast, 3)
+
+    def test_wrong_options_of_captions_are_explained(self) -> None:
+        with easing_curves.library_page() as page:
+            for options, message in WRONG_CAPTION_OPTIONS.items():
+                with self.subTest(options=options), self.assertRaisesRegex(Exception, re.escape(message)):
+                    easing_curves.evaluate(page, DRAW_CAPTION.replace("OPTIONS", options))
+
+    def test_picture_of_the_caption_styles_matches_the_code(self) -> None:
+        now = self.root / "now.png"
+        now.write_bytes(caption_styles.draw())
+        saved, drawn = (raw_picture(file, 0, (480, 270)) for file in (caption_styles.PICTURE, now))
+        self.assertGreater(picture_likeness(saved, drawn), 25, "run python scripts/caption_styles.py")
 
     def test_split_keeps_each_visible_character_whole(self) -> None:
         self.write("work/projects/motion/data/motion.json", {"page": self.page, "duration": 3})

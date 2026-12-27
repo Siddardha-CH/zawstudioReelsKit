@@ -1510,6 +1510,43 @@ The result is a draft. Read it, because a model can mishear names, write a numbe
 - The filter of ffmpeg 9.0 writes wrong words for a language code that its model does not know. From 9.1 on the command stops with an error.
 - On Windows ffmpeg cannot open a `ggml` file when its name has letters such as `ż`. Rename the file.
 
+### Caption styles
+
+`captions(stage, list, { style, accent })` gives the captions a ready look:
+
+```js
+const show = captions(stage, file.captions, { style: 'pop', accent: '#FF3B30' });
+```
+
+| Style | What it does | Fits |
+|---|---|---|
+| `minimal` | shows the whole caption with a thin outline and a soft shadow | calm films, interviews, products and long sentences |
+| `karaoke` | fills each word with the accent from left to right while it is spoken | songs, rhymes and text that the viewer reads along |
+| `pop` | adds large words one by one, each with a short bounce | openings, short statements and fast cuts |
+| `box` | puts a box in the accent color behind the word that is spoken | tutorials, lists and busy pictures |
+| `typewriter` | types the letters with a caret, at most 0.05 s for a letter | commands, messages, quotes and searches |
+
+![Every caption style at three moments on a light, a medium and a dark background](../assets/caption-styles.png)
+
+- `accent` is any color of CSS. Without it the styles use `--brand-accent` of the [brand theme](09-store-assets.md#brand-theme), or yellow when there is none.
+  The word in the box is black or white, whichever is easier to read on the accent.
+- The text is white with a dark outline, so it can be read on every background. It is centered between x 150 and 930 and ends at y 1228,
+  inside the free area of Instagram, TikTok and YouTube. When a platform leaves less room, `reels check --deep` names the text and your CSS moves it.
+- The styles take the font of the page. Load one that has all letters of the text, `reels check` names the missing ones.
+- Your own CSS is stronger than a style, whatever its selector is, for example `.caption { bottom: 45%; font-size: 72px }`. The word that is spoken has the class `now`.
+- Each frame depends only on the film time, so motion blur and several workers give the same film.
+- The corners of an outline made with `-webkit-text-stroke` reach out of the area that Chrome repaints, so a few dark pixels can stay when a word changes.
+  The transparent `text-shadow` of the styles makes this area larger. Set one in your own CSS too when it draws such an outline.
+- Without `style` nothing changes in the look: the captions have only the classes above, and `accent` sets the CSS variable `--caption-accent` for your own rules.
+- In `typewriter` every word has its full width from the first letter on, so no word moves while the text is typed. Connected letters, as in Arabic, join as they come.
+  For a text from right to left add `direction: rtl` to your CSS for `.caption`.
+- A wrong style, a misspelled option or an option that is not in an object stops the film with a message that names the right ones,
+  for example `captions(): there is no style 'neon', use minimal, karaoke, pop, box, typewriter`.
+- A text film draws whole captions with `color` and `box_color` of its [`captions`](#captions-of-a-text-film) and has no styles, because each of them except `minimal` changes with the words.
+
+The code is in `motion/runtime/caption-styles.js`. After a change of a style, draw the picture again with `python scripts/caption_styles.py`. A live test compares
+the picture with the code.
+
 ### Shift, stretch and merge
 
 After a new cut of the voice-over the saved captions do not have to be imported again:
