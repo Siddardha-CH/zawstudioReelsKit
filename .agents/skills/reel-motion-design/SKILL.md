@@ -26,8 +26,8 @@ Goal: a film where everything has weight, depth and a reason to move.
 1. Take the time grid from `reel-hook-pacing`, and the colors and fonts from the brand. Do not choose your own.
    With `work/assets/brand/theme.json` write its variables, such as `var(--brand-accent)`, instead of the values.
 2. Name one main movement per scene. Everything else supports it and is smaller.
-3. Write each scene as a **pure function of time**. Forbidden: `Date.now`, `Math.random`, `requestAnimationFrame`, CSS transitions
-   and CSS animations. Use `random(seed)` for randomness and `wobble(t, seed)` for camera drift.
+3. Write each scene as a **pure function of time**. Forbidden: `Date.now`, `Math.random`, `requestAnimationFrame` and CSS transitions.
+   `@keyframes` and `element.animate()` are allowed, because `createFilm` moves them from the start of their scene. Use `random(seed)` for randomness and `wobble(t, seed)` for camera drift.
 4. Compose movement from ready blocks:
 
    | Block | Use |
@@ -41,7 +41,9 @@ Goal: a film where everything has weight, depth and a reason to move.
    | `split` and `reveal` | letters rising from a mask |
    | `sequence(parts)` | start and end of named parts, so one new length moves all later ones |
    | `stagger(count, { each, from })` | delays of a list, grid or letters from the start, end, center or in a random order |
-   | `clip(parent, file, { at, from, duration, speed })` | a video inside the film, see `docs/architecture/03-providers.md` |
+   | `cue(at, 'whoosh', { strength })` | the sound of a movement, called while the page loads, see the skill `reel-sound-design` |
+   | `clip(parent, file, { at, from, duration, speed, stabilize })` | a video inside the film, `stabilize: true` for a shaky one, see `docs/architecture/03-providers.md` |
+   | `lottie(parent, file, { at, speed, loop })` | a `.lottie` or `.json` animation from a designer. The user adds the player, see `docs/architecture/03-providers.md` |
 
    Keep the parts in `data/timeline.json` when the score needs the same times, as `docs/architecture/02-pipeline.md` shows.
 
@@ -61,6 +63,7 @@ Goal: a film where everything has weight, depth and a reason to move.
 - Set the same length in `duration_s` of `reel.json`, `duration` of `motion.json` and `createFilm`. A `[WARN]` about different film lengths names the places to correct.
 - Leave `fps` and `samples` out of `motion.json`. `reel-render-settings` chooses them, and `--quality draft` gives a fast preview.
 - Keep fonts, photos and scripts in the project. An internet address in the page stops the render, and `allow_network` in `motion.json` is only for a user who asks for it.
+- A name, price or date that differs between versions goes into `params` of `motion.json`, and the page reads `film.params.price`. `--set price=49` then renders another version, and `reels batch work/projects/<slug> offers.csv` one film for each row of a table (`docs/architecture/02-pipeline.md`). More than ten films can take hours, so ask the user before you add `--yes`.
 - Three.js: call `renderer.setPixelRatio(devicePixelRatio)`, so that 3D stays sharp in 4K.
 - **Logo:** keep the flat mark in its own colors. Move the camera, light or background, not the shape. Avoid thick extrusion, glossy or
   glowing material, colored side lights, endless swinging and light streaks. They look like a cheap ad.

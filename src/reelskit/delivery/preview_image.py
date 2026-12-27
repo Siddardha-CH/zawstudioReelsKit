@@ -5,7 +5,6 @@ from __future__ import annotations
 import math
 import shutil
 import subprocess
-import tempfile
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
@@ -15,6 +14,7 @@ from reelskit.delivery.file_type import refuse_folder
 from reelskit.delivery.timing import Span, choose_span
 from reelskit.delivery.video_input import video_input
 from reelskit.standards import PREVIEW_IMAGE_MB, PREVIEW_IMAGE_S
+from reelskit.work_folder import work_folder
 
 WIDTHS = (540, 450, 360, 270)
 GIF_RATES = (Fraction(25), Fraction(20), Fraction(25, 2), Fraction(10))
@@ -313,11 +313,11 @@ def _too_large(request: Request, source: Source, result: Result) -> ValueError:
 
 def save(request: Request, source: Source, recipes: Sequence[Recipe], encoder: str, out: Path) -> Result:
     """Save the best animation within the limit. One that is too large never reaches ``out``."""
-    with tempfile.TemporaryDirectory(prefix="reels-preview-") as folder:
+    with work_folder("reels-preview-") as folder:
         files: dict[Recipe, Path] = {}
 
         def weigh(recipe: Recipe) -> int:
-            files[recipe] = Path(folder) / f"try{len(files)}"
+            files[recipe] = folder / f"try{len(files)}"
             return encode(source, request.format, recipe, encoder, files[recipe], request.stop)
 
         result = search(recipes, weigh, request.limit)

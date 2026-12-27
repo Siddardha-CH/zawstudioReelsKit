@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 from typing import Any
 
+from reelskit.delivery.profiles import RATIOS, VERTICAL
 from reelskit.film.validation import validate_film
 from reelskit.motion.spec import MotionSpec, load_spec, problems
 from reelskit.project.config import warnings
@@ -53,9 +54,22 @@ class MotionSpecTests(unittest.TestCase):
         self.assertEqual(times[0], 0.5)
         self.assertLess(times[-1], 0.5 + 0.5 / 60)
 
-    def test_missing_files_and_wrong_format_are_reported(self) -> None:
-        spec = MotionSpec("a.html", 4, score="s.py", width=1920, fps=29)
-        self.assertEqual(len(problems(spec, self.root)), 4)
+    def test_missing_files_and_wrong_frame_rate_are_reported(self) -> None:
+        spec = MotionSpec("a.html", 4, score="s.py", fps=29)
+        self.assertEqual(len(problems(spec, self.root)), 3)
+
+    def test_file_names_only_the_vertical_layout(self) -> None:
+        for size in ({"width": 1920}, {"width": 1920, "height": 1080}, {"height": 1350}):
+            with self.subTest(size), self.assertRaisesRegex(ValueError, "1080 x 1920, .+ the shape with --ratio$"):
+                self.load(page="a.html", duration=4, **size)
+
+    def test_layout_belongs_to_the_chosen_shape_or_to_the_one_of_the_project(self) -> None:
+        self.assertEqual(self.load(page="a.html", duration=4).ratio, VERTICAL)
+        touch(self.root / "reel.json", b'{"format": "16:9"}')
+        spec = self.load(page="a.html", duration=4)
+        self.assertEqual((spec.width, spec.height, spec.ratio.name), (1920, 1080, "16:9"))
+        square = load_spec(self.root / "motion.json", RATIOS["1:1"])
+        self.assertEqual((square.width, square.height, square.ratio.name), (1080, 1080, "1:1"))
 
     def test_length_has_the_same_limit_as_a_text_film(self) -> None:
         touch(self.root / "a.html")

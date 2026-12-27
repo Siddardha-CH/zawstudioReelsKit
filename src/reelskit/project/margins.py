@@ -3,8 +3,8 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from reelskit.delivery.profiles import Platform
-from reelskit.standards import LAYOUT_SIZE, SAFE_MARGIN
+from reelskit.delivery.profiles import VERTICAL, Platform, Ratio, Zones
+from reelskit.standards import SAFE_MARGIN
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,30 +26,45 @@ class Element:
             raise ValueError(f"{self.name}: height cannot be negative")
 
 
-def violations(elements: Iterable[Element], margin: int = SAFE_MARGIN) -> list[str]:
-    """List elements that leave the safe area, which allows for phones cropping the frame edges."""
-    left_limit, right_limit = margin, LAYOUT_SIZE[0] - margin
+def violations(
+    elements: Iterable[Element],
+    margin: int = SAFE_MARGIN,
+    ratio: Ratio = VERTICAL,
+    platform: Platform | None = None,
+) -> list[str]:
+    """List elements that leave the safe area at the sides, which allows for phones cropping the frame edges.
+
+    With a ``platform`` the buttons that it draws at a side count too.
+    """
+    zones = platform.zones_for(ratio) if platform else Zones(margin, margin, margin, margin)
+    left_limit, right_limit = zones.left, ratio.width - zones.right
+    app = platform.does("cover") if platform else ""
     problems: list[str] = []
     for element in elements:
         left, right = element.x, element.x + element.width
         if left < left_limit:
-            problems.append(f"{element.name}: left edge at {left:g} px, minimum is {left_limit} px")
+            limit = f"{app} everything left of" if zones.left > margin else "minimum is"
+            problems.append(f"{element.name}: left edge at {left:g} px, {limit} {left_limit} px")
         if right > right_limit:
-            problems.append(f"{element.name}: right edge at {right:g} px, maximum is {right_limit} px")
+            limit = f"{app} everything right of" if zones.right > margin else "maximum is"
+            problems.append(f"{element.name}: right edge at {right:g} px, {limit} {right_limit} px")
     return problems
 
 
-def covered(elements: Iterable[Element], platform: Platform) -> list[str]:
+def covered(elements: Iterable[Element], platform: Platform, ratio: Ratio = VERTICAL) -> list[str]:
     """List elements that end up under the interface of a platform. Elements without a height are skipped."""
-    top_limit, bottom_limit = platform.zones.top, LAYOUT_SIZE[1] - platform.zones.bottom
-    app = "the apps cover" if platform.name == "all" else f"{platform.name} covers"
+    zones = platform.zones_for(ratio)
+    top_limit, bottom_limit = zones.top, ratio.height - zones.bottom
+    app = platform.does("cover")
     problems: list[str] = []
     for element in elements:
         if element.y is None or element.height is None:
             continue
         top, bottom = element.y, element.y + element.height
         if top < top_limit:
-            problems.append(f"{element.name}: top edge at {top:g} px, {app} everything above {top_limit} px")
+            limit = f"{app} everything above" if zones.top > SAFE_MARGIN else "minimum is"
+            problems.append(f"{element.name}: top edge at {top:g} px, {limit} {top_limit} px")
         if bottom > bottom_limit:
-            problems.append(f"{element.name}: bottom edge at {bottom:g} px, {app} everything below {bottom_limit} px")
+            limit = f"{app} everything below" if zones.bottom > SAFE_MARGIN else "maximum is"
+            problems.append(f"{element.name}: bottom edge at {bottom:g} px, {limit} {bottom_limit} px")
     return problems

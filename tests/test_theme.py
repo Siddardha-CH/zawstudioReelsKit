@@ -331,6 +331,28 @@ class FilmNameTests(ThemeTestCase):
         shown = theme.apply({"captions": captions}, self.root)["captions"]
         self.assertEqual(shown, {"box_color": "#FF3B30", "font": FONT_FILE, "size": 120, "file": "brand.srt"})
 
+    def test_space_around_a_clip_takes_the_colors_of_the_brand(self) -> None:
+        self.write_brand()
+        look = theme.load(self.root)
+        clip = {"file": "a.mp4", "fit": "contain", "fill": "gradient"}
+        for given, colors, files in (
+            ({}, ("#FF3B30", "#F3EAD7"), [THEME.as_posix()]),
+            ({"fill_color": "brand.paper"}, ("#F3EAD7", "#FF3B30"), [THEME.as_posix()]),
+            ({"fill_color": "#000000", "fill_end_color": "#111111"}, ("#000000", "#111111"), []),
+        ):
+            with self.subTest(given):
+                film = self.film(scenes=[scene(clip=clip | given)])
+                shown = load_spec(self.write("film.json", film)).scenes[0].clip
+                assert shown is not None
+                self.assertEqual((shown.fill_color, shown.fill_end_color), colors)
+                self.assertEqual(list(dict.fromkeys(theme.film_files(film, self.root, look))), files)
+
+    def test_space_around_a_clip_without_a_theme_takes_the_background_of_the_film(self) -> None:
+        clip = {"file": "a.mp4", "fit": "contain", "fill": "color"}
+        film = self.film(scenes=[scene(clip=clip)])
+        self.assertEqual(theme.apply(film, self.root)["scenes"][0]["clip"], clip | {"fill_color": "#101018"})
+        self.assertEqual(theme.film_files(film, self.root, theme.load(self.root)), [])
+
     def test_other_values_stay(self) -> None:
         self.write_brand()
         touch(self.root / "brand.ttf")

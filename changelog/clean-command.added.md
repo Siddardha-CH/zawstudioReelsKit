@@ -1,0 +1,1 @@
+`reels clean` lists the temporary folders that stopped commands left behind, with their size and age, and deletes them only with `--yes`. It never deletes a folder in use, a folder without the marker of the kit, or any source, asset or film.

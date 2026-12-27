@@ -1,0 +1,1 @@
+`cue(1.2, 'whoosh', { strength: 0.7 })` in the page of an animated film names a sound at its time, so a moved scene moves its sound too. The built-in effects play the cues, or `compose(cues)` in `score.py` gets them, and `reels frames` and `reels wave` show them.

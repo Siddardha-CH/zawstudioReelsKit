@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import json
 import posixpath
 import sys
 from collections.abc import Callable, Sequence
@@ -10,9 +11,11 @@ from time import monotonic
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
+from reelskit.motion.animations import LIST_SCRIPT, Animations
 from reelskit.motion.network import NetworkGuard
 from reelskit.motion.spec import MotionSpec
-from reelskit.project import theme
+from reelskit.project import params, theme
+from reelskit.sound.cues import Cue
 
 CHROMIUM_FIX = {"linux": "playwright install --with-deps chromium"}
 CHROMIUM_FIX |= dict.fromkeys(("win32", "darwin"), "playwright install chromium")
@@ -30,9 +33,15 @@ for (const type of ['error', 'unhandledrejection']) {
   addEventListener(type, (event) => { window.filmFailed ||= event instanceof ErrorEvent || type !== 'error' });
 }
 """
+_SHAPE = "window.film = {...window.film, ...%s};"
+_STARTED = "window.film?.seek !== undefined"
 _READY = """limit => Promise.race([
   Promise.resolve(window.film.ready).then(() => true),
   new Promise((resolve) => setTimeout(resolve, limit, false)),
+])"""
+_REASON = """limit => Promise.race([
+  Promise.resolve(window.film?.ready).then(() => '', (error) => error?.message ?? String(error)),
+  new Promise((resolve) => setTimeout(resolve, limit, '')),
 ])"""
 _DRAW_CLIPS = _READY.replace("window.film.ready", "window.filmClips.draw()")
 _BROWSER_ARGS = ["--ignore-gpu-blocklist", "--force-color-profile=srgb"]
@@ -132,26 +141,49 @@ class Camera:
         self._page.add_init_script(_WATCH_ERRORS)
         if brand := theme.page_script(Path.cwd()):
             self._page.add_init_script(brand)
+        if spec.params:
+            self._page.add_init_script(params.page_script(spec.params))
+        shape = {**viewport, "ratio": spec.ratio.name}
+        self._page.add_init_script(_SHAPE % json.dumps(shape))
+        self._session = self._page.context.new_cdp_session(self._page)
+        self._stop_animation_clock()
         self._open_requests: set[Any] = set()
         self._page.on("request", self._open_requests.add)
         self._page.on("requestfinished", self._open_requests.discard)
         self._page.on("requestfailed", self._open_requests.discard)
         self._load(url)
+        self._hear_page()
         self._require_files("the film page did not start")
         try:
-            self._page.wait_for_function("window.film !== undefined || window.filmFailed", timeout=START_TIMEOUT_MS)
-            self._page.evaluate("if (window.film === undefined) throw new Error('window.film is missing')")
+            self._page.wait_for_function(f"{_STARTED} || window.filmFailed", timeout=START_TIMEOUT_MS)
+            self._page.evaluate(f"if (!({_STARTED})) throw new Error('window.film is missing')")
             self._wait_until_ready()
+            self._page.evaluate("window.filmCues?.close()")
+            self._free_animation_clock()
         except Exception as error:
             raise MotionError(f"the film page did not start: {self._explain() or error}") from error
         self._clip = {"x": 0, "y": 0, **viewport, "scale": scale}
-        self._session = self._page.context.new_cdp_session(self._page)
         self._require_files("the film page did not start")
 
     def _note_failure(self, request: Any) -> None:
         """Note a failed request. The browser itself stops the download of a video when the film moves in it."""
         if (request.resource_type, request.failure) != ("media", "net::ERR_ABORTED"):
             self.errors.append(f"{request.url}: {request.failure}")
+
+    def _stop_animation_clock(self) -> None:
+        """Keep every animation of CSS at its start while the page loads, so that a short one is not over too early."""
+        self._session.send("Animation.enable")
+        self._session.send("Animation.setPlaybackRate", {"playbackRate": 0})
+
+    def _free_animation_clock(self) -> None:
+        """Let the clock run again in a page without ``createFilm``, which nobody else would do there."""
+        if not self._page.evaluate("Boolean(window.filmAnimations)"):
+            self._session.send("Animation.disable")
+
+    def animations(self) -> Animations:
+        """Return the names of the animations that were on the page at the moments drawn so far."""
+        found = self._page.evaluate(LIST_SCRIPT)
+        return Animations(frozenset(found["moved"]), frozenset(found["skipped"]))
 
     def _start_clips(self, fps: int, cut_clips: ClipCutter) -> None:
         self._plays_clips = self._page.evaluate("fps => Boolean(window.filmClips?.start(fps))", fps)
@@ -176,14 +208,27 @@ class Camera:
             if posixpath.basename(path) != "favicon.ico" and message not in self.errors:
                 self.errors.append(message)
 
-    def _require_files(self, failure: str) -> None:
-        """Stop when the page reported an error. Requests without an answer yet get a moment, but only once."""
+    def _wait_for_answers(self) -> None:
+        """Give the requests without an answer a moment, but only once."""
         deadline = monotonic() + ANSWER_TIMEOUT_MS / 1000
         while self._unanswered and monotonic() < deadline:
             self._page.wait_for_timeout(ANSWER_PAUSE_MS)
         self._unanswered.clear()
+
+    def _require_files(self, failure: str) -> None:
+        """Stop when the page reported an error."""
+        self._wait_for_answers()
         if errors := self._explain():
             raise MotionError(f"{failure}: {errors}")
+
+    def _hear_page(self) -> None:
+        """Give the page time for its own message about a missing file, which says more than the status."""
+        self._wait_for_answers()
+        if not self.errors or self._network.problem():
+            return
+        reason = self._page.evaluate(_REASON, ANSWER_TIMEOUT_MS)
+        if reason and not any(reason in known for known in self.errors):
+            self.errors.append(reason)
 
     def _explain(self) -> str:
         """Join the errors. The browser reports a missing font or style twice, by its status and as a failed request.
@@ -253,6 +298,11 @@ class Camera:
             "Number.isFinite(window.film.duration) ? window.film.duration : null"
         )
         return length
+
+    def cues(self) -> tuple[Cue, ...]:
+        """Return the sounds that the page asked for while it loaded, in the order of the film."""
+        cues = [Cue(**cue) for cue in self._page.evaluate("window.filmCues?.list() ?? []")]
+        return tuple(sorted(cues, key=lambda cue: cue.at))
 
     def ask(self, time: float, script: str, argument: Any = None) -> Any:
         """Show one moment and return what a script reads from the page, without taking a picture."""

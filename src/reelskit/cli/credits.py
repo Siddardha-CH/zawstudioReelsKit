@@ -6,6 +6,7 @@ from pathlib import Path
 from reelskit.cli import console
 from reelskit.cli.arguments import Commands
 from reelskit.cli.checks import require_engine_file
+from reelskit.delivery import cut_freshness
 from reelskit.delivery.file_type import require_type
 from reelskit.project.credits import full_text, post_text, review
 from reelskit.project.used_assets import used_assets
@@ -38,7 +39,7 @@ def _credits(args: argparse.Namespace) -> int:
         require_type(out, ".txt")
     files = _find_files(require_engine_file(args.project_dir), root)
     found = review(files, root, args.own)
-    for note in found.warnings:
+    for note in (*cut_freshness.notes(args.project_dir), *found.warnings):
         console.warning(note)
     if found.problems:
         return console.report(found.problems, "")

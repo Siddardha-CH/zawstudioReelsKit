@@ -5,13 +5,13 @@ from dataclasses import asdict
 from typing import Any
 from unittest import mock
 
-from reelskit.delivery.profiles import PLATFORMS, Zones
+from reelskit.delivery.profiles import PLATFORMS, RATIOS, VERTICAL, Platform, Ratio
 from reelskit.motion import safe_area
-from reelskit.motion.safe_area import LARGEST_ZONES, MAX_MESSAGES, Moment, TextBox
+from reelskit.motion.safe_area import MAX_MESSAGES, Moment, TextBox
 from reelskit.motion.spec import MotionSpec
 from reelskit.standards import OUTSIDE_LIMIT_S, OUTSIDE_STEP_S, OUTSIDE_TOLERANCE, SAFE_MARGIN, VISIBLE_OPACITY
 
-ZONES = PLATFORMS["all"].zones
+EVERYWHERE = PLATFORMS["all"]
 
 type Show = Callable[[float], list[TextBox]]
 
@@ -42,8 +42,12 @@ def every_moment(show: Show) -> list[Moment]:
     return [Moment(time, tuple(show(time))) for time in times]
 
 
-def problems(show: Show, zones: Zones = ZONES) -> list[str]:
-    return safe_area.problems(safe_area.texts_outside(every_moment(show), zones))
+def problems(show: Show, platform: Platform = EVERYWHERE, ratio: Ratio = VERTICAL) -> list[str]:
+    return safe_area.problems(safe_area.texts_outside(every_moment(show), platform, ratio))
+
+
+def look(camera: mock.Mock, duration: float = 3, platform: Platform = EVERYWHERE) -> list[Moment]:
+    return safe_area.look(MotionSpec("page.html", duration), camera, platform.zones_for(VERTICAL))
 
 
 def film_page(show: Show, unread: bool = False) -> mock.Mock:
@@ -111,7 +115,24 @@ class SideTests(unittest.TestCase):
     def test_covered_zones_come_from_the_platform(self) -> None:
         for name, count in (("all", 1), ("youtube", 1), ("instagram", 0), ("tiktok", 0)):
             with self.subTest(name):
-                self.assertEqual(len(problems(always(top=270), PLATFORMS[name].zones)), count)
+                self.assertEqual(len(problems(always(top=270), PLATFORMS[name])), count)
+
+    def test_buttons_at_the_right_side_come_from_the_platform(self) -> None:
+        for name, limit in (("snapchat", 918), ("pinterest", 885)):
+            with self.subTest(name):
+                found = problems(always(right=940), PLATFORMS[name])
+                self.assertIn(f"its right edge is at 940 px, the limit is {limit} px", found[0])
+        self.assertEqual(problems(always(right=940)), [])
+
+    def test_limits_belong_to_the_shape_of_the_film(self) -> None:
+        wide = always(left=130, top=130, right=1790, bottom=950)
+        self.assertEqual(problems(wide, ratio=RATIOS["16:9"]), [])
+        for name, side in (("9:16", "right edge is at 1790 px, the limit is 950"), ("1:1", "right edge is at 1790 px")):
+            with self.subTest(name):
+                self.assertIn(side, problems(wide, ratio=RATIOS[name])[0])
+        low = always(top=700, bottom=1000)
+        self.assertEqual(problems(low), [])
+        self.assertIn("bottom edge is at 1000 px, the limit is 828 px", problems(low, ratio=RATIOS["1:1"])[0])
 
     def test_text_that_fills_the_safe_area_is_fine(self) -> None:
         self.assertEqual(problems(always(left=130, top=288, right=950, bottom=1248)), [])
@@ -162,7 +183,7 @@ class MessageTests(unittest.TestCase):
 class LookTests(unittest.TestCase):
     def test_good_film_is_read_once_per_time_limit(self) -> None:
         camera = film_page(always())
-        moments = safe_area.look(MotionSpec("page.html", 3.05), camera)
+        moments = look(camera, 3.05)
         times = [moment.time for moment in moments]
         self.assertEqual((times[:3], times[-1], len(times)), ([0, 0.1, 0.2], 3, 31))
         self.assertEqual(reading_times(camera), [0, 0.5, 1, 1.5, 2, 2.5, 3])
@@ -179,7 +200,7 @@ class LookTests(unittest.TestCase):
             (0, 0.3, [0.1, 0.2, 0.3]),
         ):
             camera = film_page(between(start, end, left=20))
-            safe_area.look(MotionSpec("page.html", 3), camera)
+            look(camera)
             with self.subTest(start=start, end=end):
                 extra = [time for time in reading_times(camera) if time not in {0, 0.5, 1, 1.5, 2, 2.5}]
                 self.assertEqual(extra, expected)
@@ -197,21 +218,43 @@ class LookTests(unittest.TestCase):
             def show(time: float, places: dict[tuple[str, float], float] = places) -> list[TextBox]:
                 return [text_box(element, text=element, left=places[element, time]) for element in ("/0", "/1", "/2")]
 
-            moments = safe_area.look(MotionSpec("page.html", 3), film_page(show))
+            moments = look(film_page(show))
             with self.subTest(film=film):
-                self.assertEqual(safe_area.problems(safe_area.texts_outside(moments, ZONES)), problems(show))
+                self.assertEqual(
+                    safe_area.problems(safe_area.texts_outside(moments, EVERYWHERE, VERTICAL)), problems(show)
+                )
 
-    def test_readings_fit_every_platform(self) -> None:
-        for name, platform in PLATFORMS.items():
+    def test_readings_follow_the_zones_of_the_platform(self) -> None:
+        show = between(0.6, 1.3, right=940)
+        for name, count in (("all", 0), ("snapchat", 1), ("pinterest", 1)):
             with self.subTest(name):
-                self.assertLessEqual(platform.zones.top, LARGEST_ZONES.top)
-                self.assertLessEqual(platform.zones.bottom, LARGEST_ZONES.bottom)
+                platform = PLATFORMS[name]
+                found = safe_area.texts_outside(look(film_page(show), platform=platform), platform, VERTICAL)
+                self.assertEqual(len(found), count)
 
     def test_part_of_the_page_without_an_answer_is_passed_on(self) -> None:
         for unread in (False, True):
-            moments = safe_area.look(MotionSpec("page.html", 3), film_page(always(), unread))
+            moments = look(film_page(always(), unread))
             with self.subTest(unread=unread):
                 self.assertEqual(any(moment.unread for moment in moments), unread)
+
+    def test_text_that_only_one_shape_shows_is_lost(self) -> None:
+        first = every_moment(lambda time: [text_box(), text_box(text="Call us")] if time > 1 else [text_box()])
+        for shown, expected in (
+            (lambda _: [text_box(), text_box(text="Call us")], []),
+            (lambda time: [text_box(), text_box(text="Call us")] if time < 0.3 else [], []),
+            (lambda _: [text_box()], ['"Call us" is in the picture in 9:16 but not in 1:1']),
+        ):
+            with self.subTest(expected=expected):
+                self.assertEqual(safe_area.lost_texts(first, every_moment(shown), ("9:16", "1:1")), expected)
+
+    def test_many_lost_texts_become_one_message(self) -> None:
+        first = every_moment(
+            lambda _: [text_box(f"/{number}", text=f"Text {number}") for number in range(MAX_MESSAGES + 3)]
+        )
+        messages = safe_area.lost_texts(first, [Moment(0, ())], ("9:16", "4:5"))
+        self.assertEqual(len(messages), MAX_MESSAGES + 1)
+        self.assertEqual(messages[-1], "3 more texts are not in the picture in 4:5")
 
     def test_steps_are_close_enough_for_the_time_limit(self) -> None:
         self.assertEqual((OUTSIDE_LIMIT_S, OUTSIDE_STEP_S), (0.5, 0.1))

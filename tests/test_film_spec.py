@@ -25,6 +25,11 @@ class FilmSpecTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             Scene(start=0, end=2, text="x", color="red")
 
+    def test_wrong_times_name_the_scene_by_its_first_text(self) -> None:
+        for texts in ({"text": "One"}, {"texts": [{"text": "One"}, {"text": "Two"}]}):
+            with self.subTest(texts), self.assertRaisesRegex(ValueError, "scene 'One': start must be lower than end"):
+                film_spec(scenes=[{"start": 2, "end": 1} | texts])
+
     def test_only_a_scene_with_a_clip_can_go_without_text(self) -> None:
         clip = {"file": "clip.mp4"}
         shown = film_spec(scenes=[{"start": 0, "end": 2, "clip": clip}]).scenes[0]
@@ -173,10 +178,12 @@ class PlaceTests(unittest.TestCase):
             ({"music": quiet}, -20.02),
             ({"voice": full, "music": quiet}, -14),
             ({"voice": quiet, "music": full}, -14),
+            ({"tracks": [quiet | {"role": "effect"}]}, -14),
+            ({"audio": quiet, "tracks": [quiet | {"role": "effect"}]}, -14),
         ):
             with self.subTest(sounds=sounds):
                 spec = film_spec(**sounds)
-                self.assertEqual(spec.sounds.keys(), sounds.keys())
+                self.assertEqual(spec.sounds.keys(), sounds.keys() - {"tracks"})
                 self.assertAlmostEqual(spec.expected_lufs, expected, places=2)
                 quieter = scene(clip={"file": "clip.mp4", "volume": 0.2})
                 with_clip = film_spec(scenes=[quieter], **sounds).expected_lufs
@@ -184,8 +191,28 @@ class PlaceTests(unittest.TestCase):
 
     def test_recordings_are_the_clips_and_every_sound(self) -> None:
         sounds = {name: {"file": f"{name}.mp4"} for name in ("audio", "voice", "music")}
-        spec = film_spec(scenes=[scene(), scene(clip={"file": "clip.mp4"})], **sounds)
-        self.assertEqual(spec.recordings, ["clip.mp4", "audio.mp4", "voice.mp4", "music.mp4"])
+        tracks = [{"file": "bell.wav", "role": "effect"}]
+        spec = film_spec(scenes=[scene(), scene(clip={"file": "clip.mp4"})], tracks=tracks, **sounds)
+        self.assertEqual(spec.recordings, ["clip.mp4", "audio.mp4", "voice.mp4", "music.mp4", "bell.wav"])
+
+    def test_track_has_a_role_and_a_time(self) -> None:
+        bell = {"file": "bell.wav", "role": "effect"}
+        track = film_spec(tracks=[bell | {"at": 3.2, "volume": 0.6, "scene": "menu"}]).tracks[0]
+        self.assertEqual((track.role, track.at, track.volume, track.scene), ("effect", 3.2, 0.6, "menu"))
+        self.assertEqual(film_spec(tracks=[bell | {"at": -1, "scene": "menu"}]).tracks[0].at, -1)
+        for changes, problem in (
+            ({"role": "sfx"}, "role must be voice, music or effect, not 'sfx'"),
+            ({"at": -1}, "at is -1, it must be 0 or more. Only a sound tied to a scene can start before it"),
+            ({"volume": 0}, "volume must be above 0 and at most 1"),
+            ({"start_s": -1}, "start_s, fade_in_s and fade_out_s cannot be negative"),
+        ):
+            with self.subTest(changes), self.assertRaises(SpecError) as caught:
+                film_spec(tracks=[bell, bell | changes])
+            self.assertEqual(caught.exception.problems, [f"film.json: tracks item 2: {problem}"])
+
+    def test_picture_behind_a_clip_is_a_recording_too(self) -> None:
+        clip = {"file": "clip.mp4", "fit": "contain", "fill": "image", "fill_image": "wall.jpg"}
+        self.assertEqual(film_spec(scenes=[scene(clip=clip)]).recordings, ["clip.mp4", "wall.jpg"])
 
 
 if __name__ == "__main__":

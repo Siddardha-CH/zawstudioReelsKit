@@ -28,7 +28,7 @@ class FlashingArgumentTests(FlashingCase):
         Path("reel").mkdir()
         self.assertEqual(main(["flashing", "reel"]), 2)
         self.assertIn(str(Path("reel/out/reel.mp4")), self.errors.getvalue())
-        self.assertIn("render the project first", self.errors.getvalue())
+        self.assertIn("run `reels render", self.errors.getvalue())
 
     def test_missing_package_names_the_command_that_installs_it(self) -> None:
         with mock.patch("importlib.util.find_spec", return_value=None):

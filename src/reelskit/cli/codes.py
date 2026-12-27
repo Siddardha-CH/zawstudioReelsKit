@@ -10,11 +10,17 @@ from __future__ import annotations
 
 import re
 
+from reelskit.cli.platform_label import without_label
+
 GENERAL = "other"
 _JSON = r'[^:"\n]+\.json: '
 _FILE = rf"({_JSON})?"
-_FIELD = rf"{_JSON}(\w+( (item )?\d+)*: )*"
+_TOML = r"(~/)?reels\.toml: "
+_FIELD = rf"{_JSON}((ratios \d+:\d+|\w+( (item )?\d+)*): )*"
 _KIND = r"(text|a (whole )?number|true or false|an object|a list( of [\w ]+)?)"
+_TABLE = r'[^:"\n]+'
+_ROW = rf"{_TABLE}, row \d+"
+_CELL = rf"{_ROW}, column[\w ]*"
 _CAPTION = rf"{_FILE}captions? \d+( to \d+)? \([^()]+\): "
 CATALOGUE = (
     ("command.stopped", r"^stopped by the user$"),
@@ -22,25 +28,42 @@ CATALOGUE = (
     ("command.help", r"^usage: reels[^\n:]* \[-h\]"),
     ("argument.missing", r"^the following arguments are required: \S+(, \S+)*$"),
     ("argument.unknown", r"^unrecognized arguments: .+$"),
-    ("argument.invalid", r"^((argument \S+|ambiguous option): .+|--limit must be above 0 seconds, not \S+)$"),
+    (
+        "argument.invalid",
+        (
+            r"^((argument \S+|ambiguous option): .+|--limit must be above 0 seconds, not \S+"
+            r"|--target must be (a number|from \S+ to \S+, not \S+))$"
+        ),
+    ),
     (
         "argument.no_effect",
         (
             r"^(--(provider|workers|yes) works only with .+|--limit and --yes work only together with --snap"
-            r"|--version works alone or with --note, .+|--keep saves only the whole film, .+|--(from"
+            r"|--version works alone or with --note, .+|--(keep|stems) saves only the whole film, .+|--(from"
             r"|dry-run) needs --shift.+|--shift, --scale and --merge change saved captions: .+"
-            r"|--replace belongs to an import: .+)$"
+            r"|--replace belongs to an import: .+|--model, --language and --yes work only with --from-audio, .+"
+            r"|--from-audio works alone: .+)$"
         ),
     ),
     (
         "argument.no_answer",
-        r"^nothing was (removed|written), because nobody answered the question\. Add --yes to skip it$",
+        (
+            r"^nothing was (removed|rendered|written|downloaded), because nobody answered the question\. "
+            r"Add --yes to skip it$"
+        ),
     ),
     ("program.missing", r"^\w+( and \w+)? (was )?not found in PATH"),
     (
         "program.failed",
-        r"^((ffmpeg|ffprobe|hyperframes) failed(: |$)|ffmpeg cannot (make the small film|mix the voice) .+: ).*$",
+        (
+            r"^((ffmpeg|ffprobe|ffplay|afplay|paplay|aplay|hyperframes) failed(: |$)"
+            r"|ffmpeg cannot (make the small film|mix the voice) .+: ).*$"
+        ),
     ),
+    ("cue.unknown", r"^no effect has the name '.*', so its cue at .+ is not heard, .+$"),
+    ("cue.outside", r"^the cue '.*' at \S+ s comes after the end of the film \(\S+ s\)$"),
+    ("cue.unused", r"^the sounds of cue\(\) in the film page are not heard, write compose\(cues\) in .+ to get them$"),
+    ("cue.not_read", r"^the cues of the film page were not read, so the picture is without them: .*$"),
     (
         "page.blocked",
         (
@@ -56,6 +79,11 @@ CATALOGUE = (
     ("page.not_captured", r"^the browser cannot capture \S+ s of the film: .*$"),
     ("page.not_allowed", rf"^{_FILE}(allow_folders cannot open|the film cannot open the page) .+: .+$"),
     ("page.network_address", rf"^{_FILE}allow_network item \d+ must be only a scheme and a host, .+$"),
+    ("page.animations", r"^these animations of the page follow the film time from the start of their scene: .+\.$"),
+    (
+        "page.transitions",
+        r"^a CSS transition does not play in a film, only its end is shown: .+\. Use tween\(\) or @keyframes instead$",
+    ),
     ("page.allowed", r"^(motion\.json allows the film page to use|The film page may also read:) .+$"),
     ("score.failed", r'^([A-Za-z]:)?[^:"\n]+\.(?i:py)(, line \d+)?: \w+: .*$'),
     ("score.no_compose", r"\.(?i:py) has no compose\(\) function$"),
@@ -64,8 +92,8 @@ CATALOGUE = (
     (
         "name.unknown",
         (
-            rf"^({_FIELD})?unknown (content|platform|quality|resolution|size|provider|agent|align"
-            r"|place) '.*'(\. Available: |, use one of: ).+$"
+            rf"^({_FIELD}|{_TOML})?unknown (content|platform|quality|resolution|size|provider|agent|align|effect"
+            r"|place|ratio) '.*'(\. Available: |, use one of: ).+$"
         ),
     ),
     (
@@ -75,7 +103,7 @@ CATALOGUE = (
             r"|: missing file |^there is no film .+, check the path$)"
         ),
     ),
-    ("file.unreadable", r"^cannot read (?!any sound from |the length of |the logo |all of ).+: .+$"),
+    ("file.unreadable", r"^cannot read (?!any sound from |the length of |the logo |the fill image |all of ).+: .+$"),
     ("file.system_error", r"^\[(Errno|WinError) \d+\] .*$"),
     ("file.removed", r"^removed: "),
     ("json.encoding", rf"^{_JSON}is not saved as UTF-8, "),
@@ -92,12 +120,69 @@ CATALOGUE = (
             r"|describes version \d+|beats is empty|the times of beats and bars must grow)$"
         ),
     ),
+    ("config.syntax", rf"^{_TOML}(invalid TOML: .+|is not saved as UTF-8, .+)$"),
+    ("config.unknown_name", rf"^{_TOML}unknown name .+, (did you mean \w+\?|it can be [\w, ]+)$"),
+    ("config.secret", rf"^{_TOML}a secret does not belong here, move .+ to an environment variable, such as \w+$"),
+    (
+        "config.wrong_value",
+        (
+            rf"^{_TOML}(\w+ must be a name in quotes|workers must be a whole number, 1 or more"
+            r"|language must be a language code, .+|output (must be a folder, |cannot start with ).+)$"
+        ),
+    ),
+    ("config.output_folder", rf"^{_TOML}output puts the results of .+ between its own files, choose another folder$"),
+    (
+        "config.output_taken",
+        r"^the results folder .+ belongs to .+, not to .+: "
+        r"rename one of the two project folders, or choose another output in reels\.toml$",
+    ),
+    ("param.value", rf"^(--set \w+|{_JSON}\w+|{_CELL}): must (be|have at most) .+, not .+$"),
+    (
+        "param.definition",
+        (
+            rf"^{_JSON}params: (the name '.*' must start with a letter and have only .+|\w+: (type must be one of: .+"
+            r"|(min and max work|max_length works) only with .+|max_length must be 1 or more"
+            r"|min must not be above max|default must (be|have) .+, not .+)"
+            r"|\w+ and \w+ differ only in the case of their letters, .+)$"
+        ),
+    ),
+    (
+        "param.unknown",
+        (
+            rf"^(--set[\w ]*: |{_JSON}([\w ]+(: texts item \d+)?: )?|{_CELL}: |{_TABLE}: )"
+            r"(there is no parameter '.*', .+|\S+ has no parameters, describe .+ in its params first)$"
+        ),
+    ),
+    ("param.repeated", r"^--set[\w ]*: given more than once, keep one$"),
+    (
+        "table.format",
+        (
+            rf"^{_TABLE}: (is not saved as UTF-8, save it again as CSV .+|line \d+: wrong quotation marks, .+"
+            r"|has no rows below the names of the columns)$"
+        ),
+    ),
+    (
+        "table.columns",
+        (
+            rf"^({_ROW}: (names no columns, .+|column \d+ has no name)|{_CELL}: is there more than once"
+            rf"|{_TABLE}: there is no column '.*', use one of: .+)$"
+        ),
+    ),
+    ("table.cells", rf"^{_ROW}: needs \d+ cells like row \d+, not \d+(\. Write a text .+)?$"),
+    (
+        "table.film_name",
+        (
+            rf"^({_CELL}: (must have a letter or digit for the name of a film, not .+|names the same film as row \d+"
+            rf"|'.*' cannot be the name of a film, .+)|{_ROW}: has the same values as row \d+)$"
+        ),
+    ),
+    ("table.film", rf"^{_ROW}: {_JSON}.+$"),
     ("project.created", r"^project created: (?P<file>[^\n]+)"),
     ("project.next_steps", r"^It already has a short sample film\. Next steps:"),
     ("project.exists", r"^project already exists: "),
     ("project.missing", r"^(no such project|the project folder does not exist): "),
     ("project.slug", r"^a slug may contain only "),
-    ("project.valid", r"^configuration and margins are valid$"),
+    ("project.valid", r"^configuration and margins are valid( for [\d:, ]+)?$"),
     ("project.damaged", r"^the project .+ is damaged: .*$"),
     ("project.check_failed", r": [\w ]*in the last check, run `reels check .+`$"),
     ("project.render_failed", r": the last render failed: [\w ]*$"),
@@ -105,7 +190,15 @@ CATALOGUE = (
     ("project.not_checked", r"^\d+ of them have no valid check, run `reels list` to see them\.$"),
     ("project.not_recorded", r"^the result is not saved for `reels list`: .*$"),
     ("examples.missing", r"^no examples/ here: "),
-    ("setting.format", rf"^{_FILE}format must be 9:16$"),
+    (
+        "clean.not_deleted",
+        r"^Nothing is deleted yet\. To delete what stopped commands left \(.+\): `reels clean .*--yes`$",
+    ),
+    ("clean.nothing", r"^There is nothing to delete\.$"),
+    ("clean.deleted", r"^deleted \d+ folders?, \S+ [kMG]?B$"),
+    ("clean.failed", r"^cannot delete .+: .*$"),
+    ("clean.folder_missing", r"^no such folder: .+$"),
+    ("setting.format", rf"^{_FILE}format must be one of: .+$"),
     ("setting.fps", rf"^{_FILE}fps must be (one of: [\w, ]+|greater than 0)$"),
     (
         "setting.duration",
@@ -113,33 +206,55 @@ CATALOGUE = (
     ),
     (
         "setting.layout_size",
-        rf"^{_FILE}(width and height|size is the layout and) must be 1080 x 1920, choose the output with --size$",
+        (
+            rf"^{_FILE}(width and height must be 1080 x 1920, choose the output with --size and the shape with --ratio"
+            r"|size is the layout and must be [\dx, or]+, choose the output with --size)$"
+        ),
     ),
-    ("setting.loudness", rf"^{_FILE}audio_lufs must be from \S+ to \S+, not \S+$"),
+    (
+        "setting.loudness",
+        (
+            rf"^{_FILE}((target|audio)_lufs must be from \S+ to \S+, not \S+"
+            r"|target_lufs and audio_lufs are two names for the same loudness, keep only target_lufs)$"
+        ),
+    ),
+    ("setting.no_effect", rf"^{_FILE}loudness_lufs has no effect, write .+ instead of it$"),
     ("setting.motion_blur", rf"^{_FILE}(samples must be 1 or more|shutter must be from 0 to 1)$"),
     (
         "margin.left",
-        r": left edge at \S+ px, minimum is \d+ px(, put a line break in its text or use a smaller size)?$",
+        (
+            r": left edge at \S+ px, ([\w ]+ covers? everything left of|minimum is) \d+ px"
+            r"(, put a line break in its text or use a smaller size)?$"
+        ),
     ),
     (
         "margin.right",
-        r": right edge at \S+ px, maximum is \d+ px(, put a line break in its text or use a smaller size)?$",
+        (
+            r": right edge at \S+ px, ([\w ]+ covers? everything right of|maximum is) \d+ px"
+            r"(, put a line break in its text or use a smaller size)?$"
+        ),
     ),
     (
         "margin.top",
-        r": top edge at \S+ px, [\w ]+ covers? everything above \d+ px(, change y or size of the captions)?$",
+        (
+            r": top edge at \S+ px, ([\w ]+ covers? everything above|minimum is) \d+ px"
+            r"(, change y or size of the captions)?$"
+        ),
     ),
     (
         "margin.bottom",
-        r": bottom edge at \S+ px, [\w ]+ covers? everything below \d+ px(, change y or size of the captions)?$",
+        (
+            r": bottom edge at \S+ px, ([\w ]+ covers? everything below|maximum is) \d+ px"
+            r"(, change y or size of the captions)?$"
+        ),
     ),
     ("element.size", r": (y and height must be set together|(width|height) cannot be negative)$"),
     ("film.missing", r"^(no film to render yet: |no motion\.json or film\.json in )"),
     (
         "film.not_rendered",
         (
-            r"^(there is no .+, (render the project first or give the path of a film"
-            r"|run `reels render .+` first or name another film)|there is no film to review at .+: .+)$"
+            r"^(there is no .+, run `reels render .+` first or name another film"
+            r"|there is no film to review at .+: .+)$"
         ),
     ),
     ("film.two_files", r"(^|, so )motion\.json is rendered( and film\.json is not: |\.$)"),
@@ -153,8 +268,10 @@ CATALOGUE = (
     ("composition.unused_fields", rf"^{_FILE}[\w, ]+: not used with a composition, put them in its HTML file$"),
     ("composition.length", r"^the composition ends at "),
     ("composition.no_picture", r"^the composition has no picture at "),
+    ("composition.shape", rf"^{_FILE}the composition is a \d+:\d+ page and cannot change its shape: .+$"),
     ("scene.time", rf"^({_FIELD})?scene '.*': start must be lower than end$"),
     ("scene.after_film", rf"^{_FILE}scene \d+ ends after the film \("),
+    ("scene.name", rf"^{_FILE}scenes \d+( and \d+)+ have the same name '.*', give each scene its own$"),
     ("scene.empty", rf"^({_FIELD})?text cannot be empty(, only a scene with a clip can go without it)?$"),
     ("scene.text_time", rf"^({_FIELD})?text \d+: start is \S+, it must be from .+, the time of the scene$"),
     ("scene.unused_fields", rf"^({_FIELD})?[\w, ]+: not used with texts, each of the texts has its own$"),
@@ -167,6 +284,10 @@ CATALOGUE = (
             rf"^{_FILE}(scene \d+(, text \d+)?: the text|caption \d+ '.*') is \d+ px high, (more than the frame"
             r"|but [\w ]+ only \S+ px uncovered), .+$"
         ),
+    ),
+    (
+        "scene.parts_height",
+        rf"^{_FILE}scene \d+: its texts and boxes are \d+ px high together, but [\w ]+ only \S+ px uncovered, .+$",
     ),
     (
         "scene.text_position",
@@ -191,17 +312,41 @@ CATALOGUE = (
     ("logo.size", rf"^{_FILE}scene \d+: logo w is "),
     ("logo.outside", rf"^{_FILE}the logo in scene \d+ leaves the frame: "),
     ("logo.unreadable", r"^cannot read the logo "),
-    ("audio.missing", rf"^{_FILE}missing (audio|voice|music) file: "),
-    ("audio.license", r" has no license in an asset manifest, run `reels assets scan` and fill in its license$"),
-    ("audio.volume", rf"^{_FILE}((audio|voice|music): )?volume must be above 0 and at most 1$"),
+    ("audio.missing", rf"^{_FILE}(track \d+: )?missing (audio|voice|music|effect) file: "),
+    (
+        "audio.license",
+        r" has no license in an asset manifest, (put it back, )?run `reels assets scan` and fill in its license$",
+    ),
+    ("audio.volume", rf"^{_FILE}((audio|voice|music|tracks item \d+): )?volume must be above 0 and at most 1$"),
     (
         "audio.time",
         (
-            rf"^({_FILE}((audio|voice|music): )?start_s, fade_in_s and fade_out_s cannot be negative$"
-            r"|audio starts at )"
+            rf"^({_FILE}((audio|voice|music|tracks item \d+): )?start_s, fade_in_s and fade_out_s cannot be negative$"
+            rf"|audio starts at |{_FILE}track \d+: start_s is )"
         ),
     ),
-    ("audio.fades", rf"^{_FILE}(audio|voice|music): the fades are longer than the film$"),
+    (
+        "audio.fades",
+        rf"^{_FILE}((audio|voice|music): the fades are longer than the|track \d+: the fades .+ the rest of the) film$",
+    ),
+    ("audio.role", rf"^({_FIELD})?role must be voice, music or effect, not '.*'$"),
+    ("audio.scene", rf"^{_FILE}track \d+: no scene has the name '.*', (did you mean|the names are:|add) .+$"),
+    (
+        "audio.start",
+        (
+            rf"^({_FILE}track \d+: starts (\S+ s before the film, raise at to \S+ or more"
+            r"|at \S+ s, but the film ends at \S+ s, choose a lower at)"
+            rf"|({_FIELD})?at is \S+, it must be 0 or more\. Only a sound tied to a scene can start before it)$"
+        ),
+    ),
+    (
+        "audio.cut",
+        rf"^{_FILE}track \d+: the film ends \S+ s before the end of .+, start it earlier, or add fade_out_s$",
+    ),
+    (
+        "audio.not_checked",
+        rf"^{_FILE}ffprobe not found in PATH, so the length of the files in tracks was not checked$",
+    ),
     ("audio.together", rf"^{_FILE}audio cannot be used together with voice or music: .+$"),
     (
         "audio.ducking",
@@ -213,21 +358,42 @@ CATALOGUE = (
     (
         "audio.voice_level",
         (
-            r"^voice is \d+ dB (above|below) the music(, it needs at least \S+ dB to be clear: lower the volume "
-            r"of music or raise duck_db in film\.json)?$"
+            r"^voice is \d+ dB (above|below) the (music|clip in scene \d+)"
+            r"(, it needs at least \S+ dB to be clear: lower the volume of (music or raise duck_db in film\.json"
+            r"|the clip))?$"
         ),
     ),
-    ("audio.unreadable", r"^cannot read (any sound from|the length of) "),
+    ("audio.unreadable", rf"^({_FILE}track \d+: )?cannot read (any sound from|the length of) "),
     ("audio.silent", r"(^the chosen part of .+ is silent| has no sound after second \S+)$"),
+    ("stems.no_sound", r"^the film has no sound of its own, so there are no stems to save\. .+ without --stems$"),
+    ("stems.one_sound", r"^compose\(\) returns one finished sound, so there are no stems to save\. .+: \{[^{}]+\}$"),
+    ("stems.composition", r"^--stems does not work with a composition, because HyperFrames gives one finished sound$"),
+    ("stems.old_file", r" is from an earlier render, so it does not belong to the new film\. Delete it$"),
     ("footage.skipped", r" is left out of the recommendation: "),
     ("footage.unusable", r"^no clip can be used, "),
     ("footage.not_analysed", r"^[\w ]+ not found in PATH, so the footage cannot be analysed$"),
     ("footage.few_frames", r": saved as \d+ fps, but shows about \d+ new frames/s\.?$"),
-    ("footage.soft_crop", r": a full-screen vertical crop is enlarged \S+ times and looks soft\.?$"),
+    ("footage.changing_rate", r": its frame rate changes around \d+ fps, .+ keeps the sound in place\.?$"),
+    ("footage.hdr", r" is HDR, it will be converted to the normal colors of the film\.?$"),
+    ("footage.soft_crop", r": a full-screen (vertical|\d+:\d+) crop is enlarged \S+ times and looks soft\.?$"),
+    ("footage.no_recording", r"^no recording to show in .+, copy your videos to this folder$"),
+    ("footage.not_shown", r" is left out of the contact sheet \("),
+    ("footage.not_graded", r"^no grade for scene \d+(, \d+)*, ffmpeg cannot read the pictures$"),
+    (
+        "footage.threshold",
+        (
+            r"^--threshold (must be above 0 and at most \d+, not \S+|belongs to the detector ffmpeg, leave it out with "
+            r"--detector scenedetect)$"
+        ),
+    ),
+    ("footage.scenes_saved", r"^\d+ scenes? saved: (?P<file>[^\n]+)"),
+    ("footage.sheet_saved", r"^contact sheet saved: (?P<file>[^\n]+)"),
+    ("footage.grades", r"^The grades rate the picture and the sound, not the content\. "),
+    ("footage.next_step", r"^Copy the scenes that you want to data/cuts\.json, `reels cut` joins them to one clip\.$"),
     (
         "clip.missing",
         (
-            rf"(^{_FILE}(scene \d+: )?missing clip file: .+ \(put it in work/assets/video\)"
+            rf"(^{_FILE}(scene \d+: )?missing (clip file|fill image): .+ \(put it in work/assets/(video|photos)\)"
             r"|: there is no file .+\. Put the video there or correct the path, which starts at the folder of "
             r"the film page)$"
         ),
@@ -246,11 +412,11 @@ CATALOGUE = (
     (
         "clip.hdr",
         (
-            r"( has HDR or wide colors, and this ffmpeg has no [\w ]+ to convert them\. Install a full build of "
-            r"ffmpeg or save the clip with BT\.709 colors| is an HDR video, and this ffmpeg has no zscale "
-            r"filter\. Install a full ffmpeg or save the video without HDR)$"
+            r" has HDR or wide colors, and this ffmpeg has no [\w ]+ to convert them\. Install a full build of "
+            r"ffmpeg or save the clip with BT\.709 colors$"
         ),
     ),
+    ("clip.colors", r" has colors that ffmpeg cannot convert\. Save the clip with BT\.709 colors$"),
     (
         "clip.unreadable",
         (
@@ -266,6 +432,13 @@ CATALOGUE = (
         ),
     ),
     ("clip.not_cut", r"^cannot cut .+ into pictures: .+$"),
+    (
+        "clip.no_stabilizer",
+        r" cannot be stabilized, because this ffmpeg has no [\w ]+\. Install a full build of ffmpeg or .+ to false$",
+    ),
+    ("clip.not_stabilized", r"^cannot stabilize .+: .+$"),
+    ("clip.weaker_stabilizer", r": stabilized, zoom \d+%, strength \S+ instead of \S+, because .+ steadier picture$"),
+    ("clip.stabilized", r": stabilized, zoom \d+%$"),
     ("clip.not_loaded", r'^cannot load .+ of clip\(".*"\): .+$'),
     ("clip.no_space", r"^the pictures of the video clips can take \S+ GB, but only \S+ GB are free\. .+$"),
     (
@@ -276,13 +449,23 @@ CATALOGUE = (
         "clip.setting",
         (
             rf"^({_FIELD})?(from_s cannot be negative|fit must be .+, not .+"
-            r"|volume must be from 0 \(no sound\) to 1 \(full\))$"
+            r"|volume must be from 0 \(no sound\) to 1 \(full\)|unknown fill '.*', use one of: .+"
+            r"|(fill\w*|y)(, \w+)*: (only for a clip with the fit contain, not \w+|not used with(out a| the) fill.*)"
+            r"|the fill \w+ needs fill_.+"
+            r"|stabilize must be true, false or a number from 0 to 1)$"
         ),
     ),
+    ("clip.place", rf"^{_FILE}(scene \d+: )?the y of the clip is -?\d+, it must be from 0 to \d+ px$"),
+    ("clip.fill_image", r"^cannot read the fill image .+, save it as PNG$"),
     ("recommend.reason", r"^\d+ fps: "),
     ("recommend.choose", r"^To choose yourself: "),
     ("platform.width", r"^\w+ is \d+ px wide, the limit for "),
     ("platform.bitrate", r"^\w+ peaks at \d+ Mbps, the limit for "),
+    ("platform.length", r"^the film is \S+ s long, (\w+ needs at least|the limit for \w+ is) "),
+    ("platform.ratio", r"^the film is \d+:\d+, \w+ asks for "),
+    ("platform.shared", r"^the platform \w+ stands for "),
+    ("platform.no_zones", r"^\w+ publishes no covered zones, "),
+    ("platform.outdated", r"^the limits of the platform \w+ were read on "),
     ("output.folder", r"^cannot save to .+, it is a folder: "),
     ("output.file_type", r"^(--out must end with [^'\n]+, not '.*'|cannot save a cover as '.*', choose a .+ file)$"),
     ("output.locked", r"^cannot (replace|save|remove) .+: close the program that has it open.*$"),
@@ -296,13 +479,38 @@ CATALOGUE = (
     ("render.preview", r"^file size, picture and loudness are checked only for the whole film"),
     ("render.done", r"^rendered: (?P<file>[^\n]+)"),
     ("render.file_size", r"^file size .+ MB \("),
+    ("export.folder", r"^the export needs the folder .+, but a file has this name\. Rename the file$"),
+    ("export.cover_moment", r"^the cover shows the film at \S+ s, choose another moment with --cover-at SECOND\.$"),
+    (
+        "export.cover_outdated",
+        r"^the cover .+ is older than .+: look at it, or choose a moment with --cover-at SECOND$",
+    ),
+    ("export.no_captions", r"^the project has no captions, so there is no captions\.srt\.$"),
+    ("export.no_post_text", r"^no post text for [\w, ]+: write it to .+$"),
+    ("export.films", r"^some texts stand in another place for some of the platforms, so \d+ films are rendered\.$"),
+    ("export.film", r"^Film \d+ of \d+: for [\w, ]+$"),
+    ("export.copied", r"^copied the film of \w+ for \w+, without a new render: (?P<file>[^\n]+)"),
+    ("export.encoded", r"^encoded the film of \w+ again for \w+, \w+ \(\d+ x \d+\): (?P<file>[^\n]+)"),
+    ("export.leftover", r"^an earlier export saved .+, and the project has no such text any more\. Delete it$"),
+    ("export.files", r"^files for \w+: film(, cover)?(, captions)?((,| and) [a-z]+( text)?)* in .+$"),
+    ("export.not_ready", r"^\d+ of \d+ platforms are ready in .+, look at \w+(, \w+)*$"),
+    ("export.ready", r"^\d+ of \d+ platforms are ready in .+$"),
+    ("batch.films", rf"^{_TABLE}: \d+ of \d+ films are finished and did not change$"),
+    ("batch.film", r"^Film \d+ of \d+: row \d+, .+$"),
+    ("batch.nothing_rendered", r"^Nothing was rendered\.$"),
+    ("batch.not_ready", r"^\d+ of \d+ films are ready in .+, look at row \d+(, \d+)*$"),
+    ("batch.ready", r"^\d+ of \d+ films are ready in .+$"),
+    ("batch.not_saved", r"^the results were not saved: .+$"),
+    ("batch.other_table", r"^this folder belongs to another table: .+ holds the films of .+, not of .+$"),
+    ("batch.folder", r"^the films need a folder with the name of the table: .+$"),
     ("picture.none", r"^no unexpected black, frozen or silent parts$"),
     ("picture.part", r"^(black picture|frozen picture|silence) from \S+ s to \S+ s$"),
     ("picture.look", r"^look at each of these parts in the film\. To keep one, allow it in data/reel\.json: .+$"),
     ("picture.not_checked", r"^the film was not checked for black, frozen and silent parts: .+$"),
     ("frames.incomplete", r"^\w+ drew \d+ of \d+ frames$"),
     ("file.saved", r"^saved .+?: (?P<file>[^\n]+)"),
-    ("loudness.measured", r"^loudness .+ LUFS \(target "),
+    ("loudness.target", r"^loudness target \S+ LUFS \(.+\)$"),
+    ("loudness.measured", r"^loudness \S+ LUFS, target \S+ LUFS \("),
     (
         "loudness.peak",
         r"^true peak \S+ dB \(limit \S+\): the highest point of the sound wave, also between two samples$",
@@ -314,11 +522,20 @@ CATALOGUE = (
             r"it again: lower its loudest moments.*$"
         ),
     ),
+    (
+        "loudness.limited",
+        (
+            r"^the peaks are already at \S+ dB, so the film cannot be louder: add music or a voice, or, when "
+            r"other sounds play too, lower the volume of the sharpest ones, such as clicks$"
+        ),
+    ),
     ("loudness.too_short", r"^the sound track is shorter than \S+ seconds, too short to measure: "),
     ("loudness.silent", r"^the sound track is silent: "),
     ("loudness.no_sound", r"^the file has no sound track: "),
     ("loudness.no_result", r"^ffmpeg printed no (loudnorm result|ebur128 result|loudness of .+)$"),
     ("captions.imported", r"^\d+ captions imported to (?P<file>[^\n]+)"),
+    ("captions.exported", r"^\d+ captions exported to (?P<file>[^\n]+)"),
+    ("captions.no_word_times", r"^SRT cannot hold word times\. Use --export vtt to keep them\.$"),
     ("captions.valid", r"^\d+ captions have correct times$"),
     ("captions.encoding", r" was read as \S+\. Check the special characters\.$"),
     ("captions.not_imported", r"^no .+, import an SRT, WebVTT or ASS file first: "),
@@ -336,7 +553,7 @@ CATALOGUE = (
         "captions.words",
         (
             rf"^{_CAPTION}(words must hold every word of the text in the same order"
-            r"|the word '.*' must start from \S+ and before \S+, not at \S+)$"
+            r"|the word '.*' must (start from \S+ and before|end from \S+ to) \S+, not at \S+)$"
         ),
     ),
     ("captions.before_film", rf"^{_CAPTION}starts before the film$"),
@@ -364,6 +581,19 @@ CATALOGUE = (
         r"^\d+( captions became \d+| of \d+ captions changed) in (?P<file>.+), the old version is in \S.*$",
     ),
     ("captions.shown", r"^\d+( captions became \d+| of \d+ captions changed), only shown and not saved$"),
+    ("speech.listening", r"^Listening to .+ on this computer\. A long recording takes a while\.$"),
+    ("speech.no_words", r"^no words found in .+, check its sound, --language and --model$"),
+    ("speech.language", r"^the speech model does not know the language '.*'$"),
+    ("speech.refused", r"^Nothing was downloaded\. Answer y or add --yes to load the speech model\.$"),
+    ("speech.downloaded", r"^speech model \S+ downloaded from \S+$"),
+    ("speech.not_downloaded", r"^the speech model \S+ was not downloaded: .+$"),
+    ("speech.unknown_model", r"^unknown speech model: .+\. Use one of: tiny, .+$"),
+    ("speech.no_model", r"^the speech model \S+ is not on this computer yet, reels captions can download it$"),
+    ("speech.incomplete", r" is not a complete speech model, it needs the files [\w.*, ]+$"),
+    (
+        "speech.no_filter",
+        r"^(this build of ffmpeg has no whisper filter|the whisper filter of this ffmpeg has no word times)\. Use .+$",
+    ),
     ("beats.saved", r"^\d+ beats and \d+ first beats of bars saved in (?P<file>.+)$"),
     ("beats.bars_guessed", r"^bars: a guess with \d+ beats in each, --first-bar <second> corrects it$"),
     ("beats.music_short", r"^the music is \S+ s shorter than the film and does not repeat$"),
@@ -385,13 +615,90 @@ CATALOGUE = (
         "beats.other_music",
         (
             r"^beats\.json (is made from .+, but the film plays .+"
-            r"|counts .+, but the film plays it from \S+ s): run `reels beats .+` to use the music of the film$"
+            r"|counts .+, but (the film plays it from|it starts at) \S+ s)"
+            r": run `reels beats .+` to use the music of the film$"
         ),
     ),
     ("beats.near", r"^\d+ of \d+ scene changes are within one frame of a beat at \d+ fps$"),
     ("beats.nothing_to_move", r"^Nothing to move, .+ stays as it is$"),
     ("beats.plan_only", r"^This is only a plan\. Add --yes to write it to .+$"),
     ("beats.moved", r"^new times saved in (?P<file>.+), the old file is \S.*$"),
+    ("cuts.missing", r"^no .+, write there which parts of a recording stay, for example \{.+\}$"),
+    (
+        "cuts.wrong_value",
+        (
+            rf"^({_FIELD})?(file must be a path in the project, for example .+, not '.*'|from must be 0 or more, not "
+            r"\S+|to must be after from \(\S+ s\), not \S+|speed must be from \S+ to \S+, not \S+"
+            r"|cuts is empty, add at least one part of a recording)$"
+        ),
+    ),
+    (
+        "cuts.no_recording",
+        (
+            r"(: there is no recording .+\. Put it in .+ or correct the path, which starts in the project"
+            r"|^there is no recording in .+, put one there or name it with --file"
+            r"|^there is no recording .+ in .+ or in the folder where reels runs)$"
+        ),
+    ),
+    (
+        "cuts.which_recording",
+        (
+            r"^(name a recording with --file, .+ has .+ and .+"
+            r"|.+ is the clip that `reels cut` makes, name the recording"
+            r"|the recording .+ must be in the project or in the folder where reels runs)$"
+        ),
+    ),
+    ("cuts.too_long", rf"^{_FIELD}to is \S+ s, but .+ ends at \S+ s$"),
+    ("cuts.other_file", r" is not a clip from `reels cut`, so it stays as it is\. Choose another --out$"),
+    (
+        "cuts.own_clip",
+        (
+            r"^cuts\.json names .+, the file that this command saves\. Choose another --out, or another recording in "
+            r"the list$"
+        ),
+    ),
+    ("cuts.older_clip", r"^cut-01\.mp4 was made from an older cuts\.json: run `reels cut .+`$"),
+    (
+        "cuts.shapes",
+        r"^the recordings have different shapes, so each one fills \d+x\d+ and loses its edges$",
+    ),
+    (
+        "cuts.options",
+        (
+            r"^(--remove-silence only writes the cut list, use --.+ in the next run"
+            r"|--.+ can only be used with --remove-silence"
+            r"|--min-pause must be more than two margins, so more than \S+ s, not \S+"
+            r"|--margin \S+ is too long for pauses of \S+ s: lower it or raise --min-pause)$"
+        ),
+    ),
+    ("cuts.no_sound", r" has no sound, so its parts stay as they are$"),
+    ("cuts.all_quiet", r"^every part of the list is quiet, so nothing would stay\. Choose a lower --threshold$"),
+    (
+        "cuts.no_pauses",
+        r"^no pause of \S+ s or more to take out, so no list was written\. If you hear one, raise the limit with \S+$",
+    ),
+    ("cuts.list_copy", r"^copy of the old cut list saved: (?P<file>[^\n]+)"),
+    ("cuts.pauses_removed", r"^\S+ s -> \S+ s, \d+ cuts? saved: (?P<file>[^\n]+)"),
+    ("cuts.next", r"^Read the list and change what you like\. `reels cut` without --remove-silence makes the clip\.$"),
+    ("cuts.zoom", r"^Add --zoom-cuts to every `reels cut` of this project, because a cut without it has no zoom\.$"),
+    ("cuts.failed", r"^the cut of .+ at \S+ s failed: .*$"),
+    ("cuts.saved", r"^clip of \S+ s from \d+ parts? saved: (?P<file>[^\n]+)"),
+    ("cuts.captions_moved", r"^\d+ captions? moved to the times of the clip: (?P<file>[^\n]+)"),
+    ("cuts.captions_copy", r"^copy of the old captions saved: (?P<file>[^\n]+)"),
+    (
+        "cuts.captions_kept",
+        (
+            r" was not changed, because no recording has captions of its own\. If its times belong to a recording, "
+            r"copy it to .+ and cut again$"
+        ),
+    ),
+    (
+        "cuts.captions_text",
+        (
+            r" has no word times\. These captions lost a part of their time and keep their whole text, compare them "
+            r"with the clip: \d+(, \d+)*( and \d+ more)?$"
+        ),
+    ),
     (
         "wave.place",
         (
@@ -409,12 +716,17 @@ CATALOGUE = (
     (
         "wave.no_sound",
         (
-            r"(^the film has no sound to show: (motion\.json has no score, a Python file with compose\(\)"
-            r"|.+ has no sound track)|, and only a render makes the sound of a composition: run `reels render` "
-            r"first)$"
+            r"(^the film has no sound to show: (motion\.json has no score, a Python file with compose\(\), and the "
+            r"page has no cue\(\)|none of the cues in its page can be heard|.+ has no sound track)"
+            r"|, and only a render makes the sound of a composition: run `reels render` first)$"
         ),
     ),
     ("wave.no_font", r"^no font for the labels of the picture was found, "),
+    ("sfx.played", r"^played \w+, seed \d+$"),
+    ("sfx.no_player", r"^no program that plays sound was found: "),
+    ("sfx.other_file", r" is another file and stays as it is, choose another --seed or rename that file$"),
+    ("sfx.start", r"^\w+-\d+ is loudest \S+ s after its start, .+$"),
+    ("sfx.film_line", r"^(In film\.json: \"tracks\": \[.+\]|An animated film plays effects from its score\.py: .+)$"),
     ("image.source", r"^Source: (a new draft of \S+ to \S+ s, because .+|\S+ to \S+ s of .+)$"),
     (
         "image.no_encoder",
@@ -557,9 +869,17 @@ CATALOGUE = (
     ),
     ("text.outside", r'^".*" leaves the safe area by \S+ px at \S+ s: its \w+ edge is at \S+ px, the limit is \S+ px$'),
     ("text.more_outside", r"^\d+ more texts leave the safe area$"),
+    (
+        "text.lost",
+        r'^(".*" is in the picture in \S+ but|\d+ more texts are) not in( the picture in)? \d+:\d+$',
+    ),
     ("text.inside", r"^no text stays outside the safe area for \S+ s$"),
     ("text.not_checked", r"^the safe area was not checked: .+$"),
     ("text.no_page", r"^--deep looks at the page of an animated film, and this project has no motion\.json\.$"),
+    (
+        "text.not_looked_at",
+        r"^the text of the film page is not checked for [\d:, ]+, add --deep to look at it in a browser",
+    ),
     (
         "text.not_measured",
         (
@@ -611,7 +931,7 @@ CATALOGUE = (
         "credits.no_license",
         (
             r"( has no license: (write it in the `license` field of"
-            r"|run `reels assets scan` and write the license in) .+"
+            r"|(put it back, )?run `reels assets scan` and write the license in) .+"
             r"|^these files have no license: .+\. Did you make them all yourself\? Then add --own\. .+)$"
         ),
     ),
@@ -660,10 +980,13 @@ CATALOGUE = (
     ("packages.missing", r"^missing packages?: "),
     ("doctor.python", r"^python: "),
     ("doctor.ffmpeg", r"^ffmpeg: "),
+    ("doctor.stabilize", r"^stabilize: "),
     ("doctor.work_folder", r"^work folder: "),
     ("doctor.packages", r"^packages: "),
     ("doctor.chromium", r"^chromium: "),
     ("doctor.hyperframes", r"^hyperframes: "),
+    ("doctor.speech", r"^speech: "),
+    ("doctor.whisper_filter", r"^whisper filter: "),
     ("doctor.engines", r"^ready engines: "),
     ("ci.result", r"^CI: "),
     ("ci.check", r"^(tests|compile|skills|projects|assets|privacy): "),
@@ -684,12 +1007,17 @@ def _order(entry: tuple[str, str]) -> int:
     return 0 if pattern.startswith("^") else 1
 
 
+_RATIO = re.compile(r"^\d+:\d+: ")
 _PATTERNS = [(code, re.compile(pattern, re.DOTALL)) for code, pattern in sorted(CATALOGUE, key=_order)]
 
 
 def identify(text: str) -> tuple[str, str | None]:
-    """Return the code of a message and the path that it names as written."""
+    """Return the code of a message and the path that it names as written.
+
+    A check of several shapes or platforms writes their names before a message. They do not change the code.
+    """
+    message = _RATIO.sub("", without_label(text))
     for code, pattern in _PATTERNS:
-        if found := pattern.search(text):
+        if found := pattern.search(message):
             return code, found.groupdict().get("file")
     return GENERAL, None

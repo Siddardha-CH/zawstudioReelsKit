@@ -2,15 +2,20 @@ from __future__ import annotations
 
 import contextlib
 import sys
-from collections.abc import Iterator, Sequence
+import warnings
+from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
+from typing import TextIO
 
 from reelskit.cli import json_output
 from reelskit.cli.columns import width
 from reelskit.progress import shown
 from reelskit.schema import SpecError
+from reelskit.sound.cues import CueWarning
 
 GAP = 2
+
+_noted: list[str] | None = None
 
 
 def status(ok: bool, message: str) -> str:
@@ -52,8 +57,45 @@ def failure(message: str) -> None:
 
 
 def warning(message: str) -> None:
+    if _noted is not None:
+        _noted.append(message)
     if not _collected("warn", message):
         print(f"[WARN] {message}", file=sys.stderr)
+
+
+@contextlib.contextmanager
+def cue_warnings() -> Iterator[None]:
+    """Print the warnings about cues as messages. The warnings of other packages stay as they are."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("always", CueWarning)
+        others = warnings.showwarning
+
+        def show_warning(
+            message: Warning | str,
+            category: type[Warning],
+            filename: str,
+            lineno: int,
+            file: TextIO | None = None,
+            line: str | None = None,
+        ) -> None:
+            if issubclass(category, CueWarning):
+                warning(str(message))
+            else:
+                others(message, category, filename, lineno, file, line)
+
+        warnings.showwarning = show_warning
+        yield
+
+
+@contextlib.contextmanager
+def noted_warnings() -> Iterator[list[str]]:
+    """Also collect the warnings that this block prints. A render prints some of them from its own threads."""
+    global _noted
+    previous, _noted = _noted, []
+    try:
+        yield _noted
+    finally:
+        _noted = previous
 
 
 def show(text: str, /, **values: object) -> None:
@@ -74,6 +116,14 @@ def provide(**values: object) -> None:
     """Give structured values to the ``data`` of ``--json``. Without the option it does nothing."""
     if report := json_output.active():
         report.add_data(values)
+
+
+@contextlib.contextmanager
+def part() -> Iterator[Mapping[str, object]]:
+    """Collect what this block provides for ``--json``, for example the values of one film out of many."""
+    report = json_output.active()
+    with contextlib.nullcontext[Mapping[str, object]]({}) if report is None else report.part() as values:
+        yield values
 
 
 @contextlib.contextmanager

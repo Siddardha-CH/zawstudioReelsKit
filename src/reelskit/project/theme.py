@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
+from reelskit.film.clip_fill import with_project_colors
 from reelskit.project.design_tokens import (
     COLOR,
     DIMENSION,
@@ -165,6 +166,10 @@ class Theme:
             for token in self.tokens
         ]
 
+    def solid_colors(self) -> list[str]:
+        colors = [str(token.value) for token in self.tokens if token.kind == COLOR]
+        return [color for color in colors if len(color) == _SOLID]
+
     def missing_files(self, root: Path) -> list[str]:
         """Name the font and logo files that are not in place."""
         found = [token for token in self.tokens if token.file and not (root / token.file).is_file()]
@@ -239,11 +244,19 @@ class _Names:
             self.problems.append(f"{where}: {error}")
             return raw
 
+    def film(self, raw: Any) -> Any:
+        """Replace the names in a whole film and add the colors of the brand that its clips leave out."""
+        named, brand = self.replace(raw, "", "film.json"), self.theme.solid_colors()
+        complete = with_project_colors(named, brand)
+        if brand and complete != named:
+            self.files.append(THEME.as_posix())
+        return complete
+
 
 def apply(film: dict[str, Any], root: Path) -> dict[str, Any]:
     """Replace every brand name in ``film.json``. The path of a real file, such as ``brand.ttf``, stays."""
     names = _Names(root, load(root))
-    result: dict[str, Any] = names.replace(film, "", "film.json")
+    result: dict[str, Any] = names.film(film)
     if names.problems:
         raise SpecError(names.problems)
     return result
@@ -252,7 +265,7 @@ def apply(film: dict[str, Any], root: Path) -> dict[str, Any]:
 def film_files(film: Any, root: Path, theme: Theme) -> list[str]:
     """Return the theme file and its fonts and logos that ``film.json`` names. A wrong name does not count."""
     names = _Names(root, theme)
-    names.replace(film, "", "film.json")
+    names.film(film)
     return names.files
 
 

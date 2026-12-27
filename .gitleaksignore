@@ -1,0 +1,5 @@
+# Findings of gitleaks that were looked at and are no secrets.
+# One fingerprint per line: commit:file:rule:line
+# Made-up webhook token in two tests of `reels webhook`
+d2a3897f14759e3515e1bb5d8a5ba71ff3ec3b19:tests/test_cli.py:generic-api-key:168
+867a7cb2ca1e33e6bc6dd104d8f717101b49bd5e:tests/test_cli.py:generic-api-key:210

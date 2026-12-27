@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import subprocess
-import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -10,6 +9,7 @@ from reelskit.delivery.sheet import sheet_filter
 from reelskit.delivery.timing import first_frame
 from reelskit.film.providers import require_provider
 from reelskit.film.spec import FilmSpec, Scene
+from reelskit.work_folder import work_folder
 
 
 def _scene_frames(scene: Scene, fps: int, total: int) -> tuple[int, ...]:
@@ -59,8 +59,10 @@ def contact_sheet(spec: FilmSpec, root: Path, frames: list[int], out: Path, zone
     """Draw chosen frames with the engine of the film and tile them in this order, with ``zones`` shaded."""
     provider = require_provider(spec.provider)
     unique = sorted(set(frames))
-    with tempfile.TemporaryDirectory(prefix="reels-sheet-") as temporary:
-        files = provider.stills(spec, root, unique, Path(temporary))
+    with work_folder("reels-sheet-") as temporary:
+        folder = temporary / "frames"
+        folder.mkdir()
+        files = provider.stills(spec, root, unique, folder)
         if len(files) != len(unique):
             raise RuntimeError(f"{provider.name} drew {len(files)} of {len(unique)} frames")
         pictures = {frame: file.read_bytes() for frame, file in zip(unique, files, strict=True)}

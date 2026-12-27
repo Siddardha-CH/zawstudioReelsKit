@@ -8,6 +8,7 @@ from typing import Any
 from unittest import mock
 
 from reelskit.delivery.footage import Clip
+from reelskit.delivery.profiles import VERTICAL
 from reelskit.delivery.review_page import SCENE_TEXT_LENGTH, Check, Part
 from reelskit.project import review
 from reelskit.project.config import default_config
@@ -43,7 +44,7 @@ class ProjectReviewTests(unittest.TestCase):
     def checks(self, sound: float | Exception = -14, **changes: Any) -> dict[str, Check]:
         measured = sound if isinstance(sound, Exception) else [Loudness(sound, 0, 0, 0, 0)]
         with mock.patch.object(review, "analyse", side_effect=measured):
-            page, _ = collect(self.project, "reel", self.film, clip(**changes))
+            page, _ = collect(self.project, "reel", self.film, clip(**changes), VERTICAL)
         return {check.name: check for check in page.checks}
 
     def test_scenes_are_shown_after_their_text_appears(self) -> None:
@@ -52,18 +53,18 @@ class ProjectReviewTests(unittest.TestCase):
         )
         self.write_captions((0, 2, "caption"))
         expected = (Part(1, 0, 2, "One two", 0.3), Part(2, 2, 2.4, "A", 2.2))
-        self.assertEqual(parts(self.project, 4), ("scene", expected))
+        self.assertEqual(parts(self.project, 4, VERTICAL), ("scene", expected))
 
     def test_long_text_of_a_scene_is_cut(self) -> None:
         self.write_film(scene(end=4, text="word " * 100))
-        self.assertEqual(len(parts(self.project, 4)[1][0].text), SCENE_TEXT_LENGTH)
+        self.assertEqual(len(parts(self.project, 4, VERTICAL)[1][0].text), SCENE_TEXT_LENGTH)
 
     def test_animation_uses_its_captions_and_joins_single_words(self) -> None:
         self.write("motion.json", {"page": "film/index.html", "duration": 6})
         self.write_captions(
             (0, 1, "one"), (1, 1.6, "two"), (1.6, 3, "three"), (3, 5, "four"), (5, 9, "five"), (7, 9, "six")
         )
-        kind, found = parts(self.project, 6)
+        kind, found = parts(self.project, 6, VERTICAL)
         self.assertEqual(kind, "caption")
         self.assertEqual(
             [(part.number, part.start, part.end, part.text) for part in found],
@@ -72,7 +73,7 @@ class ProjectReviewTests(unittest.TestCase):
 
     def test_film_without_scenes_is_cut_into_equal_steps(self) -> None:
         self.write("motion.json", {"page": "film/index.html", "duration": 4})
-        kind, found = parts(self.project, 4)
+        kind, found = parts(self.project, 4, VERTICAL)
         self.assertEqual((kind, [(part.start, part.end) for part in found]), ("part", [(0, 1), (1, 2), (2, 3), (3, 4)]))
         for duration in (0.5, 3, 12, 12.03, 47.9, 60, MAX_DURATION_S, MAX_DURATION_S + 1):
             with self.subTest(duration=duration):
@@ -84,8 +85,8 @@ class ProjectReviewTests(unittest.TestCase):
     def test_film_of_another_length_gets_equal_steps(self) -> None:
         self.write_film(scene(end=4))
         with mock.patch.object(review, "analyse", side_effect=NoSoundTrackError):
-            preview, _ = collect(self.project, "reel", self.film, clip(2))
-            whole, _ = collect(self.project, "reel", self.film, clip(4.1))
+            preview, _ = collect(self.project, "reel", self.film, clip(2), VERTICAL)
+            whole, _ = collect(self.project, "reel", self.film, clip(4.1), VERTICAL)
         self.assertEqual((preview.kind, whole.kind), ("part", "scene"))
         length = next(check for check in preview.checks if check.name == "Length")
         self.assertEqual((length.result, length.ok), ("the film lasts 2.0 s and the project says 4 s", False))
@@ -109,14 +110,17 @@ class ProjectReviewTests(unittest.TestCase):
         self.write("motion.json", {"page": "film/index.html", "duration": 4, "score": "film/score.py"})
         self.assertFalse(self.checks(NoSoundTrackError())["Sound"].ok)
         (self.project / "data" / "motion.json").unlink()
-        self.write_film(scene(), audio={"file": "track.wav"})
-        self.assertFalse(self.checks(NoSoundTrackError())["Sound"].ok)
+        sound = {"file": "track.wav"}
+        for sounds in ({"audio": sound}, {"voice": sound, "music": sound}, {"tracks": [sound | {"role": "effect"}]}):
+            self.write_film(scene(), **sounds)
+            with self.subTest(sounds=sounds.keys()):
+                self.assertFalse(self.checks(NoSoundTrackError())["Sound"].ok)
 
     def test_page_only_counts_the_messages_for_the_author(self) -> None:
         self.write_film(scene(end=4), font="work/clients/private-name/Main.ttf", background="blue")
         self.write("captions.json", {"captions": [{"start": 0, "end": 9, "text": "late"}]})
         with mock.patch.object(review, "analyse", side_effect=NoSoundTrackError):
-            page, problems = collect(self.project, "reel", self.film, clip())
+            page, problems = collect(self.project, "reel", self.film, clip(), VERTICAL)
         self.assertTrue(any("private-name" in problem for problem in problems), problems)
         result = page.checks[-1]
         self.assertFalse(result.ok)
@@ -129,7 +133,7 @@ class ProjectReviewTests(unittest.TestCase):
             mock.patch.object(review, "warnings", return_value=hints),
             mock.patch.object(review, "analyse", side_effect=NoSoundTrackError),
         ):
-            page, messages = collect(self.project, "reel", self.film, clip())
+            page, messages = collect(self.project, "reel", self.film, clip(), VERTICAL)
         self.assertEqual(messages, hints)
         self.assertEqual(page.checks[-1].result, "no problems, hints for the author of the film: 2")
         self.assertTrue(page.checks[-1].ok)

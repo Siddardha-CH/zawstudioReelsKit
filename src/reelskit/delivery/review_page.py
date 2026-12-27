@@ -8,13 +8,13 @@ from dataclasses import asdict, dataclass
 from hashlib import sha256
 from pathlib import Path
 from string import Template
-from tempfile import TemporaryDirectory
 
 from reelskit.delivery.encoding import video_filter
 from reelskit.delivery.footage import Clip
 from reelskit.delivery.output import replacing
 from reelskit.delivery.video_input import video_input
 from reelskit.standards import MAX_DURATION_S, MAX_NOTE_LENGTH, MAX_NOTES, REVIEW_PAGE_MEGABYTES, REVIEW_WIDTH
+from reelskit.work_folder import work_folder
 
 TEMPLATE = Path(__file__).parent / "review"
 NOTES_VERSION = 1
@@ -57,8 +57,10 @@ class Review:
 
 def small_size(clip: Clip) -> tuple[int, int]:
     """Return the size of the film on the page. H.264 needs even numbers and a small film is never enlarged."""
-    width = max(min(REVIEW_WIDTH, clip.width) // 2, 1)
-    return width * 2, max(round(width * clip.height / clip.width), 1) * 2
+    short, long = sorted((clip.width, clip.height))
+    half = max(min(REVIEW_WIDTH, short) // 2, 1)
+    sides = half * 2, max(round(half * long / short), 1) * 2
+    return sides if clip.width <= clip.height else sides[::-1]
 
 
 def picture_kbps(duration: float) -> int:
@@ -113,6 +115,7 @@ def _size_note(clip: Clip) -> str:
 def build(review: Review, clip: Clip, film: bytes) -> str:
     """Return the page with the film, its style and its script inside."""
     page, style, script = ((TEMPLATE / name).read_text("utf-8") for name in ("page.html", "page.css", "page.js"))
+    style = f":root {{\n  --film-shape: {clip.width / clip.height:.6g};\n}}\n\n{style}"
     return Template(page).substitute(
         policy=html.escape(_policy(script, style), quote=False),
         project=html.escape(review.project),
@@ -126,8 +129,8 @@ def build(review: Review, clip: Clip, film: bytes) -> str:
 
 
 def save(review: Review, film: Path, clip: Clip, out: Path) -> None:
-    with TemporaryDirectory(prefix="reels-review-") as temporary:
-        small = Path(temporary) / "film.mp4"
+    with work_folder("reels-review-") as temporary:
+        small = temporary / "film.mp4"
         _encode(film, clip, small)
         page = build(review, clip, small.read_bytes())
     with replacing(out) as unfinished:

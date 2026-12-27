@@ -5,7 +5,6 @@ from __future__ import annotations
 import os
 import shutil
 import sys
-import tempfile
 import unicodedata
 from collections.abc import Iterable
 from contextlib import suppress
@@ -16,6 +15,7 @@ from pathlib import Path
 from reelskit.delivery.output import replacing
 from reelskit.delivery.runner import run_ffmpeg
 from reelskit.film.font import FontError, load_font
+from reelskit.work_folder import work_folder
 
 LABELS_PER_RUN = 100
 WIDE_LETTERS, NARROW_LETTERS = "mwMW@%", "iljtfI.,:;'|!()[] "
@@ -87,6 +87,14 @@ class Canvas:
                 for row in rows:
                     plane[row * self.width + left : row * self.width + right] = bytes([value]) * (right - left)
 
+    def picture(self, x: int, y: int, width: int, pixels: bytes) -> None:
+        """Copy a picture with the pixel format ``gbrp``, which must fit into the canvas."""
+        size = len(pixels) // 3
+        for plane, start in zip(self._planes, range(0, len(pixels), size), strict=True):
+            for row in range(size // width):
+                target, source = (y + row) * self.width + x, start + row * width
+                plane[target : target + width] = pixels[source : source + width]
+
     def triangle(self, x: int, y: int, size: int, color: str) -> None:
         """Draw an arrow head whose tip points down at ``x``, ``size`` pixels under ``y``."""
         for row in range(size):
@@ -101,8 +109,7 @@ class Canvas:
         """Write the texts and save the canvas as PNG."""
         source = ("-f", "rawvideo", "-pixel_format", "gbrp", "-video_size", f"{self.width}x{self.height}", "-i", "-")
         pixels = b"".join(self._planes)
-        with tempfile.TemporaryDirectory(prefix="reels-canvas-") as temporary:
-            folder = Path(temporary)
+        with work_folder("reels-canvas-") as folder:
             shutil.copyfile(font, folder / "font")
             for labels in batched(filter(lambda label: label.text.strip(), self.labels), LABELS_PER_RUN, strict=False):
                 for index, label in enumerate(labels):

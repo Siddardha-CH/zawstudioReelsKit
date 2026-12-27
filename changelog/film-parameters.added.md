@@ -1,0 +1,1 @@
+A film can take values such as a name or a price: describe them in `params` of `motion.json` or `film.json`, read `film.params.price` in the page or write `{price}` in a scene text, and render another version with `--set price=49` or `--params offer.json`. Wrong values stop the command before the render, and every version gets its own file.

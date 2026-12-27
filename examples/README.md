@@ -22,7 +22,8 @@ Each film is saved in the `out/` folder of its example, which git ignores.
 4. **Review.** `reels frames examples/animated-film --zones` saves a sheet of frames with the covered places shaded. `reels frames examples/text-film --zones` does the same for the text film.
 5. **Preview.** `reels render examples/animated-film --quality draft --from 4 --to 9` renders only a part.
 6. **Render.** `reels render examples/animated-film` makes the film and checks its loudness and file size.
-7. **Cover.** `reels cover examples/animated-film --at 7.9 --grid` saves a sharp picture for the profile.
+7. **Other shapes.** `reels render examples/text-film --ratio 1:1` makes a square film from the same texts. `4:5` and `16:9` work too.
+8. **Cover.** `reels cover examples/animated-film --at 7.9 --grid` saves a sharp picture for the profile.
 
 ## Make it yours
 

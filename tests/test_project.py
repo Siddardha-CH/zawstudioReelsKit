@@ -15,6 +15,7 @@ from reelskit.project import scaffold as scaffolding
 from reelskit.project.assets import AssetRecord, load_manifest, save_manifest
 from reelskit.project.config import check_project, default_config, length_notes, validate_config, warnings
 from reelskit.project.margins import Element, covered, violations
+from reelskit.project.params import Entry
 from reelskit.project.scaffold import CLONED_SAMPLE, FOLDERS, PACKED_SAMPLE, run_folder, sample_folder, scaffold
 from support import ROOT, scene, tiny_font, touch
 
@@ -72,7 +73,9 @@ class ScaffoldTests(unittest.TestCase):
         self.assertIn(f"const DURATION = {film['duration']};", (target / "film" / "film.js").read_text("utf-8"))
 
     def test_sample_comes_from_the_package_or_the_clone(self) -> None:
-        self.assertEqual(sample_folder(), ROOT / CLONED_SAMPLE)
+        code = ROOT / "src" / "reelskit" / "project" / "scaffold.py"
+        with mock.patch.object(scaffolding, "__file__", str(code)):
+            self.assertEqual(sample_folder(), ROOT / CLONED_SAMPLE)
         packed = self.root / "reelskit" / PACKED_SAMPLE
         packed.mkdir(parents=True)
         with mock.patch.object(scaffolding, "__file__", str(self.root / "reelskit" / "project" / "scaffold.py")):
@@ -111,6 +114,19 @@ class ConfigTests(unittest.TestCase):
         text.unlink()
         self.assertEqual(check_project(self.project), [])
         self.assertRegex(warnings(self.project)[0], r"^no film to render yet: .*motion\.json .*film\.json")
+
+    def test_values_are_only_for_the_film_that_is_rendered(self) -> None:
+        text, animation = (self.project / "data" / name for name in ("film.json", "motion.json"))
+        film = {"duration_s": 4, "size": [1080, 1920], "background": "#000000", "font": "Main.ttf"}
+        touch(Path("Main.ttf"))
+        text.write_text(json.dumps(film | {"scenes": [scene()]}), encoding="utf-8")
+        params = {"price": {"type": "number", "default": 39}}
+        animation.write_text(
+            json.dumps(json.loads(animation.read_text(encoding="utf-8")) | {"params": params}), encoding="utf-8"
+        )
+        self.assertEqual(check_project(self.project, given={"price": Entry("--set price", 49)}), [])
+        wrong = check_project(self.project, given={"price": Entry("--set price", "49")})
+        self.assertEqual(wrong, ["--set price: must be a number such as 49 or 49.99, not '49'"])
 
     def test_settings_written_by_older_versions_still_pass(self) -> None:
         self.configure(resolution=[1080, 1920], fps=60, loudness_lufs=-14)
@@ -161,8 +177,8 @@ class ConfigTests(unittest.TestCase):
             ("fps", True, "fps must be one of: auto, 24, 25, 30, 50, 60"),
             ("resolution", 1080, "unknown resolution '1080'. Available: auto, 720p, 1080p, 4k"),
             ("content", "opera", f"unknown content 'opera'. Available: auto, {', '.join(CONTENT)}"),
-            ("platform", ["tiktok"], "unknown platform '['tiktok']'. Available: all, instagram, tiktok, youtube"),
-            ("format", 9, "format must be 9:16"),
+            ("platform", ["tiktok"], f"unknown platform '['tiktok']'. Available: {', '.join(PLATFORMS)}"),
+            ("format", 9, "format must be one of: 9:16, 4:5, 1:1, 16:9"),
             ("elements", {}, "elements must be a list"),
             ("loop", "yes", "loop must be true or false"),
             ("loop", 1, "loop must be true or false"),
@@ -192,6 +208,8 @@ class ConfigTests(unittest.TestCase):
         )
         self.configure(elements=[title], platform="tiktok")
         self.assertEqual(check_project(self.project), [])
+        problem = "title: top edge at 250 px, instagram covers everything above 269 px"
+        self.assertEqual(check_project(self.project, platform="instagram"), [problem])
 
     def test_invalid_element_is_reported(self) -> None:
         card = {"name": "card", "x": 130, "width": 300}
@@ -260,8 +278,10 @@ class ConfigTests(unittest.TestCase):
         captions.save(texts, captions.load(texts))
         save_manifest(self.project, load_manifest(self.project))
         saved = [path for path in self.project.rglob("*") if path.is_file()]
-        self.assertEqual(len(saved), 8)
-        self.assertEqual([path.name for path in saved if path.read_bytes().startswith(BOM_UTF8)], [])
+        self.assertEqual(len(saved), 9)
+        self.assertEqual(
+            [path.name for path in saved if path.read_bytes().startswith(BOM_UTF8)], ["captions.backup-1.json"]
+        )
 
     def film_problems(self, content: object) -> list[str]:
         (self.project / "data" / "motion.json").unlink(missing_ok=True)
@@ -291,6 +311,17 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(
             self.film_problems(film | {"scenes": [scene(start="0")]}),
             ["film.json: scenes item 1: start must be a number"],
+        )
+
+    def test_text_film_is_checked_for_the_chosen_platform(self) -> None:
+        self.enterContext(contextlib.chdir(self.project))
+        touch(self.project / "Main.ttf", tiny_font("A"))
+        self.configure(platform="tiktok", duration_s=15)
+        film = {"duration_s": 15, "size": [1080, 1920], "background": "#000000", "font": "Main.ttf"}
+        self.assertEqual(self.film_problems(film | {"scenes": [scene(align="right")]}), [])
+        problems = check_project(self.project, platform="snapchat")
+        self.assertEqual(
+            problems, ["film.json: scene 1: right edge at 950 px, snapchat covers everything right of 918 px"]
         )
 
     def test_valid_film_passes(self) -> None:
@@ -400,6 +431,24 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(len(notes), 1)
         self.assertIn("film.json: work/assets/video/a.mp4 has no license in an asset manifest", notes[0])
 
+    def test_deleted_recording_of_a_cut_clip_is_only_a_warning(self) -> None:
+        self.enterContext(contextlib.chdir(self.project))
+        self.enterContext(mock.patch("shutil.which", return_value=None))
+        self.configure(duration_s=15)
+        assets, project = Path("work/assets"), Path()
+        clip = touch(project / "video" / "cut-01.mp4").as_posix()
+        names = [f"work/assets/video/{name}.mp4" for name in ("town", "oven")]
+        cuts = [{"file": name, "from": 0, "to": 1} for name in names]
+        assets.mkdir(parents=True)
+        touch(Path("Main.ttf"), tiny_font("A"))
+        touch(project / "data" / "cuts.json", json.dumps({"cuts": cuts}).encode())
+        save_manifest(assets, [AssetRecord("town", "video", "video/town.mp4", "", "own work")])
+        film = {"duration_s": 15, "size": [1080, 1920], "background": "#000000", "font": "Main.ttf"}
+        self.assertEqual(self.film_problems(film | {"scenes": [scene(clip={"file": clip})]}), [])
+        licenses = [note for note in warnings(project) if "license" in note]
+        advice = "put it back, run `reels assets scan` and fill in its license"
+        self.assertEqual(licenses, [f"film.json: {names[1]} has no license in an asset manifest, {advice}"])
+
     def test_overlapping_texts_give_a_warning(self) -> None:
         self.enterContext(contextlib.chdir(self.project))
         self.configure(duration_s=15)
@@ -444,10 +493,9 @@ class ConfigTests(unittest.TestCase):
                     self.assertTrue(note.startswith("film.json: scene ") and part in note, note)
 
     def test_wrong_fps_and_format_are_reported(self) -> None:
-        errors = validate_config(default_config("reel") | {"fps": 29, "format": "16:9"})
-        self.assertEqual(
-            errors, ["reel.json: format must be 9:16", "reel.json: fps must be one of: auto, 24, 25, 30, 50, 60"]
-        )
+        errors = validate_config(default_config("reel") | {"fps": 29, "format": "3:4"})
+        choices = ("format must be one of: 9:16, 4:5, 1:1, 16:9", "fps must be one of: auto, 24, 25, 30, 50, 60")
+        self.assertEqual(errors, [f"reel.json: {choice}" for choice in choices])
 
 
 class MarginTests(unittest.TestCase):
@@ -477,11 +525,21 @@ class MarginTests(unittest.TestCase):
                     ],
                 )
 
-    def test_shared_profile_is_as_strict_as_every_platform(self) -> None:
-        shared = PLATFORMS["all"].zones
-        for platform in PLATFORMS.values():
-            self.assertGreaterEqual(shared.top, platform.zones.top)
-            self.assertGreaterEqual(shared.bottom, platform.zones.bottom)
+    def test_buttons_at_a_side_count_for_their_platform(self) -> None:
+        wide = [Element("text", 100, 830)]
+        left = "text: left edge at 100 px, minimum is 130 px"
+        for name, limit in (("snapchat", 918), ("pinterest", 885)):
+            right = f"text: right edge at 930 px, {name} covers everything right of {limit} px"
+            self.assertEqual(violations(wide, platform=PLATFORMS[name]), [left, right])
+        for name in ("all", "instagram", "facebook", "x"):
+            self.assertEqual(violations(wide, platform=PLATFORMS[name]), [left])
+
+    def test_zones_that_a_platform_does_not_publish_belong_to_the_apps(self) -> None:
+        for name, app in (("all", "the apps cover"), ("linkedin", "the apps cover"), ("facebook", "facebook covers")):
+            with self.subTest(name):
+                found = covered([Element("text", 130, 820, 200, 100)], PLATFORMS[name])
+                self.assertEqual(len(found), 1)
+                self.assertIn(f"{app} everything above", found[0])
 
     def test_elements_without_a_height_are_not_checked_vertically(self) -> None:
         self.assertEqual(covered([Element("title", 130, 820)], PLATFORMS["all"]), [])

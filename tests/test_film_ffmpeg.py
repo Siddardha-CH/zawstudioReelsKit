@@ -199,6 +199,9 @@ class CommandTests(unittest.TestCase):
         self.assertIn("-crf 16", command)
         self.assertIn("-pix_fmt yuv420p", command)
 
+    def test_film_gets_no_metadata_of_its_clips(self) -> None:
+        self.assertIn(("-map_metadata", "-1"), pairwise(build_command(film_spec(), Path("out.mp4"))))
+
     def test_layout_grows_with_the_output_size(self) -> None:
         box = {"x": 130, "y": 620, "w": 140, "h": 8, "color": "#2563EB"}
         spec = film_spec(scenes=[scene(size=90, y=800, boxes=[box])])
@@ -234,7 +237,7 @@ class CommandTests(unittest.TestCase):
         self.assertNotIn("-loop", build_command(film_spec(), Path("out.mp4")))
         self.assertIn("-loop", build_command(film_spec(logo="brand/logo.png"), Path("out.mp4")))
 
-    def test_logo_that_ffmpeg_cannot_read_stops_the_render(self) -> None:
+    def test_picture_that_ffmpeg_cannot_read_stops_the_render(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             touch(root / "brand/a.png", b"not a picture")
@@ -242,7 +245,7 @@ class CommandTests(unittest.TestCase):
             for code in (0, 1):
                 failed = mock.patch("subprocess.run", return_value=CompletedProcess([], code))
                 with self.subTest(code=code), failed, self.assertRaisesRegex(ValueError, "cannot read the logo a.png"):
-                    ffmpeg._save_logo(root / "brand/a.png", folder)
+                    ffmpeg._save_picture(root / "brand/a.png", folder / "logo.png", "logo")
 
 
 class ProviderTests(unittest.TestCase):

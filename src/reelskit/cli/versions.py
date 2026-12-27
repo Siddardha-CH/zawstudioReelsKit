@@ -6,24 +6,30 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from reelskit import __version__
-from reelskit.cli import console
+from reelskit.cli import console, params
 from reelskit.cli.arguments import Commands, positive
-from reelskit.delivery.freshness import RESULTS
 from reelskit.delivery.output import replacing
 from reelskit.delivery.settings import Settings
 from reelskit.film import spec as film_spec
 from reelskit.project import versions
+from reelskit.project.results import claim_results, results_folder
 from reelskit.project.sources import Sources, differences, not_compared, snapshot
 from reelskit.project.versions import Description, RenderSettings, SavedVersion
+from reelskit.sound.target import LoudnessTarget
 
-type Engine = Callable[[argparse.Namespace, Path, Path, Settings], float | None]
+type Engine = Callable[[argparse.Namespace, Path, Path, Settings], LoudnessTarget | None]
 
 SHOWN_DIFFERENCES = 5
-RENDER_OPTIONS = ("provider", "fps", "size", "quality", "workers")
+RENDER_OPTIONS = ("provider", "fps", "size", "ratio", "quality", "workers", "platform")
 
 
 def _wanted(args: argparse.Namespace, settings: Settings) -> bool:
-    """Tell whether this render makes a version. The project setting keeps only whole films in final quality."""
+    """Tell whether this render makes a version. The project setting keeps only whole films in final quality.
+
+    ``keep`` is None without ``--keep``, and False for a command that never makes versions.
+    """
+    if args.keep is False:
+        return False
     preview = args.start is not None or args.end is not None
     if args.keep:
         if preview:
@@ -38,9 +44,11 @@ def _wanted(args: argparse.Namespace, settings: Settings) -> bool:
 
 
 def _render_settings(args: argparse.Namespace, path: Path, settings: Settings) -> RenderSettings:
-    engine = "motion" if path.name == "motion.json" else args.provider or film_spec.load_spec(path).provider
-    given = {name: getattr(args, name) for name in RENDER_OPTIONS}
+    animated = path.name == "motion.json"
+    engine = "motion" if animated else args.provider or film_spec.load_spec(path, settings.ratio).provider
+    given = {name: getattr(args, name, None) for name in RENDER_OPTIONS}
     options = tuple(f"--{name} {value}" for name, value in given.items() if value is not None)
+    options += params.options(args.chosen)
     size = settings.size
     return RenderSettings(engine, settings.fps, size.name, size.width, size.height, settings.quality.name, options)
 
@@ -63,7 +71,7 @@ def _snapshot(project: Path) -> Sources:
 
 def run_engine(
     engine: Engine, name: str, args: argparse.Namespace, path: Path, out: Path, settings: Settings
-) -> float | None:
+) -> LoudnessTarget | None:
     """Render the film, and save it as a version when the user or the project asks for it.
 
     A version is rendered to its numbered file. The finished film then gets its usual name as well, so two renders at
@@ -77,7 +85,7 @@ def run_engine(
     sources = _snapshot(args.project_dir)
     choices = _render_settings(args, path, settings)
     with replacing(out) as usual:
-        with versions.next_version(args.project_dir / RESULTS, name) as (number, film):
+        with versions.next_version(claim_results(args.project_dir), name) as (number, film):
             target = engine(args, path, film, settings)
         now = datetime.now(UTC).astimezone().isoformat(timespec="seconds")
         facts = versions.measure(film, with_loudness=target is not None)
@@ -222,7 +230,7 @@ def _versions(args: argparse.Namespace) -> int:
     _refuse_options_without_effect(args)
     if not project.is_dir():
         raise FileNotFoundError(f"the project folder does not exist: {project}")
-    saved, problems = versions.load(project / RESULTS)
+    saved, problems = versions.load(results_folder(project))
     for problem in problems:
         console.warning(f"a version is left out: {problem}")
     if args.remove is not None:

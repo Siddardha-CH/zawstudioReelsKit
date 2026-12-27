@@ -73,7 +73,7 @@ class Loop:
 
 def _side(frames: int, fps: float) -> int:
     """Count the frames on each side of the join. A shorter film stands there as a whole."""
-    return min(frames, round(SIDE_S * fps))
+    return min(frames, max(round(SIDE_S * fps), 1))
 
 
 def _length(frames: int, fps: float) -> int:
@@ -238,7 +238,7 @@ def save_preview(loop: Loop, out: Path) -> Path:
     """Save the last two seconds of the film followed by its first two seconds."""
     if out.resolve() == loop.film.resolve():
         raise ValueError(f"a preview cannot replace the film {loop.film}, choose another --out")
-    size = next((size for size in SIZES.values() if size.width >= loop.width), SIZES["4k"])
+    size = next((size for size in SIZES.values() if size.width >= min(loop.width, loop.height)), SIZES["4k"])
     maps = ["-map", "[picture]", *([] if loop.sound == NO_SOUND else ["-map", "[sound]"])]
     with replacing(out) as target:
         _ffmpeg(

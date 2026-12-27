@@ -15,8 +15,10 @@ from urllib.parse import unquote
 
 from reelskit.project import theme
 from reelskit.project.assets import FILE_TYPES, MANIFEST_NAME
+from reelskit.project.cut_list import sources
+from reelskit.project.lottie_files import is_lottie
 from reelskit.project.workspace import THEME
-from reelskit.schema import SpecError, read_object
+from reelskit.schema import SCHEMA_FIELD, SpecError, read_object
 
 MEDIA_TYPES = frozenset().union(*FILE_TYPES.values()) | {
     *(".3gp", ".ac3", ".aif", ".aiff", ".bmp", ".caf", ".exr", ".glb", ".gltf", ".hdr", ".heif", ".ico", ".jfif"),
@@ -72,7 +74,8 @@ def _strings(value: object) -> Iterator[str]:
     if isinstance(value, str):
         yield value
     elif isinstance(value, (dict, list)):
-        for item in value.values() if isinstance(value, dict) else value:
+        items = value if isinstance(value, list) else [item for key, item in value.items() if key != SCHEMA_FIELD]
+        for item in items:
             yield from _strings(item)
 
 
@@ -171,7 +174,10 @@ def _film_strings(film: Path, root: Path) -> Iterator[str]:
 
 
 def used_assets(film: Path, root: Path) -> UsedAssets:
-    """Follow ``film.json`` or ``motion.json`` to its page, styles, scripts, data and score, and list their media."""
+    """Follow ``film.json`` or ``motion.json`` to its page, styles, scripts, data and score, and list their media.
+
+    The clip of a cut list stands for the recordings in the list, whose licenses count.
+    """
     root, film = root.resolve(), film.resolve()
     look = theme.load(root)
     waiting: list[tuple[Path, Path, Iterable[str]]] = [(film, film, _film_strings(film, root))]
@@ -185,13 +191,22 @@ def used_assets(film: Path, root: Path) -> UsedAssets:
                 unresolved.append((_from_root(source, root), name))
                 continue
             file = link.resolve()
+            if is_lottie(file):
+                files[file] = None
+                continue
             kind = file.suffix.lower()
             if kind in MEDIA_TYPES:
-                files[file] = None
+                files |= dict.fromkeys(recording.resolve() for recording in sources(file))
             if file not in seen and _names_files(file, root):
                 seen.add(file)
                 waiting.append((file, file if kind in PAGES else page, _texts(file, root, look)))
     return UsedAssets([_from_root(file, root) for file in files], unresolved)
+
+
+def named_files(texts: Iterable[str], film: Path, page: Path, root: Path) -> set[Path]:
+    """Return the files that texts name, found from the places where the names in a film file start."""
+    names = {name for name in texts if _WITH_ENDING.fullmatch(name)}
+    return {file for name in names if (file := _find(name, film, page, root))}
 
 
 def linked_files(files: Iterable[Path], root: Path) -> set[Path]:

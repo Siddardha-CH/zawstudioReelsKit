@@ -1,0 +1,1 @@
+HLG clips from phones keep their real colors instead of too strong ones, and animated films also convert wide colors and HDR clips with missing color tags. For an animated film with a Display P3 clip this needs a full build of ffmpeg, with the filter `zscale`.

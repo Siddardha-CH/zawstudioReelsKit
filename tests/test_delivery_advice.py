@@ -3,7 +3,7 @@ from typing import Any
 
 from reelskit.delivery.advice import advise
 from reelskit.delivery.footage import Clip
-from reelskit.delivery.profiles import CONTENT, PLATFORMS, QUALITIES, parse_size
+from reelskit.delivery.profiles import CONTENT, PLATFORMS, QUALITIES, RATIOS, parse_size
 
 
 def clip(**changes: Any) -> Clip:
@@ -44,6 +44,10 @@ class FrameRateTests(unittest.TestCase):
     def test_longest_footage_wins_when_rates_are_mixed(self) -> None:
         self.assertEqual(self.fps("brand", clip(fps=25.0, duration=30.0), clip(fps=30.0)), 25)
 
+    def test_changing_rate_counts_as_its_usual_rate(self) -> None:
+        self.assertEqual(self.fps("brand", clip(fps=24.8, motion_fps=23.5, changing_fps=30.0)), 30)
+        self.assertEqual(self.fps("gaming", clip(fps=45.0, motion_fps=41.0, changing_fps=60.0)), 60)
+
     def test_undeclared_content_follows_the_footage(self) -> None:
         self.assertEqual(self.fps(None, clip()), 60)
         self.assertEqual(self.fps(None, clip(motion_fps=30.0)), 30)
@@ -65,6 +69,34 @@ class SizeTests(unittest.TestCase):
         self.assertEqual(len(warnings), 2)
         self.assertIn("about 30 new frames/s", warnings[0])
         self.assertIn("enlarged 1.8 times", warnings[1])
+
+    def test_changing_rate_is_named_with_what_happens(self) -> None:
+        self.assertEqual(advise(None, PLATFORMS["all"], [clip()]).warnings, ())
+        warnings = advise(None, PLATFORMS["all"], [clip(fps=50.0, motion_fps=20.0, changing_fps=30.07)]).warnings
+        text = (
+            "a.mp4: its frame rate changes around 30 fps, so the render converts it to the fps of the film and keeps "
+            "the sound in place"
+        )
+        self.assertEqual(warnings, (text,))
+
+    def test_hdr_is_named_with_what_happens(self) -> None:
+        warnings = advise(None, PLATFORMS["all"], [clip(is_hdr=True)]).warnings
+        self.assertEqual(warnings, ("a.mp4 is HDR, it will be converted to the normal colors of the film",))
+
+    def test_footage_is_cropped_to_the_shape_of_the_film(self) -> None:
+        for name, width, height, size in (
+            ("16:9", 3840, 2160, "4k"),
+            ("16:9", 2160, 3840, "1080p"),
+            ("1:1", 3840, 2160, "4k"),
+            ("4:5", 3840, 2160, "1080p"),
+        ):
+            with self.subTest(name, width=width):
+                footage = [clip(width=width, height=height)]
+                self.assertEqual(advise(None, PLATFORMS["youtube"], footage, RATIOS[name]).size.name, size)
+        advice = advise(None, PLATFORMS["all"], [clip()], RATIOS["16:9"])
+        self.assertEqual((advice.size.width, advice.size.height), (1920, 1080))
+        self.assertEqual(advice.size_reason, "the footage has no detail for 4K after a 16:9 crop")
+        self.assertIn("a full-screen 16:9 crop is enlarged 1.8 times", advice.warnings[0])
 
     def test_sizes_are_read_from_names_and_pairs(self) -> None:
         self.assertIsNone(parse_size("auto"))

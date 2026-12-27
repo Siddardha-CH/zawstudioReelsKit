@@ -11,9 +11,11 @@ from pathlib import Path
 
 from reelskit import ci
 from reelskit.film.hyperframes import INSTALL, PROGRAM
+from reelskit.film.stabilize import FILTERS as STABILIZE_FILTERS
 from reelskit.motion.camera import CHROMIUM_FIX, NOT_INSTALLED
 from reelskit.motion.render import PACKAGES, packages_fix
 from reelskit.project import workspace
+from reelskit.sound import speech_filter, speech_model
 
 PYTHON_FIX = {
     "win32": "winget install Python.Python.3.14",
@@ -71,6 +73,14 @@ def check_ffmpeg(system: str) -> Finding:
     return Finding("ffmpeg", not missing, message, FFMPEG_FIX[system])
 
 
+def check_stabilizing(system: str) -> Finding:
+    """Look for the filters that only a stabilized clip needs. Not every build of ffmpeg has them."""
+    available = _listed("filters") if shutil.which("ffmpeg") else set()
+    missing = [name for name in STABILIZE_FILTERS if name not in available]
+    message = f"ffmpeg has no {' and '.join(missing)}" if missing else "ffmpeg can steady shaky clips"
+    return Finding("stabilize", not missing, message, FFMPEG_FIX[system], optional=True)
+
+
 def check_work_folder(root: Path) -> Finding:
     folder = root / workspace.WORK
     try:
@@ -115,15 +125,30 @@ def check_hyperframes() -> Finding:
     return Finding(PROGRAM, ok, message, INSTALL, optional=True)
 
 
+def check_speech() -> Finding:
+    missing = ", ".join(speech_model.missing_packages())
+    message = f"missing {missing} for captions from a recording" if missing else "faster-whisper is installed"
+    return Finding("speech", not missing, message, packages_fix(speech_model.EXTRA), optional=True)
+
+
+def check_whisper_filter() -> Finding:
+    problem = speech_filter.shortcoming() if shutil.which("ffmpeg") else "cannot be checked without ffmpeg"
+    fix = "a build of ffmpeg 9.0 or newer with whisper, only for captions from a recording without faster-whisper"
+    return Finding("whisper filter", not problem, problem or "found, with word times", fix, optional=True)
+
+
 def examine(root: Path) -> list[Finding]:
     system = sys.platform if sys.platform in FFMPEG_FIX else "linux"
     return [
         check_python(system),
         check_ffmpeg(system),
+        check_stabilizing(system),
         check_work_folder(root),
         check_packages(),
         check_chromium(system),
         check_hyperframes(),
+        check_speech(),
+        check_whisper_filter(),
     ]
 
 

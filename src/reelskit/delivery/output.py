@@ -3,9 +3,10 @@ from __future__ import annotations
 import os
 import time
 from collections.abc import Callable, Iterable, Iterator
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager
 from pathlib import Path
-from uuid import uuid4
+
+from reelskit.work_folder import work_folder
 
 PATIENCE_S = 3.0
 RETRY_S = 0.05
@@ -29,7 +30,7 @@ def _refusal(film: Path) -> PermissionError:
     return PermissionError(f"cannot replace {film}: {advice}")
 
 
-def _require_replaceable(film: Path) -> None:
+def require_replaceable(film: Path) -> None:
     """Refuse a protected or open film before a long render. Renaming a file to itself changes nothing."""
     if not os.access(film, os.W_OK):
         raise _refusal(film)
@@ -48,18 +49,15 @@ def require_unused(out: Path, files: Iterable[Path]) -> None:
 
 @contextmanager
 def replacing(out: Path) -> Iterator[Path]:
-    """Yield a hidden name next to ``out`` and move that file over ``out`` only when the work ends well."""
+    """Yield a file in a hidden folder next to ``out`` and move it over ``out`` only when the work ends well."""
     film = out.resolve()
     film.parent.mkdir(parents=True, exist_ok=True)
     if film.exists():
-        _require_replaceable(film)
-    unfinished = film.with_name(f".{film.stem}-{uuid4().hex[:8]}{film.suffix}")
-    try:
+        require_replaceable(film)
+    with work_folder(".reels-", film.parent) as folder:
+        unfinished = folder / film.name
         yield unfinished
         try:
             _patiently(lambda: unfinished.replace(film))
         except PermissionError as error:
             raise _refusal(film) from error
-    finally:
-        with suppress(PermissionError):
-            _patiently(lambda: unfinished.unlink(missing_ok=True))

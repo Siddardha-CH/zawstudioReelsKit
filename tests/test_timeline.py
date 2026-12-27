@@ -10,12 +10,14 @@ from unittest import mock
 
 from reelskit.film.soundtrack import Track
 from reelskit.film.spec import FilmSpec
+from reelskit.motion.camera import MotionError
 from reelskit.motion.spec import MotionSpec
 from reelskit.project import beats, captions
 from reelskit.project.beats import BeatFile
 from reelskit.project.captions import Caption
 from reelskit.project.timeline import Beats, Timeline, load_beats, read_timeline
 from reelskit.schema import SpecError
+from reelskit.sound.cues import Cue, CueWarning
 from reelskit.sound.levels import Hit, Levels
 from support import film_spec, scene, touch
 
@@ -60,7 +62,8 @@ class TimelineTests(unittest.TestCase):
         self.ffmpeg = self.enterContext(mock.patch(f"{module}.run_ffmpeg", return_value=CUTS))
         self.parts = self.enterContext(mock.patch("reelskit.film.clips.read_parts", return_value=[]))
         self.compose = self.enterContext(mock.patch(f"{module}.compose_score"))
-        self.compose.side_effect = lambda spec, root, target: target
+        self.compose.side_effect = lambda spec, root, target, cues: target
+        self.cues = self.enterContext(mock.patch(f"{module}.read_cues", return_value=()))
         for name in ("data/motion.json", "data/film.json", "film/index.html", "film/film.js", "film/score.py"):
             self.save(name, age=100)
 
@@ -109,11 +112,14 @@ class TimelineTests(unittest.TestCase):
     def test_changed_file_outside_the_project_makes_its_part_of_the_film_old(self) -> None:
         self.save("out/reel.mp4", age=50)
         self.save(
-            "film/index.html", 100, "<img src='/work/assets/photo.png'><script>clip('/work/assets/walk.mp4')</script>"
+            "film/index.html",
+            100,
+            "<img src='/work/assets/photo.png'><script>clip('/work/assets/walk.mp4', '/work/assets/a.lottie')</script>",
         )
         self.save("film/score.py", 100, 'SONG = "work/assets/song.wav"')
         for name, old_sound, old_picture in (
             ("photo.png", False, True),
+            ("a.lottie", False, True),
             ("song.wav", True, False),
             ("walk.mp4", True, True),
             ("other.png", False, False),
@@ -196,9 +202,35 @@ class TimelineTests(unittest.TestCase):
         self.assertEqual(timeline.texts, {"captions": spoken})
         self.assertEqual(timeline.beats, Beats((0.5,)))
 
-    def test_film_without_sound_is_refused(self) -> None:
-        with self.assertRaisesRegex(ValueError, "motion.json has no score"):
+    def test_cues_of_the_page_are_heard_and_shown(self) -> None:
+        cues = self.cues.return_value = (Cue(1, "whoosh"), Cue(2.5, "bell", 0.5))
+        for spec in (MOTION, replace(MOTION, score=None)):
+            with self.subTest(score=spec.score):
+                self.assertEqual(
+                    self.read(spec).texts, {"cues": [Caption(1, 1.1, "whoosh"), Caption(2.5, 2.6, "bell")]}
+                )
+                self.assertEqual(self.compose.call_args.args[3], cues)
+
+    def test_changed_page_with_cues_makes_also_the_sound_of_the_film_old(self) -> None:
+        self.save("out/reel.mp4", age=50)
+        self.save("film/film.js", age=10)
+        self.cues.return_value = (Cue(1, "whoosh"),)
+        self.assertIn("older than the project", self.read().sound_source)
+
+    def test_page_that_does_not_open_leaves_the_sound_of_the_score(self) -> None:
+        self.cues.side_effect = MotionError("the film page did not start: scene is not defined")
+        with self.assertWarnsRegex(CueWarning, "^the cues of the film page were not read, .+: scene is not defined$"):
+            self.assertEqual(self.read().texts, {})
+        with self.assertRaises(MotionError):
             self.read(replace(MOTION, score=None))
+
+    def test_film_without_sound_is_refused(self) -> None:
+        silent = replace(MOTION, score=None)
+        with self.assertRaisesRegex(ValueError, r"motion\.json has no score, .+, and the page has no cue\(\)$"):
+            self.read(silent)
+        self.cues.return_value, self.compose.side_effect = (Cue(1, "woosh"),), lambda *_: None
+        with self.assertRaisesRegex(ValueError, "none of the cues in its page can be heard$"):
+            self.read(silent)
         self.save("out/reel.mp4", age=50)
         self.has_sound.return_value = False
         with self.assertRaisesRegex(ValueError, r"no sound to show: .*reel\.mp4 has no sound track"):

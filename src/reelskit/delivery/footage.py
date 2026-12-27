@@ -11,10 +11,13 @@ from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
+from reelskit.delivery.frame_rate import RATE_ENTRIES, changing_rate
 from reelskit.delivery.loop_preview import is_loop_preview
-from reelskit.delivery.video_input import video_input
+from reelskit.delivery.profiles import Ratio
+from reelskit.delivery.video_input import is_turned, video_input
 
 VIDEO_SUFFIXES = frozenset({".avi", ".m4v", ".mkv", ".mov", ".mp4", ".webm"})
+HDR_TRANSFERS = frozenset({"smpte2084", "arib-std-b67"})
 ANALYSIS_S = 6
 PAUSE_S = 0.125
 MIN_UPDATES = 8
@@ -30,7 +33,10 @@ class UnusableClipError(RuntimeError):
 
 @dataclass(frozen=True, slots=True)
 class Clip:
-    """Source recording. ``motion_fps`` counts only new pictures and is None for a nearly still clip."""
+    """Source recording. ``motion_fps`` counts only new pictures and is None for a nearly still clip.
+
+    ``changing_fps`` is the usual rate of a clip with a changing frame rate, and None when the clip keeps one rate.
+    """
 
     name: str
     width: int
@@ -38,19 +44,22 @@ class Clip:
     duration: float
     fps: float
     motion_fps: float | None
+    changing_fps: float | None = None
+    is_hdr: bool = False
 
     @property
     def real_fps(self) -> float:
+        if self.changing_fps is not None:
+            return self.changing_fps
         return self.fps if self.motion_fps is None else min(self.fps, self.motion_fps)
 
     @property
     def repeats_frames(self) -> bool:
-        return self.real_fps < self.fps * 0.8
+        return self.changing_fps is None and self.real_fps < self.fps * 0.8
 
-    @property
-    def reel_width(self) -> int:
-        """Width in pixels left after a full-height 9:16 crop."""
-        return min(self.width, round(self.height * 9 / 16))
+    def cropped_width(self, ratio: Ratio) -> int:
+        """Return the width in pixels that is left when the clip fills a film of this shape."""
+        return min(self.width, round(self.height * ratio.width / ratio.height))
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,7 +131,7 @@ def _picture_facts(answer: Any) -> tuple[int, int, float, float]:
         raise UnusableClipError("it has no video stream")
     stream = answer["streams"][0]
     width, height = int(stream.get("width", 0)), int(stream.get("height", 0))
-    if any(abs(int(item.get("rotation", 0))) % 180 == 90 for item in stream.get("side_data_list", ())):
+    if is_turned(stream):
         width, height = height, width
     numerator, denominator = map(int, stream.get("avg_frame_rate", "0/0").split("/"))
     fps = float(Fraction(numerator, denominator)) if denominator else 0.0
@@ -132,17 +141,21 @@ def _picture_facts(answer: Any) -> tuple[int, int, float, float]:
 def probe(path: Path) -> Clip:
     """Read the size and frame rate of a clip and measure its real motion."""
     _require_content(path)
-    entries = "stream=width,height,avg_frame_rate:stream_side_data=rotation:format=duration"
+    entries = f"stream=width,height,color_transfer,{RATE_ENTRIES}:stream_side_data=rotation:format=duration,format_name"
     command = ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", entries, "-of", "json"]
     result = _run([*command, *video_input(path)], "it is damaged, not fully copied or not a video")
     try:
-        width, height, fps, duration = _picture_facts(json.loads(result.stdout))
+        answer = json.loads(result.stdout)
+        width, height, fps, duration = _picture_facts(answer)
     except (AttributeError, LookupError, TypeError, ValueError) as error:
         raise UnusableClipError("ffprobe gives an answer that cannot be read") from error
     required = {"picture size": min(width, height), "frame rate": fps, "duration": duration}
     if missing := [name for name, value in required.items() if not value > 0]:
         raise UnusableClipError(f"the file does not state its {' and '.join(missing)}")
-    return Clip(path.name, width, height, duration, fps, _motion_fps(path, duration))
+    stream = answer["streams"][0]
+    changing_fps = changing_rate(path, stream, answer["format"].get("format_name", ""))
+    is_hdr = stream.get("color_transfer") in HDR_TRANSFERS
+    return Clip(path.name, width, height, duration, fps, _motion_fps(path, duration), changing_fps, is_hdr)
 
 
 def _try_probe(path: Path) -> Clip | UnusableClipError:
@@ -152,10 +165,26 @@ def _try_probe(path: Path) -> Clip | UnusableClipError:
         return error
 
 
+def find_videos(folder: Path) -> list[Path]:
+    """Return the recordings in a folder and its subfolders, without hidden ones and without previews of a loop.
+
+    A folder can hold links to other folders. Each folder is read once, so links in a circle come to an end.
+    """
+    found: list[Path] = []
+    seen: set[Path] = set()
+    for place, folders, names in folder.walk(follow_symlinks=True):
+        if (real := place.resolve()) in seen:
+            folders.clear()
+            continue
+        seen.add(real)
+        folders[:] = sorted(name for name in folders if not name.startswith("."))
+        found += [place / name for name in names if not name.startswith(".")]
+    return sorted(path for path in found if path.suffix.lower() in VIDEO_SUFFIXES and not is_loop_preview(path))
+
+
 def scan(folder: Path) -> Footage:
     """Analyse every recording in a folder. The middle seconds of each clip stand for the whole clip."""
-    videos = (path for path in folder.rglob("*") if path.suffix.lower() in VIDEO_SUFFIXES)
-    paths = sorted(path for path in videos if not is_loop_preview(path))
+    paths = find_videos(folder)
     if not paths:
         return Footage()
     if missing := [name for name in ("ffmpeg", "ffprobe") if shutil.which(name) is None]:

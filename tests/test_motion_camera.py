@@ -4,8 +4,11 @@ from unittest import mock
 from urllib.parse import urljoin
 
 from reelskit.motion import camera as motion_camera
+from reelskit.motion.animations import Animations
 from reelskit.motion.camera import CAPTURE_ATTEMPTS, CHROMIUM_FIX, SEEK_TIMEOUT_MS, Camera, MotionError
 from reelskit.motion.spec import MotionSpec
+from reelskit.project.params import Value, page_script
+from reelskit.sound.cues import Cue
 
 PAGE = "http://127.0.0.1:5000/work/projects/demo/film/index.html"
 
@@ -27,14 +30,22 @@ class PageStartTests(unittest.TestCase):
         self.browser = self.playwright.chromium.launch.return_value
         self.page = self.browser.new_page.return_value
 
-    def start(self) -> None:
-        spec = mock.Mock(width=1080, height=1920, allow_network=())
-        Camera(self.playwright, "http://127.0.0.1:5000/film/index.html", spec)
+    def start(self, params: dict[str, Value] | None = None) -> Camera:
+        spec = MotionSpec("film/index.html", 3, params=params or {})
+        return Camera(self.playwright, "http://127.0.0.1:5000/film/index.html", spec)
 
     def emit(self, event: str, value: object) -> None:
         for name, listener in [call.args for call in self.page.on.call_args_list]:
             if name == event:
                 listener(value)
+
+    def test_page_gets_a_script_with_the_values_only_when_the_film_has_parameters(self) -> None:
+        self.start()
+        usual = self.page.add_init_script.call_args_list
+        self.page.add_init_script.reset_mock()
+        self.start({"price": 49})
+        added = [call for call in self.page.add_init_script.call_args_list if call not in usual]
+        self.assertEqual(added, [mock.call(page_script({"price": 49}))])
 
     def test_ready_that_never_ends_names_the_open_requests(self) -> None:
         requests = [mock.Mock(url=f"https://example.com/{name}.json") for name in ("slow", "loaded", "late")]
@@ -94,6 +105,23 @@ class PageStartTests(unittest.TestCase):
             with self.subTest(requests=requests), self.assertRaises(MotionError) as error:
                 self.start()
             self.assertEqual(str(error.exception), expected)
+
+    def test_cues_are_read_in_the_order_of_the_film(self) -> None:
+        self.page.evaluate.return_value = [
+            {"at": 2.5, "sound": "bell", "strength": 0.5},
+            {"at": 1, "sound": "whoosh", "strength": 1},
+        ]
+        self.assertEqual(self.start().cues(), (Cue(1, "whoosh"), Cue(2.5, "bell", 0.5)))
+
+    def test_page_knows_its_shape_before_it_runs(self) -> None:
+        for name, width, height in (("9:16", 1080, 1920), ("16:9", 1920, 1080)):
+            self.page.add_init_script.reset_mock()
+            Camera(self.playwright, PAGE, MotionSpec("film/index.html", 3, width=width, height=height))
+            scripts = [call.args[0] for call in self.page.add_init_script.call_args_list]
+            with self.subTest(name):
+                shape = f'{{"width": {width}, "height": {height}, "ratio": "{name}"}}'
+                self.assertIn(f"window.film = {{...window.film, ...{shape}}};", scripts)
+                self.assertEqual(self.browser.new_page.call_args.kwargs["viewport"], {"width": width, "height": height})
 
     def test_browser_is_closed_after_every_failed_start(self) -> None:
         self.start()
@@ -189,6 +217,7 @@ class MissingFileTests(unittest.TestCase):
             self.emit("requestfailed", self.ask("https://example.com/cut.js"))
 
         self.page.goto.side_effect = load
+        self.page.evaluate.return_value = "the page needs a player"
         with self.assertRaises(MotionError) as error:
             self.camera()
         self.assertEqual(
@@ -203,6 +232,7 @@ class MissingFileTests(unittest.TestCase):
                 "cannot load https://example.com/logo.svg (status 403)",
                 "cannot load none.woff2 (status 404)",
                 "https://example.com/cut.js: net::ERR_ABORTED",
+                "the page needs a player",
             ],
         )
         self.page.wait_for_function.assert_not_called()
@@ -283,7 +313,7 @@ class BlockedAddressTests(unittest.TestCase):
             ("goto", self.ask_and_fail),
             ("wait_for_function", self.ask_and_fail),
             ("evaluate", self.ask_and_fail),
-            ("context.new_cdp_session", self.ask),
+            ("evaluate", self.ask),
         ):
             with self.subTest(step=step, effect=effect.__name__):
                 self.setUp()
@@ -412,8 +442,10 @@ class ClipTests(unittest.TestCase):
             self.calls.append(name)
             return {"data": "b2s="}
 
+        camera = self.camera()
+        self.session.send.reset_mock()
         self.session.send.side_effect = send
-        self.assertEqual(self.camera().shoot(1), b"ok")
+        self.assertEqual(camera.shoot(1), b"ok")
         self.assertEqual(
             self.calls, ["start 30", "open /cache", "Runtime.evaluate", "draw 30000", "Page.captureScreenshot"]
         )
@@ -423,7 +455,9 @@ class ClipTests(unittest.TestCase):
     def test_film_without_clips_is_captured_as_before(self) -> None:
         self.plays = False
         cut = mock.Mock()
-        self.assertEqual(self.camera(cut).shoot(1), b"ok")
+        camera = self.camera(cut)
+        self.session.send.reset_mock()
+        self.assertEqual(camera.shoot(1), b"ok")
         cut.assert_not_called()
         self.assertEqual(self.calls, ["start 30"])
         self.assertEqual(self.session.send.call_args_list[0].args[1]["expression"], "void window.film.seek(1)")
@@ -431,7 +465,10 @@ class ClipTests(unittest.TestCase):
     def test_moments_are_listed_without_a_screenshot(self) -> None:
         self.camera(lambda camera: camera.list_clips([0.5, 1.0])[0]["path"])
         self.assertEqual(self.calls, ["start 30", "list", "open /a.mp4"])
-        self.assertEqual([call.args[0] for call in self.session.send.call_args_list], ["Runtime.evaluate"] * 2)
+        self.assertEqual(
+            [call.args[0] for call in self.session.send.call_args_list],
+            ["Animation.enable", "Animation.setPlaybackRate", *["Runtime.evaluate"] * 2],
+        )
 
     def test_picture_that_does_not_load_stops_the_film(self) -> None:
         camera = self.camera()
@@ -447,6 +484,35 @@ class ClipTests(unittest.TestCase):
             MotionError, "no file", self.camera, mock.Mock(side_effect=MotionError("there is no file a.mp4"))
         )
         self.playwright.chromium.launch.return_value.close.assert_called_once_with()
+
+
+class AnimationClockTests(unittest.TestCase):
+    """The clock of the browser stands still from the start, or a short animation is over before the first frame."""
+
+    def setUp(self) -> None:
+        self.playwright = mock.Mock()
+        self.page = self.playwright.chromium.launch.return_value.new_page.return_value
+        self.commands: list[object] = []
+        self.page.goto.side_effect = lambda *_, **__: self.commands.append("load")
+        self.page.context.new_cdp_session.return_value.send.side_effect = lambda *command: self.commands.append(command)
+        self.moved = True
+
+    def camera(self) -> Camera:
+        self.page.evaluate.side_effect = lambda script, *_: self.moved if "filmAnimations" in script else True
+        return Camera(self.playwright, PAGE, MotionSpec("work/projects/demo/film/index.html", 3))
+
+    def test_clock_stops_before_the_page_loads_and_runs_only_for_a_page_that_moves_itself(self) -> None:
+        stopped = [("Animation.enable",), ("Animation.setPlaybackRate", {"playbackRate": 0}), "load"]
+        for self.moved, expected in ((True, stopped), (False, [*stopped, ("Animation.disable",)])):
+            with self.subTest(moved=self.moved):
+                self.commands.clear()
+                self.camera()
+                self.assertEqual(self.commands, expected)
+
+    def test_names_of_the_animations_come_from_the_page(self) -> None:
+        camera = self.camera()
+        self.page.evaluate.side_effect = [{"moved": ["drop", "spin"], "skipped": ["color"]}]
+        self.assertEqual(camera.animations(), Animations(frozenset({"drop", "spin"}), frozenset({"color"})))
 
 
 class QuestionTests(unittest.TestCase):

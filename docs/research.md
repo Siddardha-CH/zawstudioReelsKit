@@ -85,17 +85,22 @@ Checked on 2026-12-22. No official page with the crop was found, so `reels cover
 
 ## 6. Zones covered by the apps
 
-Checked on 2026-12-22. All sources describe **ads**. No platform publishes numbers for organic posts, so treat the zones as careful estimates
-and check the finished film in the app.
+Instagram, YouTube and TikTok were checked on 2026-12-22, the others on 2026-12-25. Only Pinterest publishes zones for normal posts, the other sources describe **ads**.
+Treat the zones as careful estimates and check the finished film in the app.
 
 | Platform | Source says | On 1080 × 1920 |
 |---|---|---|
 | Instagram | leave 14% at the top, 35% at the bottom and 6% on each side free: [Reels ads guide](https://www.facebook.com/business/ads-guide/update/video/instagram-reels?locale=en_US) | 269 and 672 px |
 | YouTube | safe zone picture for vertical ads: [Shorts ads](https://support.google.com/google-ads/answer/13547298?hl=en), [overlay](https://services.google.com/fh/files/misc/youtubesafezoneoverlay_vertical_final.png) | 288 and 672 px |
 | TikTok | a template to download, without numbers in the text: [ad specifications](https://ads.tiktok.com/help/article/video-ads-specifications?lang=en) | 240 and 660 px, measured on the template |
+| Facebook | leave 14% at the top, 35% at the bottom and 6% on each side free: [Reels ads guide](https://www.facebook.com/business/ads-guide/update/video/facebook-facebook-reels?locale=en_US) | 269 and 672 px, 65 px on each side |
+| Pinterest | leave 270 px at the top, 65 px on the left, 195 px on the right and 790 px at the bottom free: [Pin specifications](https://help.pinterest.com/en/article/review-pin-specs) | the same |
+| Snapchat | a picture with 10% at the top, 35% at the bottom, 6% on each side and 15% on the right from 45% above the bottom, one area for Stories, Spotlight and ads: [safe zones](https://businesshelp.snapchat.com/s/article/safe-zones?language=en_US) | 192 and 672 px, 65 px on the left and 162 px on the right |
+| LinkedIn, X, Threads | no zones on the pages that we could open | not stated |
 
 - An ad with a disclaimer or an extra link needs more space: about 40% at the bottom on Instagram and from 812 to 1015 px on TikTok.
-- The side margin of 130 px stays larger than the 6% that Instagram asks for.
+- The side margin of 130 px stays larger than the 6% that Instagram and Facebook ask for. Pinterest and Snapchat need more on the right.
+- For 4:5, 1:1 and 16:9 the zones are [calculated from these values](architecture/13-render-settings.md#other-shapes), not taken from a source.
 
 ## To verify before a decision
 

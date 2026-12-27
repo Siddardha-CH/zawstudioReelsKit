@@ -15,6 +15,7 @@ from numpy.lib.stride_tricks import sliding_window_view
 from numpy.typing import NDArray
 
 from reelskit.delivery.video_input import sound_input
+from reelskit.sound.in_place import in_place
 
 RATE = 24_000
 HOP = 240
@@ -68,7 +69,7 @@ def read_mono(file: Path, start: float, seconds: float) -> Curve:
         raise FileNotFoundError(f"the file does not exist: {file}")
     if shutil.which("ffmpeg") is None:
         raise RuntimeError("ffmpeg was not found in PATH. Install it and try again.")
-    part = f"atrim=start={start:g}:duration={seconds:g},asetpts=PTS-STARTPTS"
+    part = ",".join([*in_place(file), f"atrim=start={start:g}:duration={seconds:g}", "asetpts=PTS-STARTPTS"])
     command = ["ffmpeg", "-v", "error", *sound_input(file), "-vn", "-af", part, "-ac", "1", "-ar", str(RATE)]
     result = subprocess.run([*command, "-f", "f32le", "-"], capture_output=True, check=False)
     if result.returncode != 0:

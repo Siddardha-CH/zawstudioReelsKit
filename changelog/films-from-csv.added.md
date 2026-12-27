@@ -1,0 +1,1 @@
+`reels batch <project> offers.csv` renders one film for each row of a table, whose columns have the names of the `params` of the film. It checks every row before the first render, goes on after a failed film, saves a list of the results, and a second run renders only what changed.

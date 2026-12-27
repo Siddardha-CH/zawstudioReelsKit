@@ -99,6 +99,12 @@ class ReviewPageTests(unittest.TestCase):
         self.assertIn("540 x 960 instead of 1080 x 1920", build(review(), CLIP, b""))
         self.assertNotIn("small copy", build(review(), Clip("reel.mp4", 540, 960, 10, 30, None), b""))
 
+    def test_style_knows_the_shape_of_the_film(self) -> None:
+        for width, height, shape in ((1080, 1920, "0.5625"), (1080, 1350, "0.8"), (1920, 1080, "1.77778")):
+            with self.subTest(width=width, height=height):
+                page = Page(build(review(), Clip("reel.mp4", width, height, 10, 30, None), b""))
+                self.assertIn(f"--film-shape: {shape};", page.inside["style"])
+
     def test_code_has_no_comments_and_uses_only_elements_of_the_page(self) -> None:
         html, style, script = ((TEMPLATE / name).read_text("utf-8") for name in ("page.html", "page.css", "page.js"))
         for text, mark in ((html, "<!--"), (style, "/*"), (script, "//"), (script, "/*"), (script, "</")):
@@ -111,8 +117,9 @@ class ReviewPageTests(unittest.TestCase):
 class SmallFilmTests(unittest.TestCase):
     def test_small_film_keeps_its_shape_and_is_never_enlarged(self) -> None:
         sizes = {(1080, 1920): (540, 960), (720, 1280): (540, 960), (405, 721): (404, 720), (1, 1): (2, 2)}
+        sizes |= {(1920, 1080): (960, 540), (1080, 1350): (540, 676), (1080, 1080): (540, 540), (640, 360): (640, 360)}
         for (width, height), expected in sizes.items():
-            with self.subTest(width=width):
+            with self.subTest(width=width, height=height):
                 self.assertEqual(small_size(Clip("a", width, height, 1, 30, None)), expected)
 
     def test_page_with_a_film_of_any_length_stays_below_the_limit(self) -> None:

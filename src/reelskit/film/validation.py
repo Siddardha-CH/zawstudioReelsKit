@@ -5,24 +5,24 @@ from dataclasses import dataclass, replace
 from itertools import combinations, product
 from pathlib import Path
 
+from reelskit.delivery.profiles import RATIOS, Platform, Ratio
 from reelskit.film.captions import caption_blocks, caption_problems
 from reelskit.film.clips import clip_problems
 from reelskit.film.font import Font, FontError, describe, load_font, readable_font
 from reelskit.film.hyperframes import PROGRAM as HYPERFRAMES
 from reelskit.film.layout import Area, line_widths
 from reelskit.film.picture import picture_size, scaled_height
-from reelskit.film.spec import FilmSpec, Logo, Scene, is_hex_color
+from reelskit.film.spec import MUSIC, VOICE, FilmSpec, Logo, Scene, is_hex_color
+from reelskit.film.track_checks import track_problems
+from reelskit.film.tracks import all_tracks
 from reelskit.project.margins import Element, violations
 from reelskit.standards import (
     DEFAULT_FADE_S,
     FRAME_RATES,
-    LAYOUT_SIZE,
     MAX_DUCK_DB,
     MAX_DURATION_S,
-    MAX_LUFS,
     MAX_TEXT_SIZE,
     MIN_DURATION_S,
-    MIN_LUFS,
     MIN_TEXT_SIZE,
 )
 
@@ -31,13 +31,13 @@ def _shared_problems(spec: FilmSpec) -> list[str]:
     problems: list[str] = []
     if spec.fps not in FRAME_RATES:
         problems.append(f"fps must be one of: {', '.join(map(str, FRAME_RATES))}")
-    if spec.size != LAYOUT_SIZE:
-        problems.append("size is the layout and must be 1080 x 1920, choose the output with --size")
+    if spec.size != spec.ratio.layout:
+        *layouts, last = [f"{ratio.width} x {ratio.height}" for ratio in RATIOS.values()]
+        sizes = f"{', '.join(layouts)} or {last}"
+        problems.append(f"size is the layout and must be {sizes}, choose the output with --size")
     if not MIN_DURATION_S <= spec.duration_s <= MAX_DURATION_S:
         problems.append(f"film length must be from {MIN_DURATION_S} to {MAX_DURATION_S} seconds")
-    if not MIN_LUFS <= spec.audio_lufs <= MAX_LUFS:
-        problems.append(f"audio_lufs must be from {MIN_LUFS:g} to {MAX_LUFS:g}, not {spec.audio_lufs:g}")
-    return problems
+    return problems + spec.loudness_problems()
 
 
 def _composition_problems(spec: FilmSpec, page: Path) -> list[str]:
@@ -46,7 +46,7 @@ def _composition_problems(spec: FilmSpec, page: Path) -> list[str]:
         problems.append(f"composition needs the provider '{HYPERFRAMES}', not '{spec.provider}'")
     if page.suffix.lower() != ".html" or not page.is_file():
         problems.append(f"missing composition: {spec.composition} (give the path to its HTML file)")
-    media = ("scenes", "logo", "audio", "voice", "music", "captions")
+    media = ("scenes", "logo", "audio", "voice", "music", "tracks", "captions", "params")
     if unused := [name for name in media if getattr(spec, name)]:
         problems.append(f"{', '.join(unused)}: not used with a composition, put them in its HTML file")
     return problems
@@ -75,20 +75,21 @@ def _sound_problems(spec: FilmSpec, root: Path) -> list[str]:
             problems.append(f"missing {name} file: {sound.file} (put it in work/assets/music)")
         if sound.fade_in_s + sound.fade_out_s > spec.duration_s:
             problems.append(f"{name}: the fades are longer than the film")
-    if spec.audio is not None and len(spec.sounds) > 1:
+    roles = {track.role for track in all_tracks(replace(spec, audio=None))}
+    if spec.audio is not None and not roles.isdisjoint({VOICE, MUSIC}):
         advice = "use voice and music for a voice with music, or only audio for one sound file"
         problems.append(f"audio cannot be used together with voice or music: {advice}")
     if spec.duck_db is not None:
         if not 0 <= spec.duck_db <= MAX_DUCK_DB:
             problems.append(f"duck_db must be from 0 to {MAX_DUCK_DB:g}, not {spec.duck_db:g}")
-        if spec.voice is None or spec.music is None:
+        if not {VOICE, MUSIC} <= roles:
             problems.append("duck_db lowers the music under a voice, so it needs both voice and music")
-    return problems
+    return problems + track_problems(spec, root)
 
 
-def _logo_problems(index: int, logo: Logo, picture: tuple[int, int] | None) -> list[str]:
+def _logo_problems(index: int, logo: Logo, picture: tuple[int, int] | None, ratio: Ratio) -> list[str]:
     """Check the whole box of a logo. The height counts only when the size of the picture is known."""
-    width, height = LAYOUT_SIZE
+    width, height = ratio.layout
     problems: list[str] = []
     if logo.w <= 0:
         problems.append(f"scene {index}: logo w is {logo.w}, it must be at least 1 px")
@@ -101,7 +102,7 @@ def _logo_problems(index: int, logo: Logo, picture: tuple[int, int] | None) -> l
 
 
 def _scene_problems(index: int, scene: Scene, spec: FilmSpec, picture: tuple[int, int] | None) -> list[str]:
-    width, height = LAYOUT_SIZE
+    width, height = spec.ratio.layout
     problems: list[str] = []
     if scene.end > spec.duration_s:
         problems.append(f"scene {index} ends after the film ({scene.end:g} s > {spec.duration_s:g} s)")
@@ -111,7 +112,7 @@ def _scene_problems(index: int, scene: Scene, spec: FilmSpec, picture: tuple[int
     if scene.logo is not None:
         if spec.logo is None:
             problems.append(f"scene {index} shows a logo, but the film has no logo file")
-        problems += _logo_problems(index, scene.logo, picture)
+        problems += _logo_problems(index, scene.logo, picture, spec.ratio)
     return problems
 
 
@@ -146,14 +147,14 @@ def _has_valid_size(scene: Scene) -> bool:
     return MIN_TEXT_SIZE <= scene.size <= MAX_TEXT_SIZE
 
 
-def _range_problems(block: Scene) -> list[str]:
+def _range_problems(block: Scene, ratio: Ratio) -> list[str]:
     """Check the values that decide whether the text can be seen. A wrong size leaves only a rough range for ``y``."""
     problems: list[str] = []
     size = block.size if _has_valid_size(block) else MIN_TEXT_SIZE
     if size != block.size:
         problems.append(f"size is {block.size}, it must be from {MIN_TEXT_SIZE} to {MAX_TEXT_SIZE} px")
     height = replace(block, size=size).height
-    lowest = LAYOUT_SIZE[1] - height
+    lowest = ratio.height - height
     if lowest < 0:
         problems.append(f"the text is {height} px high, more than the frame, use fewer lines or a smaller size")
     elif not 0 <= block.top <= lowest:
@@ -164,8 +165,11 @@ def _range_problems(block: Scene) -> list[str]:
     return problems
 
 
-def validate_film(spec: FilmSpec, root: Path) -> list[str]:
-    """Return every rule the spec breaks. An empty list means it can be rendered."""
+def validate_film(spec: FilmSpec, root: Path, platform: Platform | None = None) -> list[str]:
+    """Return every rule the spec breaks. An empty list means it can be rendered.
+
+    With a ``platform`` the buttons that it draws at a side of the frame count too.
+    """
     problems = _shared_problems(spec)
     if spec.composition is not None:
         return problems + _composition_problems(spec, root / spec.composition)
@@ -176,11 +180,12 @@ def validate_film(spec: FilmSpec, root: Path) -> list[str]:
     for index, scene in enumerate(spec.scenes, start=1):
         problems += _scene_problems(index, scene, spec, picture)
     for name, block in spec.blocks.items():
-        problems += [f"{name}: {problem}" for problem in _range_problems(block)]
+        problems += [f"{name}: {problem}" for problem in _range_problems(block, spec.ratio)]
         if _has_valid_size(block):
             width = max(line_widths(block, fonts[block.font or spec.font]))
-            elements.append(Element(name=name, x=block.left(width), width=width))
-    return problems + violations(elements) + caption_problems(spec, root)
+            elements.append(Element(name=name, x=block.left(width, spec.ratio.width), width=width))
+    problems += violations(elements, ratio=spec.ratio, platform=platform)
+    return problems + caption_problems(spec, root, platform)
 
 
 @dataclass(frozen=True, slots=True)
@@ -213,7 +218,7 @@ def overlapping_texts(spec: FilmSpec, root: Path) -> list[str]:
 
     def shown(blocks: Mapping[str, Scene]) -> list[_Shown]:
         return [
-            _Shown(name, block, block.areas(line_widths(block, fonts[block.font or spec.font])))
+            _Shown(name, block, block.areas(line_widths(block, fonts[block.font or spec.font]), spec.ratio.width))
             for name, block in blocks.items()
         ]
 

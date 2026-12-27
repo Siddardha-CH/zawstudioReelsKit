@@ -260,6 +260,25 @@ class FilmValidationTests(unittest.TestCase):
                 film = film_spec(**dict.fromkeys(names.split(), sound))
                 self.assertEqual(validate_film(film, self.root), problems)
 
+    def test_tracks_count_as_the_voice_and_the_music(self) -> None:
+        self.enterContext(mock.patch("shutil.which", return_value=None))
+        sound = {"file": touch(self.root / "song.wav").name}
+        voice, music, effect = ([sound | {"role": role}] for role in ("voice", "music", "effect"))
+        for film, problem in (
+            ({"audio": sound, "tracks": effect}, None),
+            ({"audio": sound, "tracks": voice}, "audio cannot be used together with voice or music"),
+            ({"audio": sound, "tracks": music}, "audio cannot be used together with voice or music"),
+            ({"voice": sound, "tracks": music, "duck_db": 12}, None),
+            ({"tracks": voice + music + effect, "duck_db": 12}, None),
+            ({"tracks": voice + effect, "duck_db": 12}, "it needs both voice and music"),
+            ({"tracks": [*effect, sound | {"role": "effect", "scene": "x"}]}, "track 2: no scene has the name 'x'"),
+        ):
+            with self.subTest(film.keys(), problem=problem):
+                if problem is None:
+                    self.assertEqual(validate_film(film_spec(**film), self.root), [])
+                else:
+                    self.assert_reported(film_spec(**film), problem)
+
     def test_duck_db_needs_both_sounds_and_a_fitting_value(self) -> None:
         sound = {"file": touch(self.root / "song.wav").name}
         both = {"voice": sound, "music": sound}

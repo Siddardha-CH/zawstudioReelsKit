@@ -6,7 +6,7 @@ from pathlib import Path
 from reelskit.delivery.file_type import refuse_folder
 
 FORMATS = {".png": (), ".jpg": ("-q:v", "2", "-pix_fmt", "yuvj444p"), ".jpeg": ("-q:v", "2", "-pix_fmt", "yuvj444p")}
-GRID_CROP = "crop=iw:iw*4/3"
+GRID_CROP = "crop='min(iw,ih*3/4)':'min(ih,iw*4/3)'"
 
 
 def require_format(out: Path) -> None:

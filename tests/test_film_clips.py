@@ -2,6 +2,7 @@ import json
 import math
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from subprocess import CompletedProcess
 from typing import Any
@@ -9,15 +10,28 @@ from unittest import mock
 
 from reelskit.delivery.video_input import video_input
 from reelskit.film import clips
-from reelskit.film.clips import Part, Source, chains, clip_notes, clip_problems, inputs, read_source, sound_tracks
+from reelskit.film.clips import (
+    Part,
+    Source,
+    chains,
+    clip_notes,
+    clip_problems,
+    inputs,
+    layers,
+    read_source,
+    scaled,
+    sound_tracks,
+)
 from reelskit.film.spec import Clip, FilmSpec
+from reelskit.film.stabilize import Plan
 from reelskit.film.validation import validate_film
 from reelskit.sound.loudness import Loudness
-from support import FONT, film_spec, touch
+from support import FONT, film_spec, scene, touch
 
 CLIP = "work/assets/video/clip.mp4"
 PICTURE = {"codec_type": "video", "width": 1920, "height": 1080, "disposition": {"attached_pic": 0}}
 SOUND = {"codec_type": "audio", "disposition": {"attached_pic": 0}}
+STEADY = Plan(((0.0, 0.0, 0.0), (1.0, 2.0, 0.0)), 0.9, 0.5, 0.5)
 HDR = {"color_space": "bt2020nc", "color_primaries": "bt2020", "color_transfer": "arib-std-b67"}
 
 
@@ -68,6 +82,16 @@ class SourceTests(ToolTestCase):
         self.assertEqual((plain.matrix, plain.transfer, plain.primaries), (None, "bt709", None))
         self.assertEqual((plain.duration, plain.has_sound, plain.has_wide_colors), (3, False, False))
 
+    def test_phone_picture_on_its_side_is_measured_upright(self) -> None:
+        for sides, upright in (
+            ([], (1920, 1080)),
+            ([{"rotation": -90}], (1080, 1920)),
+            ([{"rotation": 180}], (1920, 1080)),
+        ):
+            with self.subTest(sides=sides):
+                found = self.read(answer(PICTURE | {"side_data_list": sides}, duration="3"))
+                self.assertEqual((found.size, found.upright_size), ((1920, 1080), upright))
+
     def test_length_counts_from_the_start_of_the_file(self) -> None:
         late = PICTURE | {"start_time": "1.5", "duration": "4"}
         self.assertEqual(self.read(answer(late, SOUND, start_time="1.4", duration="6")).duration, 4.1)
@@ -88,6 +112,9 @@ class SourceTests(ToolTestCase):
 
 
 class PictureTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.enterContext(mock.patch("reelskit.film.libplacebo.is_usable", return_value=False))
+
     def chain(self, item: Part, fps: int = 30) -> str:
         return chains([item], 0, (1080, 1920), fps)[0]
 
@@ -99,9 +126,10 @@ class PictureTests(unittest.TestCase):
     def test_part_fills_the_frames_of_its_scene(self) -> None:
         for from_s, fps, shift in ((0, 30, "+0.006667"), (1.5, 50, "-1.496000"), (3.25, 25, "-0.992000")):
             with self.subTest(from_s=from_s, fps=fps):
-                timing = f"[0:V:0]setpts=PTS{shift}/TB,fps={fps}:start_time=0,tpad=stop=-1:stop_mode=clone,"
                 graph = self.chain(part(range(30, 90), from_s=from_s), fps)
-                self.assertTrue(graph.startswith(f"{timing}trim=end_frame=60,setpts=PTS+30,"), graph)
+                self.assertTrue(graph.startswith(f"[0:V:0]setpts=PTS{shift}/TB,fps={fps}:start_time=0,"), graph)
+                place = "tpad=stop=-1:stop_mode=clone,trim=end_frame=60,setpts=PTS+30[clip0]"
+                self.assertTrue(graph.endswith(f",{place}"), graph)
 
     def test_cover_is_cropped_and_contain_keeps_the_whole_picture(self) -> None:
         cover, contain = (self.chain(part(fit=fit)) for fit in ("cover", "contain"))
@@ -109,6 +137,25 @@ class PictureTests(unittest.TestCase):
         self.assertIn("crop=1080:1920", cover)
         self.assertIn("scale=w=min(1080\\,round(1920*dar)):h=min(1920\\,round(1080/dar)):", contain)
         self.assertNotIn("crop", contain)
+
+    def test_clip_with_its_own_place_is_not_higher_than_the_space_below_it(self) -> None:
+        for fill in (None, "blur"):
+            with self.subTest(fill=fill):
+                graph = self.chain(part(fit="contain", fill=fill, y=1400))
+                self.assertIn("scale=w=min(1080\\,round(520*dar)):h=min(520\\,round(1080/dar)):", graph)
+
+    def test_filled_clip_covers_the_frame_and_another_one_stands_at_its_place(self) -> None:
+        clip_parts = [part(), part(fit="contain", y=640), part(fit="contain", fill="blur", y=640)]
+        tops = [layer.split(":")[1] for layer in layers(clip_parts)]
+        self.assertEqual(tops, ["y=(H-h)/2", "y=640", "y=0"])
+        blurred = self.chain(clip_parts[2])
+        self.assertIn("overlay=x=(W-w)/2:y=640:", blurred)
+        self.assertTrue(blurred.endswith("trim=end_frame=60,setpts=PTS+0[clip0]"), blurred)
+
+    def test_clip_moves_with_the_size_of_the_render(self) -> None:
+        spec = film_spec(scenes=[scene(), scene(clip={"file": CLIP, "fit": "contain", "y": 640})])
+        shown = scaled([part(fit="contain", y=640)], spec.scaled(2))
+        self.assertEqual(layers(shown), ["[clip0]overlay=x=(W-w)/2:y=1280:eof_action=pass:format=rgb"])
 
     def test_missing_color_tags_follow_the_kind_of_the_video(self) -> None:
         for size, matrix in (
@@ -127,10 +174,18 @@ class PictureTests(unittest.TestCase):
         stated = source(matrix="bt709", primaries="bt709", transfer="bt709")
         self.assertNotIn("setparams", self.chain(part(video=stated)))
 
-    def test_hdr_white_and_peak_follow_bt2408(self) -> None:
+    def test_colors_are_converted_before_the_picture_is_scaled(self) -> None:
         graph = self.chain(part(video=source(transfer="arib-std-b67")))
-        self.assertIn("zscale=t=linear:npl=203,", graph)
-        self.assertIn(f"tonemap=mobius:peak={1000 / 203:.4f},zscale=t=bt709", graph)
+        steps = [graph.index(name) for name in (",fps=", ",setparams=", ",tonemap=", ",scale=", ",crop=", ",tpad=")]
+        self.assertEqual(steps, sorted(steps))
+
+    def test_shake_is_taken_away_between_the_colors_and_the_size(self) -> None:
+        phone = source(transfer="arib-std-b67")
+        graph = chains([part(), replace(part(video=phone), plan=STEADY)], 0, (1080, 1920), 30)
+        self.assertNotIn("vidstabtransform", graph[0])
+        names = (",fps=", ",tonemap=", ",format=yuv420p|yuv422p|yuv444p,vidstabtransform=input=clip1.trf:", ",scale=w=")
+        steps = [graph[1].index(name) for name in names]
+        self.assertEqual(steps, sorted(steps))
 
     def test_only_hdr_is_tone_mapped(self) -> None:
         wide = self.chain(part(video=source(primaries="smpte432")))
@@ -142,6 +197,29 @@ class PictureTests(unittest.TestCase):
         graphs = chains([part(), part()], 1, (1080, 1920), 30)
         self.assertEqual([graph[:8] for graph in graphs], ["[1:V:0]s", "[2:V:0]s"])
         self.assertEqual([graph[-7:] for graph in graphs], ["[clip0]", "[clip1]"])
+
+
+class StabilizeTests(unittest.TestCase):
+    def test_only_a_shown_clip_that_asks_for_it_is_measured(self) -> None:
+        items = [part(), part(stabilize=True), part(range(3, 3), stabilize=True), part(stabilize=0)]
+        with mock.patch.object(clips, "steady", return_value=STEADY) as steady:
+            planned = clips.steadied(items, Path("work"), 30)
+        self.assertEqual([item.plan for item in planned], [None, STEADY, None, None])
+        steady.assert_called_once()
+        shot, asked, root, _ = steady.call_args.args
+        self.assertEqual((asked, root, shot.frames, shot.fps), (0.5, Path("work"), 60, 30))
+        self.assertEqual(shot.opening, inputs([part()]))
+        self.assertTrue(chains([part()], 0, (9, 9), 30)[0].startswith(f"[0:V:0]{','.join(shot.frame_rate)},"))
+
+    def test_moves_are_saved_under_the_number_of_the_clip(self) -> None:
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        clips.save_moves([part(), replace(part(), plan=STEADY)], folder)
+        self.assertEqual([file.name for file in folder.iterdir()], ["clip1.trf"])
+
+    def test_failure_of_ffmpeg_shows_its_message(self) -> None:
+        failed = CompletedProcess([], 1, "", "no such file")
+        with mock.patch("subprocess.run", return_value=failed), self.assertRaisesRegex(RuntimeError, "no such file"):
+            clips._run(["-i", "a.mp4"], Path("folder"))
 
 
 class SoundTests(unittest.TestCase):
@@ -164,6 +242,10 @@ class SoundTests(unittest.TestCase):
         arguments = self.saved.call_args.args[0]
         cut = ["-ss", "1.000000", "-t", "2.000000", *video_input(Path("clip.mp4"))]
         self.assertEqual(arguments[: len(cut)], cut)
+
+    def test_sound_follows_the_time_stamps_of_the_clip(self) -> None:
+        self.tracks(-20, part(volume=1))
+        self.assertTrue(self.saved.call_args.args[0][-1].startswith("aresample=48000:async=1000:first_pts=0,"))
 
     def test_sound_of_a_short_scene_is_long_enough_to_be_measured(self) -> None:
         self.tracks(-20, part(range(3), volume=1))
@@ -203,6 +285,16 @@ class ProblemTests(ToolTestCase):
         self.code = 1
         self.assertIn("scene 1: cannot read clip.mp4", self.problems(clip_film())[0])
 
+    def test_place_and_image_of_a_fill_are_checked_with_the_scene(self) -> None:
+        fill = {"fit": "contain", "fill": "image", "fill_image": "work/assets/photos/wall.jpg", "y": 1800}
+        self.assertEqual(
+            self.problems(clip_film(**fill)),
+            [
+                "scene 1: the y of the clip is 1800, it must be from 0 to 1720 px",
+                "scene 1: missing fill image: work/assets/photos/wall.jpg (put it in work/assets/photos)",
+            ],
+        )
+
     def test_volume_needs_a_clip_with_sound(self) -> None:
         self.assertEqual(
             self.problems(clip_film(volume=0.5)), [f"scene 1: the clip {CLIP} has no sound, set its volume to 0"]
@@ -217,6 +309,26 @@ class ProblemTests(ToolTestCase):
                 found = "".join(self.problems(clip_film()))
                 self.assertIn(f"this ffmpeg has no {missing} to convert them" if missing else "", found)
                 self.assertEqual(bool(found), bool(missing))
+
+    def test_stabilized_clip_needs_both_filters(self) -> None:
+        found = {" ... vidstabdetect V->V x\n": "vidstabtransform", "": "vidstabdetect and vidstabtransform"}
+        for filters, missing in found.items():
+            with self.subTest(missing=missing):
+                self.filters, self.answers = filters, [answer(PICTURE | {"duration": "10"})]
+                message = (
+                    f"scene 1: the clip {CLIP} cannot be stabilized, because this ffmpeg has no {missing}. "
+                    "Install a full build of ffmpeg or set stabilize to false"
+                )
+                self.assertEqual(self.problems(clip_film(stabilize=0.3)), [message])
+        for value in (False, 0):
+            self.answers = [answer(PICTURE | {"duration": "10"})]
+            self.assertEqual(self.problems(clip_film(stabilize=value)), [])
+
+    def test_wrong_strength_names_its_scene(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError, "scenes item 1: clip: stabilize must be true, false or a number from 0"
+        ):
+            clip_film(stabilize="strong")
 
     def test_check_without_ffmpeg_says_what_it_left_out(self) -> None:
         self.assertEqual(clip_notes(clip_film()), [])

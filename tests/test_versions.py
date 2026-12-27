@@ -139,6 +139,15 @@ class KeepTests(VersionTestCase):
     def sample_files(self) -> set[str]:
         return {path.relative_to(self.project).as_posix() for path in (self.project / "film").iterdir()}
 
+    def test_description_has_the_values_of_the_film(self) -> None:
+        path = self.project / "data" / "film.json"
+        params = {"name": {"type": "text", "default": "A"}, "price": {"type": "number", "default": 39}}
+        self.write("data/film.json", json.loads(path.read_text(encoding="utf-8")) | {"params": params})
+        self.render("first", "--keep", "--set", "name=New price", "--set", "price=49.5")
+        self.assertEqual(self.description(1)["settings"]["options"], ['--set name="New price"', "--set price=49.5"])
+        self.render("second", "--keep", "--set", "price=39")
+        self.assertEqual(self.description(2)["settings"]["options"], [])
+
     def test_sources_are_the_ones_from_the_start_of_the_render(self) -> None:
         self.render("first", "--keep", then=lambda: self.film(text="B"))
         self.assertIn("Since version 1: changed data/film.json", self.versions())

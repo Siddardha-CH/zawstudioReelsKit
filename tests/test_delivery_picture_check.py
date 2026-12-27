@@ -1,3 +1,4 @@
+import re
 import subprocess
 import unittest
 from pathlib import Path
@@ -27,6 +28,7 @@ FFMPEG_8_LOG = f"""{HEADER}Press [q] to stop, [?] for help
 [freezedetect @ 00000171c5fd1540] lavfi.freezedetect.freeze_start: 68
 [out#0/null @ 00000171c4f282c0] video:49KiB audio:1126KiB subtitle:0KiB other streams:0KiB global headers:0KiB
 """
+FFMPEG_9_LOG = re.sub(r"^\[(\w+detect) @", r"[Parsed_\1_7 @", FFMPEG_8_LOG, flags=re.MULTILINE)
 
 
 class PartTests(unittest.TestCase):
@@ -59,7 +61,7 @@ class PartTests(unittest.TestCase):
 
 
 class ParseTests(unittest.TestCase):
-    def test_every_kind_is_read_from_the_log_of_ffmpeg_8(self) -> None:
+    def test_every_kind_is_read_from_the_log_of_ffmpeg(self) -> None:
         expected = [
             Part("silent", 0, 2.2),
             Part("frozen", 2, 5.5),
@@ -67,7 +69,10 @@ class ParseTests(unittest.TestCase):
             Part("frozen", 68, 72),
             Part("silent", 69.5, 72),
         ]
-        self.assertEqual(parse_parts(FFMPEG_8_LOG), expected)
+        self.assertIn("[Parsed_blackdetect_7 @ 00000171c5dee200] black_start:6.5", FFMPEG_9_LOG)
+        for version, log in (("8", FFMPEG_8_LOG), ("9", FFMPEG_9_LOG)):
+            with self.subTest(version):
+                self.assertEqual(parse_parts(log), expected)
 
     def test_film_without_such_parts_gives_nothing(self) -> None:
         self.assertEqual(parse_parts(HEADER), [])

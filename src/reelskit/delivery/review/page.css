@@ -95,15 +95,15 @@ main > * {
 }
 
 .screen {
-  --film-height: min(52vh, (100vw - 2rem) * 16 / 9);
-  --film-height: min(52svh, (100vw - 2rem) * 16 / 9);
+  --film-height: min(52vh, (100vw - 2rem) / var(--film-shape));
+  --film-height: min(52svh, (100vw - 2rem) / var(--film-shape));
   width: min-content;
   margin: 0 auto;
 }
 
 video {
   display: block;
-  width: calc(var(--film-height) * 9 / 16);
+  width: calc(var(--film-height) * var(--film-shape));
   height: var(--film-height);
   border-radius: 0.5rem;
   background: #000000;
@@ -275,8 +275,8 @@ label {
   }
 
   .screen {
-    --film-height: min(78vh, 46vw * 16 / 9);
-    --film-height: min(78svh, 46vw * 16 / 9);
+    --film-height: min(78vh, 46vw / var(--film-shape));
+    --film-height: min(78svh, 46vw / var(--film-shape));
     grid-row: 1 / span 3;
     position: sticky;
     top: 1rem;

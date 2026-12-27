@@ -1,0 +1,1 @@
+`"stabilize": true`, or a strength from 0 to 1, takes the shake of the hand out of a clip in text films and animated films. No empty border shows, the render names the zoom, and a second render uses the saved measurement.

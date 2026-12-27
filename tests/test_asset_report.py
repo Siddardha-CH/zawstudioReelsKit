@@ -78,7 +78,7 @@ class AssetReportTests(ReportTestCase):
         self.write("work/projects/spring/data/film.json", json.dumps(film))
         report = asset_report.search(self.root)
         users = {path: {THEME.as_posix()} if Path(path).stem in ("title", "logo") else {"spring"} for path in names}
-        self.assertEqual(len(report.assets), 8)
+        self.assertEqual(len(report.assets), 9)
         self.assertEqual(
             {path: usage.certain for path, usage in report.usage.items()},
             {asset.path: users[asset.path] for asset in report.assets},

@@ -12,6 +12,7 @@ from reelskit.cli.arguments import Commands
 from reelskit.cli.columns import printable, shorten, width
 from reelskit.project import overview, workspace
 from reelskit.project.overview import Outcome, Project
+from reelskit.shell import quoted
 
 HEADERS = ("Name", "Engine", "Length", "Last render", "Last check", "Platform")
 UNKNOWN = "-"
@@ -61,10 +62,6 @@ def _table(projects: Sequence[Project]) -> str:
     return console.table(HEADERS, rows)
 
 
-def _quoted(path: str) -> str:
-    return f'"{path}"' if " " in path else path
-
-
 def _notes(project: Project) -> Iterator[str]:
     """Return a text for everything that needs a person."""
     name, check, render = _name(project), project.check, project.render
@@ -72,7 +69,7 @@ def _notes(project: Project) -> Iterator[str]:
         yield f"the project {name} is damaged: {shorten(project.problem, MAX_REASON)}"
         return
     if check and check.result == "failed" and not check.outdated:
-        yield f"{name}: {check.detail} in the last check, run `reels check {_quoted(project.folder)}`"
+        yield f"{name}: {check.detail} in the last check, run `reels check {quoted(project.folder)}`"
     if render and render.result == "failed" and not render.outdated:
         yield f"{name}: the last render failed: {render.detail}"
 
@@ -87,7 +84,7 @@ def _explain_empty_list(home: Path, found: Sequence[Project]) -> None:
     if not found:
         tip = "`reels init my-first-film`, or open a terminal in the folder that holds work/"
         if home != workspace.PROJECTS:
-            tip = f"`reels init my-first-film --projects-root {_quoted(home.as_posix())}`"
+            tip = f"`reels init my-first-film --projects-root {quoted(home.as_posix())}`"
         console.show(f"No projects in {home.as_posix()}. Create one with {tip}.")
         return
     console.show(f"No failed projects in {len(found)}.")

@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import shutil
 import statistics
 import subprocess
@@ -11,6 +12,7 @@ import tempfile
 import unittest
 from array import array
 from collections.abc import Iterable
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -87,6 +89,22 @@ def numbered_clip(file: Path, seconds: float) -> Path:
     return file
 
 
+def shaky_clip(file: Path) -> Path:
+    """Film gray clouds for three seconds with a hand that shakes up to 14 px in every direction."""
+    file.parent.mkdir(parents=True, exist_ok=True)
+    clouds = "color=gray:s=36x64:r=30:d=3,noise=c0s=100:c0_seed=3,scale=576:1024:flags=bicubic"
+    hand = "crop=540:960:x='18+14*sin(n*1.9)':y='32+14*sin(n*2.3+1)'"
+    made = run("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", clouds, "-vf", hand, "-c:v", "libx264", file)
+    assert made.returncode == 0, made.stderr
+    return file
+
+
+def restlessness(film: Path) -> float:
+    """Return how much a pixel changes from picture to picture, on average."""
+    pictures = raw_pictures(film, (108, 192))
+    return statistics.fmean(abs(a - b) for old, new in pairwise(pictures) for a, b in zip(old, new, strict=True))
+
+
 def stripe_number(stripes: bytes) -> int | None:
     """Read the number of a clip frame, or None when two frames are mixed."""
     if any(50 < value < 205 for value in stripes):
@@ -114,9 +132,12 @@ def bright_rows(file: Path, moment: float) -> dict[int, tuple[int, int]]:
     return {number: (row.find(1), row.rfind(1)) for number, row in enumerate(rows) if 1 in row}
 
 
-def picture_distance(first: tuple[Path, float], second: tuple[Path, float]) -> float:
-    """Return the mean difference between two moments of two films, from 0 to 255."""
-    pictures = (raw_picture(file, moment, (90, 160)) for file, moment in (first, second))
+def picture_distance(first: tuple[Path, float], second: tuple[Path, float], pixels: str = "gray") -> float:
+    """Return the mean difference between two moments of two films, from 0 to 255.
+
+    Films with different color tags need ``rgb24``: for ``gray``, ffmpeg 6.1 copies the brightness and ignores the tags.
+    """
+    pictures = (raw_picture(file, moment, (90, 160), pixels=pixels) for file, moment in (first, second))
     return statistics.fmean(abs(a - b) for a, b in zip(*pictures, strict=True))
 
 
@@ -140,6 +161,31 @@ def sound_levels(file: Path, filters: str) -> list[float]:
     samples = array("f", subprocess.run(command, capture_output=True, check=True).stdout)
     parts = (samples[start : start + 480] for start in range(0, len(samples) - 479, 480))
     return [10 * math.log10(statistics.fmean(value * value for value in part) + 1e-12) for part in parts]
+
+
+def film_loudness(file: Path) -> float:
+    """Return the integrated loudness in LUFS as ffmpeg itself measures it."""
+    report = run("ffmpeg", "-hide_banner", "-nostats", "-i", file, "-af", "ebur128", "-f", "null", "-").stderr
+    return float(re.findall(r"^\s+I:\s+(\S+) LUFS", report, re.MULTILINE)[-1])
+
+
+def sound_samples(file: Path) -> array[float]:
+    """Return the sound of a file in one channel with 48 000 samples per second."""
+    command = ["ffmpeg", "-v", "error", "-i", str(file), "-ac", "1", "-ar", "48000", "-f", "f32le", "-"]
+    return array("f", subprocess.run(command, capture_output=True, check=True).stdout)
+
+
+def difference_level(file: Path, parts: Iterable[Path]) -> float:
+    """Return how loud the difference between a sound and the sum of its parts is, in dB below the sound."""
+    whole, sounds = sound_samples(file), [sound_samples(part) for part in parts]
+    pairs = [(value, sum(values)) for value, *values in zip(whole, *sounds, strict=False)]
+    noise = statistics.fmean((value - total) ** 2 for value, total in pairs)
+    return 10 * math.log10(noise / statistics.fmean(value * value for value, _ in pairs) + 1e-12)
+
+
+def picture_stream(file: Path) -> str:
+    """Return a hash of the encoded picture, which stays the same only when the picture is copied."""
+    return run("ffmpeg", "-v", "error", "-i", file, "-map", "0:v", "-c", "copy", "-f", "md5", "-").stdout
 
 
 def probe(file: Path) -> dict[str, dict[str, Any]]:
@@ -189,6 +235,19 @@ class LiveTestCase(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content if isinstance(content, str) else json.dumps(content), encoding="utf-8")
         return path
+
+    def set_reel(self, project: Path, **changes: Any) -> None:
+        file = project / "data/reel.json"
+        file.write_text(json.dumps(json.loads(file.read_text(encoding="utf-8")) | changes), encoding="utf-8")
+
+    def assert_target_everywhere(self, project: Path, lufs: float, source: str) -> None:
+        """Render the project and compare the measured film with the target that every command names."""
+        target = f"target {lufs:g} LUFS ({source})"
+        film = project / "out" / f"{project.name}.mp4"
+        self.assertIn(f"[OK] loudness {target}", self.reels("check", project))
+        self.assertIn(target, self.reels("render", project, "--quality", "draft", "--size", "720p"))
+        self.assertIn(target, self.reels("loudness", film))
+        self.assertAlmostEqual(film_loudness(film), lufs, delta=1)
 
     def font(self) -> str:
         source = next((Path(name) for name in SYSTEM_FONTS if Path(name).is_file()), None)

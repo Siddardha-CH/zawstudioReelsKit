@@ -19,6 +19,8 @@ The project handles footage, client data and tokens. The rule is simple: what do
 | publishing private projects | `work/` is outside git, `privacy` check in `reels ci` | `.gitignore`, `ci.py` |
 | review page that sends or loads something | no address in the page, a Content Security Policy that allows only its own script and style by hash | `delivery/review_page.py` |
 | commands for an agent or a terminal hidden in the notes of a client | size and type limits, control and invisible characters removed, every line printed as a quote, also when it is longer than the terminal | `project/notes.py` |
+| voice recording that leaves the computer | the speech model runs on this computer, only the model itself is downloaded, and only after a yes; no sign-in and no usage data are sent | `sound/speech_model.py` |
+| changed speech model | a name stands for one fixed commit of the published files | `sound/speech_model.py` |
 | committed recordings or secrets | ignored `out/`, `*.mp4`, `*.wav`, `cookies.txt`, `.env` | `.gitignore` |
 | unwanted publishing | no publishing code, consent required by the skills | `AGENTS.md` |
 
@@ -90,6 +92,7 @@ HyperFrames compositions are served by HyperFrames, so these rules do not apply 
 
 - No telemetry. Events stay on the local disk.
 - An agent does not send data to external services without consent.
+- `reels captions --from-audio` hears a recording on this computer. The only connection it can make is the download of a speech model, after a question.
 - Email addresses, phone numbers and client data do not reach the repository or the logs.
 
 ## Limits

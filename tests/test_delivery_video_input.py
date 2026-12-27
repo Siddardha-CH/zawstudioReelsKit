@@ -1,12 +1,14 @@
+import importlib.util
 import shutil
 import subprocess
 import tempfile
 import unittest
 from collections.abc import Callable
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from live_support import DASH_LIST
-from reelskit.delivery import flashing, loop, picture_check, review_page
+from reelskit.delivery import loop, picture_check, review_page
 from reelskit.delivery.footage import Clip
 from reelskit.delivery.loop import Loop
 from reelskit.delivery.video_input import (
@@ -22,9 +24,14 @@ from reelskit.film.soundtrack import _length, has_sound
 from reelskit.project import versions
 from reelskit.project.picture_match import fingerprints
 from reelskit.project.timeline import found_changes
-from reelskit.sound.beats import read_mono
 from reelskit.sound.levels import measure
 from reelskit.sound.loudness import analyse
+
+HAS_NUMPY = importlib.util.find_spec("numpy") is not None
+
+if TYPE_CHECKING or HAS_NUMPY:
+    from reelskit.delivery import flashing
+    from reelskit.sound.beats import read_mono
 
 
 class VideoInputTests(unittest.TestCase):
@@ -72,6 +79,7 @@ class OpenedFileTests(unittest.TestCase):
         file.write_text(DASH_LIST.format("good.mp4"), encoding="utf-8")
         self.assertIsNone(fingerprints([file])[file])
 
+    @unittest.skipUnless(HAS_NUMPY, "numpy is not installed")
     def test_list_with_the_name_of_a_film_stays_closed(self) -> None:
         self.make("good.mp4", "testsrc2=size=64x64:duration=1", "-movflags", "+faststart+dash")
         file = self.folder / "film.mp4"
@@ -99,6 +107,7 @@ class OpenedFileTests(unittest.TestCase):
                 self.assertAlmostEqual(_length(file), 2, delta=0.2)
                 self.assertAlmostEqual(analyse(file).integrated, _loudness(file, "anull"), delta=0.1)
 
+    @unittest.skipUnless(HAS_NUMPY, "numpy is not installed")
     def test_playlist_with_the_name_of_a_sound_file_stays_closed(self) -> None:
         self.sound("good.mp4", "-movflags", "+faststart+dash")
         file = self.folder / "song.mp3"

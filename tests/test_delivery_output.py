@@ -24,6 +24,7 @@ class OutputTestCase(unittest.TestCase):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.enterContext(contextlib.chdir(self.root))
         self.enterContext(mock.patch("reelskit.delivery.output.PATIENCE_S", 0.2))
+        self.enterContext(mock.patch("reelskit.work_folder.REMOVE_ATTEMPTS", 3))
         self.film = touch(self.root / "out/film.mp4", OLD)
 
     def assert_only_film(self, content: bytes) -> None:
@@ -33,7 +34,8 @@ class OutputTestCase(unittest.TestCase):
 class ReplacingTests(OutputTestCase):
     def test_finished_film_replaces_the_old_one(self) -> None:
         with replacing(Path("out/film.mp4")) as target:
-            self.assertEqual((target.parent, target.suffix, target.name[0]), (self.film.parent, ".mp4", "."))
+            hidden = target.parent
+            self.assertEqual((hidden.parent, hidden.name[0], target.name), (self.film.parent, ".", "film.mp4"))
             target.write_bytes(NEW)
             self.assertEqual(self.film.read_bytes(), OLD)
         self.assert_only_film(NEW)
@@ -145,14 +147,15 @@ class EngineTests(OutputTestCase):
             self.enterContext(mock.patch.object(hyperframes, name))
         self.enterContext(mock.patch.object(hyperframes, "has_sound", return_value=False))
         self.enterContext(mock.patch.object(motion, "_require_tools"))
+        self.enterContext(mock.patch.object(motion, "read_cues", return_value=()))
         self.enterContext(mock.patch.object(motion, "_capture", return_value=[]))
         self.enterContext(mock.patch.object(motion, "_ffmpeg", self.started))
 
     @staticmethod
     @contextlib.contextmanager
-    def started(command: list[str], stdin: int | None = None) -> Iterator[mock.Mock]:
+    def started(command: list[str], stdin: int | None = None, folder: Path | None = None) -> Iterator[mock.Mock]:
         """Stand in for a running ffmpeg of the animation engine with the program of the other engines."""
-        process = mock.Mock(returncode=subprocess.run(command, stdin=stdin, check=False).returncode)
+        process = mock.Mock(returncode=subprocess.run(command, stdin=stdin, cwd=folder, check=False).returncode)
         process.communicate.return_value = (None, b"disk full")
         yield process
 

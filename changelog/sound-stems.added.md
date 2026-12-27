@@ -1,0 +1,1 @@
+`reels render --stems` also saves the voice, the music and the effects of a film as WAV files of the same length, and a film without its music. A `score.py` can return a dictionary with these sounds instead of one array.

@@ -429,7 +429,7 @@ class EngineTests(unittest.TestCase):
         self.assertIn(f",{progress.FRAME_FILTER}", self.command)
 
     def test_text_film(self) -> None:
-        def run(_spec: Any, _root: Any, command: list[str], _target: Any, first_frame: int) -> None:
+        def run(_spec: Any, _root: Any, command: list[str], _target: Any, _parts: Any, first_frame: int) -> None:
             self.first = first_frame
             self.finish(command)
 
@@ -442,11 +442,12 @@ class EngineTests(unittest.TestCase):
 
     def test_animated_film_counts_the_joining_in_the_time_left(self) -> None:
         spec = MotionSpec(page="film/index.html", duration=2, fps=30, samples=16)
-        replaced = {"_require_tools": mock.DEFAULT, "_capture": lambda *_: [], "_run": self.finish}
+        steps = {"read_cues": lambda *_: (), "_capture": lambda *_: [], "_run": self.finish}
+        replaced = {"_require_tools": mock.DEFAULT, **steps}
         with mock.patch.multiple(motion, **replaced):
             motion.render(spec, self.root, self.output[0], size=SIZES["720p"], quality=QUALITIES["draft"])
         share = motion.JOINING_SHARE / 16
-        self.assert_stages(mock.call("frames", 60, later=share), mock.call("joining", 60))
+        self.assert_stages(mock.call("sound"), mock.call("frames", 60, later=share), mock.call("joining", 60))
 
     def test_hyperframes_film(self) -> None:
         spec = FilmSpec.from_dict({"duration_s": 4, "fps": 30, "composition": "film/index.html"})

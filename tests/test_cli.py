@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -12,11 +13,14 @@ from unittest import mock
 from reelskit import doctor
 from reelskit.cli import console
 from reelskit.cli.app import main
+from reelskit.cli.codes import identify
+from reelskit.cli.render import _report_steady
 from reelskit.delivery.loop import Loop
 from reelskit.delivery.picture_check import Part, allowed_parts
-from reelskit.delivery.profiles import PLATFORMS
+from reelskit.delivery.profiles import PLATFORMS, VERTICAL
 from reelskit.delivery.timing import Span
 from reelskit.film.providers import FfmpegProvider
+from reelskit.film.stabilize import Plan
 from reelskit.integrations.events import Event, EventLog
 from reelskit.motion.render import LengthReport
 from reelskit.project import workspace
@@ -146,7 +150,11 @@ class CommandTests(unittest.TestCase):
         self.write_text_film({"platform": "tiktok", "fps": 50})
         for options, frames, zones in (
             ((), [20, 49, 99], None),
-            (("--at", "3", "0.5", "3.01", "--zones", "--out", "sheet.png"), [150, 25, 150], PLATFORMS["tiktok"].zones),
+            (
+                ("--at", "3", "0.5", "3.01", "--zones", "--out", "sheet.png"),
+                [150, 25, 150],
+                PLATFORMS["tiktok"].zones_for(VERTICAL),
+            ),
         ):
             with self.subTest(options=options), mock.patch("reelskit.film.sheet.contact_sheet") as sheet:
                 self.assertEqual(main(["frames", "reel", *options]), 0)
@@ -208,7 +216,7 @@ class CommandTests(unittest.TestCase):
         ):
             self.assertEqual(main(["frames", "reel", "--zones"]), 0)
         scan.assert_not_called()
-        self.assertEqual(sheet.call_args.args[4], PLATFORMS["tiktok"].zones)
+        self.assertEqual(sheet.call_args.args[4], PLATFORMS["tiktok"].zones_for(VERTICAL))
 
     def test_cover_explains_a_wrong_moment_format_and_project(self) -> None:
         touch(Path("reel/data/motion.json"), b'{"page": "a.html", "duration": 4}')
@@ -326,7 +334,7 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(main(["recommend", project]), 0)
         self.assertRegex(self.output.getvalue(), r"fps +60 +60 +recommended")
         self.assertEqual(main(["recommend", project, "--content", "brand"]), 0)
-        self.assertRegex(self.output.getvalue(), r"fps +30 +30 +recommended")
+        self.assertRegex(self.output.getvalue(), r"fps +30 +60 +recommended")
 
     def test_recommend_needs_an_existing_project(self) -> None:
         self.assertEqual(main(["recommend", "missing"]), 2)
@@ -343,6 +351,7 @@ class CommandTests(unittest.TestCase):
             engine = mock.patch(f"reelskit.motion.render.{name}", side_effect=lambda *a, at=output, **_: touch(a[at]))
             self.enterContext(engine)
         self.enterContext(mock.patch("reelskit.delivery.stills.export", side_effect=lambda _, out: touch(out)))
+        self.enterContext(mock.patch("reelskit.cli.render.has_sound", return_value=False))
         return str(project)
 
     def test_damaged_clip_is_one_warning_in_every_command_that_reads_the_footage(self) -> None:
@@ -350,6 +359,7 @@ class CommandTests(unittest.TestCase):
         failed = subprocess.CompletedProcess([], 1, "", "moov atom not found")
         self.enterContext(mock.patch("shutil.which", return_value="tool"))
         self.enterContext(mock.patch("subprocess.run", return_value=failed))
+        self.enterContext(mock.patch("reelskit.cli.delivery.outdated", return_value=[]))
         render = ("render", project, "--skip-picture-check")
         for command in (("recommend", project), render, ("cover", project, "--at", "1")):
             with self.subTest(command=command[0]):
@@ -375,6 +385,13 @@ class CommandTests(unittest.TestCase):
         for name in ("gaming", "talking-head", "4k", "master", "youtube"):
             self.assertIn(name, self.output.getvalue())
 
+    def test_profiles_show_the_loudness_of_a_platform(self) -> None:
+        with mock.patch.dict(PLATFORMS, {"youtube": replace(PLATFORMS["youtube"], target_lufs=-13.5)}):
+            self.assertEqual(main(["profiles"]), 0)
+        platforms = self.output.getvalue().split("Loudness\n")[1].split("\n\n")[0]
+        self.assertRegex(platforms, r"(?m)^youtube .*  -13\.5 LUFS$")
+        self.assertRegex(platforms, r"(?m)^tiktok .*  not stated$")
+
     def test_events_show_only_the_requested_number(self) -> None:
         log = EventLog(workspace.EVENTS)
         for name in ("one", "two", "three"):
@@ -399,7 +416,7 @@ class CommandTests(unittest.TestCase):
         for name in ("loose.png", "pictures/a.txt", "photos/b.png", ".DS_Store"):
             touch(workspace.ASSETS / name)
         self.assertEqual(main(["assets", "scan"]), 0)
-        folders = "brand/, copy/, fonts/, music/, photos/ {} video/"
+        folders = "animations/, brand/, copy/, fonts/, music/, photos/ {} video/"
         self.assertEqual(
             self.errors.getvalue().splitlines(),
             [
@@ -528,7 +545,7 @@ class RenderEventTests(unittest.TestCase):
         events = self.render(lambda *arguments: arguments[2], "--from", "1", "--to", "3", "--fps", "30")
         self.assertEqual(self.code, 0)
         self.assertEqual(self.job.call_args.args[2], full.with_name("reel.preview.mp4"))
-        self.assertEqual(self.job.call_args.args[-1], Span(30, 90, 30))
+        self.assertEqual(self.job.call_args.args[5], Span(30, 90, 30))
         details = events[-1]["properties"]
         self.assertEqual((details["preview"], details["from"], details["to"]), (True, 1, 3))
 
@@ -569,7 +586,9 @@ class RenderEventTests(unittest.TestCase):
                 contextlib.redirect_stderr(io.StringIO()) as errors,
             ):
                 self.assertEqual(main(["render", str(workspace.PROJECTS / "reel")]), 0)
-                self.assertEqual(output.getvalue().splitlines()[-1], "[OK] loudness -14.2 LUFS (target -14)")
+                self.assertEqual(
+                    output.getvalue().splitlines()[-1], "[OK] loudness -14.2 LUFS, target -14 LUFS (default)"
+                )
                 self.assertEqual(errors.getvalue().count("[WARN] true peak -0.7 dB is above the limit"), warnings)
 
     def test_project_in_the_current_folder_keeps_its_name(self) -> None:
@@ -662,6 +681,53 @@ class RenderEventTests(unittest.TestCase):
                     "".join(line for line in shown.getvalue().splitlines(True) if "music" in line), expected
                 )
 
+    def test_render_names_the_zoom_of_every_stabilized_clip(self) -> None:
+        shown = io.StringIO()
+        calm, weaker = Plan((), 1 / 1.084, 0.5, 0.5), Plan((), 0.8, 1, 0.512)
+        with (
+            contextlib.redirect_stdout(shown),
+            contextlib.redirect_stderr(shown),
+            mock.patch.object(console, "provide") as data,
+        ):
+            _report_steady([("walk.mp4", calm), ("run.mp4", weaker)])
+        facts = [{"clip": "walk.mp4", "zoom": 0.084, "strength": 0.5}]
+        facts.append({"clip": "run.mp4", "zoom": 0.25, "strength": 0.51})
+        data.assert_called_once_with(stabilized=facts)
+        advice = "Look at the clip in the film, a calmer recording gives a steadier picture"
+        self.assertEqual(
+            shown.getvalue(),
+            "[OK] walk.mp4: stabilized, zoom 8%\n[WARN] run.mp4: stabilized, zoom 25%, strength 0.51 instead of 1.00, "
+            f"because more would cut off too much. {advice}\n",
+        )
+
+    def test_shake_is_measured_before_the_render_of_a_film_that_asks_for_it(self) -> None:
+        clip = touch(Path("walk.mp4")).as_posix()
+        film = json.loads((self.data / "film.json").read_text(encoding="utf-8"))
+        for value, expected in ((True, 1), (0.2, 1), (False, 0)):
+            scenes = [scene(text="", clip={"file": clip, "stabilize": value})]
+            (self.data / "film.json").write_text(json.dumps(film | {"scenes": scenes}), encoding="utf-8")
+            with (
+                self.subTest(value=value),
+                mock.patch("reelskit.film.validation.clip_problems", return_value=[]),
+                mock.patch("reelskit.cli.render.read_parts", return_value=[]) as read,
+            ):
+                self.render(lambda *arguments: arguments[2], "--from", "0", "--to", "1")
+                self.assertEqual((self.code, read.call_count), (0, expected))
+
+    def test_render_names_the_clips_that_are_too_loud_under_the_voice(self) -> None:
+        shown = io.StringIO()
+        with (
+            contextlib.redirect_stderr(shown),
+            mock.patch("reelskit.cli.render.loud_clips", return_value={2: 6, 3: -1}),
+        ):
+            self.render(lambda *arguments: arguments[2], "--from", "1", "--to", "3")
+        advice = "it needs at least 10 dB to be clear: lower the volume of the clip"
+        messages = [f"voice is 6 dB above the clip in scene 2, {advice}"]
+        messages += [f"voice is 1 dB below the clip in scene 3, {advice}"]
+        self.assertEqual(self.code, 0)
+        self.assertIn("".join(f"[WARN] {message}\n" for message in messages), shown.getvalue())
+        self.assertEqual({identify(message)[0] for message in messages}, {"audio.voice_level"})
+
     def test_unusable_voice_stops_the_render(self) -> None:
         with mock.patch("reelskit.cli.render.voice_over_music", side_effect=ValueError("voice.wav is silent")):
             events = self.render(None)
@@ -689,6 +755,7 @@ class RenderEventTests(unittest.TestCase):
 
         with (
             mock.patch("reelskit.motion.render.render", side_effect=draw),
+            mock.patch("reelskit.cli.render.has_sound", return_value=False),
             contextlib.redirect_stderr(io.StringIO()) as errors,
         ):
             self.assertEqual(main(["render", str(workspace.PROJECTS / "reel"), "--skip-picture-check"]), 0)

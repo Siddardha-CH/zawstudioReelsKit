@@ -4,6 +4,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-26
+
+### Added
+
+- `reels captions <project> --export srt` or `--export vtt` saves the captions of a film as a separate UTF-8 file, for platforms where viewers switch captions on. `--language pl` adds the language to the file name, and WebVTT keeps the word times.
+
+### Fixed
+
+- After a render, black, frozen and silent parts of the film are found with ffmpeg 9 too. Before, the check said that there were none.
+
 ## [0.3.0] - 2026-12-25
 
 ### Added

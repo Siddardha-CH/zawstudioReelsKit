@@ -144,6 +144,12 @@ class StatusTests(OverviewTestCase):
         for path in (touch(Path("Main.ttf")), self.reel / "data" / "film.json"):
             os.utime(path, (NOON, NOON))
 
+    def test_parameters_are_no_files(self) -> None:
+        params = {"logo": {"type": "text", "default": "new.png"}, "file": {"type": "text", "default": "a.wav"}}
+        path = self.reel / "data" / "motion.json"
+        path.write_text(json.dumps(json.loads(path.read_text(encoding="utf-8")) | {"params": params}), encoding="utf-8")
+        self.assertEqual((self.read().status, self.read().length_s), ("unchecked", 4))
+
     def test_the_engine_and_the_length_come_from_the_film_file(self) -> None:
         self.write_text_film()
         self.assertEqual((self.read().engine, self.read().length_s), ("text", 5))
@@ -152,6 +158,14 @@ class StatusTests(OverviewTestCase):
         self.assertEqual((self.read().engine, self.read().length_s), ("animated", 5))
         (self.reel / "data" / "film.json").unlink()
         self.assertEqual((self.read().engine, self.read().length_s, self.read().problem), (None, None, None))
+
+    def test_a_missing_picture_behind_a_clip_is_named(self) -> None:
+        clip = {"file": "clip.mp4", "fit": "contain", "fill": "image", "fill_image": "wall.jpg"}
+        touch(Path("clip.mp4"))
+        self.write_text_film(scenes=[scene(clip=clip)])
+        self.assertEqual(self.read().problem, "film.json: missing file wall.jpg")
+        touch(Path("wall.jpg"))
+        self.assertIsNone(self.read().problem)
 
     def test_a_check_belongs_to_its_folder_and_not_to_a_namesake(self) -> None:
         touch(Path("examples/reel/brief.md"))
@@ -208,9 +222,10 @@ class RenderTests(OverviewTestCase):
         self.assertEqual(self.rendered(), ("failed", 3, False))
         self.assertEqual(self.read().status, "failed")
 
-    def test_a_preview_and_a_stopped_render_say_nothing(self) -> None:
+    def test_a_preview_a_film_with_other_values_and_a_stopped_render_say_nothing(self) -> None:
         self.log("render_finished", 1)
         self.log("render_finished", 2, preview=True)
+        self.log("render_finished", 2.5, with_values=True)
         self.log("render_failed", 3, reason="stopped by the user")
         self.log("render_started", 4)
         self.assertEqual(self.rendered(), ("finished", 1, False))

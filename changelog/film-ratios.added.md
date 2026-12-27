@@ -1,0 +1,1 @@
+Every command that draws or checks a film accepts `--ratio 9:16`, `4:5`, `1:1` or `16:9`, so one project gives a version for every feed and player. `reels check --ratio all` finds text that does not fit one of them.

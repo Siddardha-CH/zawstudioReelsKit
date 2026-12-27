@@ -8,9 +8,10 @@ from typing import Any
 from unittest import mock
 
 from live_support import DASH_LIST
-from reelskit.delivery.footage import Footage, measure_motion, scan
+from reelskit.delivery.footage import Footage, find_videos, measure_motion, scan
 from reelskit.delivery.loop_preview import MARK
-from support import touch
+from reelskit.delivery.profiles import VERTICAL
+from support import link, touch
 
 
 def timeline(fps: int, changes: list[float]) -> list[tuple[float, float]]:
@@ -33,6 +34,45 @@ class MotionTests(unittest.TestCase):
 
     def test_still_picture_has_no_rate(self) -> None:
         self.assertIsNone(self.measure([0.0] * 60))
+
+
+class FolderTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.folder = Path(self.enterContext(tempfile.TemporaryDirectory())) / "video"
+
+    def names(self) -> list[str]:
+        return [path.relative_to(self.folder).as_posix() for path in find_videos(self.folder)]
+
+    def test_videos_of_all_folders_are_found_in_the_order_of_their_names(self) -> None:
+        for name in ("b.mp4", "dzień 2/a.MOV", "a.mkv", "notes.txt", "clips.mp4/one.mp4", "._b.mp4", "dzień 2/.c.mov"):
+            touch(self.folder / name)
+        self.assertEqual(self.names(), ["a.mkv", "b.mp4", "clips.mp4/one.mp4", "dzień 2/a.MOV"])
+
+    def test_hidden_folders_are_left_out(self) -> None:
+        for name in (".cache/proxy.mp4", "day/.Trashes/501/old.mp4", "day/take.mp4", "clips.old/b.mp4"):
+            touch(self.folder / name)
+        link(self.folder / ".day", self.folder / "day")
+        self.assertEqual(self.names(), ["clips.old/b.mp4", "day/take.mp4"])
+
+    def test_project_in_a_hidden_folder_has_its_videos(self) -> None:
+        self.folder = self.folder / ".work" / "video"
+        touch(self.folder / "take.mp4")
+        self.assertEqual(self.names(), ["take.mp4"])
+
+    def test_missing_folder_has_no_videos(self) -> None:
+        self.assertEqual(self.names(), [])
+
+    def test_links_in_a_circle_are_read_once(self) -> None:
+        touch(self.folder / "one" / "take.mp4")
+        touch(self.folder / "two" / "take.mp4")
+        link(self.folder / "one" / "other", self.folder / "two")
+        link(self.folder / "two" / "other", self.folder / "one")
+        self.assertEqual(self.names(), ["one/other/take.mp4", "one/take.mp4"])
+
+    def test_linked_disk_with_recordings_is_read(self) -> None:
+        touch(self.folder.with_name("disk") / "take.mp4")
+        link(self.folder / "disk", self.folder.with_name("disk"))
+        self.assertEqual(self.names(), ["disk/take.mp4"])
 
 
 def answer(**changes: Any) -> str:
@@ -129,10 +169,24 @@ class SkippedClipTests(unittest.TestCase):
         self.assertEqual(footage.warnings[:-1], footage.skipped)
         self.assertIn("the same as without footage", footage.warnings[-1])
 
+    def test_linked_folders_are_read_once_even_in_a_circle(self) -> None:
+        touch(self.folder / "good.mp4")
+        touch(self.folder.parent / "disk" / "far.mp4")
+        for name, target in (("disk", self.folder.parent / "disk"), ("a", self.folder), ("b", self.folder)):
+            link(self.folder / name, target)
+        self.assertEqual([clip.name for clip in scan(self.folder).clips], ["far.mp4", "good.mp4"])
+
     def test_video_shorter_than_its_sound_is_still_used(self) -> None:
         touch(self.folder / "good.mp4")
         self.decoded["good.mp4"] = (0, "", "")
         self.assertEqual(scan(self.folder).skipped, ())
+
+    def test_hdr_is_read_from_the_transfer(self) -> None:
+        for transfer, expected in (("arib-std-b67", True), ("smpte2084", True), ("bt709", False), (None, False)):
+            with self.subTest(transfer=transfer):
+                self.probed["a.mp4"] = (0, answer(**({"color_transfer": transfer} if transfer else {})), "")
+                touch(self.folder / "a.mp4", b"clip")
+                self.assertEqual([clip.is_hdr for clip in scan(self.folder).clips], [expected])
 
     def test_missing_tool_is_not_the_fault_of_a_clip(self) -> None:
         touch(self.folder / "good.mp4")
@@ -152,7 +206,7 @@ class ScanTests(unittest.TestCase):
         fake, real = scan(folder).clips
         self.assertEqual((fake.fps, round(fake.real_fps), fake.repeats_frames), (60, 30, True))
         self.assertEqual((real.fps, round(real.real_fps), real.repeats_frames), (60, 60, False))
-        self.assertEqual((real.width, real.height, real.reel_width), (320, 180, 101))
+        self.assertEqual((real.width, real.height, real.cropped_width(VERTICAL)), (320, 180, 101))
 
     def test_playlist_with_the_name_of_a_video_stays_closed(self) -> None:
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))

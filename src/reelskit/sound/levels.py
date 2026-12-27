@@ -89,9 +89,9 @@ def _place(levels: Levels, first: int, after: int) -> Place:
     return Place(first / STEPS_PER_S, after / STEPS_PER_S, max(levels.peaks[first:after]))
 
 
-def silences(levels: Levels) -> list[Place]:
-    runs = _runs(peak < SILENCE_DB for peak in levels.peaks)
-    return [_place(levels, *run) for run in runs if run[1] - run[0] >= MIN_SILENCE_S * STEPS_PER_S]
+def silences(levels: Levels, limit: float = SILENCE_DB, shortest: float = MIN_SILENCE_S) -> list[Place]:
+    runs = _runs(peak < limit for peak in levels.peaks)
+    return [_place(levels, *run) for run in runs if run[1] - run[0] >= shortest * STEPS_PER_S]
 
 
 def loud_places(levels: Levels) -> list[Place]:

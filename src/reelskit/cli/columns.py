@@ -14,6 +14,14 @@ def _char_width(char: str) -> int:
     return 2 if east_asian_width(char) in "WF" else 1
 
 
+def size_text(size: int) -> str:
+    """Write a number of bytes in a unit that is easy to read. One kB has 1000 bytes."""
+    for limit, unit in ((1e9, "GB"), (1e6, "MB"), (1e3, "kB")):
+        if size >= limit:
+            return f"{size / limit:.1f} {unit}"
+    return f"{size} B"
+
+
 def width(text: str) -> int:
     """Return how many columns a terminal needs. Chinese, Japanese and Korean letters and emoji take two."""
     return sum(map(_char_width, text))

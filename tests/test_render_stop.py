@@ -17,6 +17,7 @@ from unittest import mock
 from reelskit.motion import render
 from reelskit.motion.camera import MotionError
 from reelskit.motion.spec import MotionSpec
+from reelskit.work_folder import work_folder
 
 PYTHON = getattr(sys, "_base_executable", sys.executable)
 FAKE_FFMPEG = "import sys; target = open(sys.argv[-1], 'wb'); sys.stdin.buffer.read()"
@@ -29,13 +30,16 @@ UNSTOPPED_S = 8
 class FakeCamera:
     """Camera without a browser. Every frame takes a moment, so a stop always finds unfinished work."""
 
-    def __init__(self, loop: asyncio.AbstractEventLoop, *_: object) -> None:
+    def __init__(self, loop: asyncio.AbstractEventLoop, *_: object, cut_clips: object = None) -> None:
         self.loop = loop
         self.wait_s = UNSTOPPED_S
 
     def expose(self, times: Sequence[float]) -> list[bytes]:
         time.sleep(0.02)
         return [b"frame" * 4096]
+
+    def cues(self) -> tuple[()]:
+        return ()
 
     def close(self) -> None:
         return
@@ -141,8 +145,8 @@ class RenderStopTests(unittest.TestCase):
         self.assertIsInstance(self.outcome(self.film, 0.3, 0.3, 0.3), KeyboardInterrupt)
 
     def test_file_that_is_held_for_a_moment_is_removed_too(self) -> None:
-        with render._render_folder() as folder:
-            held = (Path(folder) / "000000.mp4").open("wb")
+        with work_folder() as folder:
+            held = (folder / "000000.mp4").open("wb")
             release = threading.Timer(0.3, held.close)
             release.start()
         release.join()

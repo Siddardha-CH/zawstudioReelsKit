@@ -21,13 +21,16 @@ from reelskit.film import spec as film
 from reelskit.integrations.events import Event, EventLog
 from reelskit.motion import spec as motion
 from reelskit.project import workspace
+from reelskit.project.results import finished_film
+from reelskit.project.results_owner import OtherProjectError
 from reelskit.project.scaffold import path_from_run_folder, run_folder
 from reelskit.schema import SpecError, read_object
 
 STATUSES = ("damaged", "failed", "outdated", "unchecked", "passed")
 RESULTS = {"check_passed": "passed", "check_failed": "failed", "render_finished": "finished", "render_failed": "failed"}
 STOPPED = "stopped by the user"
-PATH_FIELDS = frozenset({"page", "score", "composition", "font", "logo", "file"})
+SIDE_WORK = frozenset({"preview", "ratio", "with_values"})
+PATH_FIELDS = frozenset({"page", "score", "composition", "font", "logo", "file", "fill_image"})
 LOG_PRECISION_S = 1
 
 
@@ -126,7 +129,11 @@ def _entry(event: str, moment: str, properties: Mapping[Any, Any]) -> _Entry | N
 
 
 def _history(records: Sequence[Mapping[str, Any]]) -> _History:
-    """Keep the last check and the last full render of every project. Stopped renders and previews say nothing."""
+    """Keep the last check and the last full render of every project in its own shape. Stopped renders say nothing.
+
+    A preview, and a film in another shape or with values of its own, is another file than the one in the list, so it
+    says nothing as well.
+    """
     last: _History = {}
     for record in reversed(records):
         match record:
@@ -134,7 +141,7 @@ def _history(records: Sequence[Mapping[str, Any]]) -> _History:
                 "event": str(event),
                 "occurred_at": str(moment),
                 "properties": {"folder": str(folder), **properties},
-            } if event in RESULTS and not properties.get("preview") and properties.get("reason") != STOPPED:
+            } if event in RESULTS and not SIDE_WORK & properties.keys() and properties.get("reason") != STOPPED:
                 key = (event.partition("_")[0], _key(folder))
                 if key not in last and (entry := _entry(event, moment, properties)) is not None:
                     last[key] = entry
@@ -193,6 +200,7 @@ def _read_film(project: Path, found: _Film) -> None:
         text = film.load_spec(path)
         found.length_s, content = text.duration_s, asdict(text)
         found.engine = "text" if text.composition is None else "animated"
+    content.pop("params")
     names = dict.fromkeys(name for name in _named_files(content) if name)
     if missing := [name for name in names if not (run_folder(project) / name).is_file()]:
         raise SpecError([f"{path.name}: missing file {name}" for name in missing])
@@ -208,7 +216,10 @@ def _last_change(project: Path) -> float:
 
 
 def _film_file(project: Path) -> Path | None:
-    path = project / "out" / f"{project.name}.mp4"
+    try:
+        path = finished_film(project)
+    except OtherProjectError:
+        return None
     return path if path.is_file() else None
 
 
@@ -248,7 +259,7 @@ def _read_project(project: Path, history: _History) -> Project:
     )
 
 
-def _is_project(folder: Path) -> bool:
+def is_project(folder: Path) -> bool:
     """Recognize a project by ``data`` or ``brief.md``, so that shared assets in the same place are left out."""
     if folder.name.startswith(".") or not folder.is_dir():
         return False
@@ -257,7 +268,7 @@ def _is_project(folder: Path) -> bool:
 
 def read_projects(homes: Iterable[Path]) -> list[Project]:
     """Read every project in the given folders and the event log of the current folder, once."""
-    folders = [folder for home in homes if home.is_dir() for folder in home.iterdir() if _is_project(folder)]
+    folders = [folder for home in homes if home.is_dir() for folder in home.iterdir() if is_project(folder)]
     if not folders:
         return []
     history = _history(EventLog(Path.cwd() / workspace.EVENTS).read())

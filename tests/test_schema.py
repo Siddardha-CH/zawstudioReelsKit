@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -26,7 +27,32 @@ class Whole:
     note: str | None = None
     parts: tuple[Part, ...] = ()
     free: object = None
+    named: Mapping[str, Part] = field(default_factory=dict)
     volume: float = field(default=0, metadata={OBSOLETE: True})
+
+
+@dataclass(frozen=True, slots=True)
+class Stretch:
+    """Two fields with names that Python keeps for itself."""
+
+    from_: float
+    in_: str = "a"
+    last_: int = 1
+
+
+class KeywordTests(unittest.TestCase):
+    def test_file_has_the_name_without_the_underscore(self) -> None:
+        self.assertEqual(build(Stretch, {"from": 1, "in": "b", "last_": 2}, "a.json"), Stretch(1, "b", 2))
+
+    def test_messages_show_the_name_from_the_file(self) -> None:
+        for raw, problem in (
+            ({}, "a.json: missing fields: from"),
+            ({"from": "x"}, "a.json: from must be a number"),
+            ({"from": 1, "from_": 1}, "a.json: unknown field from_, did you mean from?"),
+        ):
+            with self.subTest(raw=raw), self.assertRaises(SpecError) as caught:
+                build(Stretch, raw, "a.json")
+            self.assertEqual(caught.exception.problems, [problem])
 
 
 class BuildTests(unittest.TestCase):
@@ -60,6 +86,18 @@ class BuildTests(unittest.TestCase):
             "a.json: parts item 3: level cannot be negative",
             "a.json: parts item 4 must be an object",
         )
+
+    def test_problems_inside_an_object_with_free_names_name_the_entry(self) -> None:
+        whole = build(Whole, {"title": "t", "named": {"any name": {"name": "a"}}}, "film.json")
+        self.assertEqual(whole.named, {"any name": Part("a")})
+        with self.assertRaises(SpecError) as error:
+            build(Whole, {"title": "t", "named": {"wide": {"level": -1, "name": 5}, "tall": 3}}, "film.json")
+        self.assertEqual(
+            error.exception.problems,
+            ["film.json: named wide: name must be text", "film.json: named tall must be an object"],
+        )
+        with self.assertRaisesRegex(SpecError, "film.json: named must be an object"):
+            build(Whole, {"title": "t", "named": []}, "film.json")
 
     def test_numbers_must_be_finite_and_not_booleans(self) -> None:
         for value in (True, float("nan"), float("inf"), 10**400):

@@ -22,7 +22,7 @@ WIDE_CHANGE = 64 * 3
 SILENCE_DB = -60
 TOLERANCE_S = 0.2
 _KINDS = {"black": BLACK, "freeze": FROZEN, "silence": SILENT}
-_FILTER_LINE = re.compile(r"^\[(?:black|freeze|silence)detect @ .*", re.MULTILINE)
+_FILTER_LINE = re.compile(r"^\[(?:Parsed_)?(?:black|freeze|silence)detect(?:_\d+)? @ .*", re.MULTILINE)
 _MARK = re.compile(r"(black|freeze|silence)_(start|end): ?(\S+)")
 _LENGTH = re.compile(r"^  Duration: (\d+):(\d+):([\d.]+)", re.MULTILINE)
 
@@ -92,6 +92,8 @@ def _length(log: str) -> float:
 
 def parse_parts(log: str) -> list[Part]:
     """Read the parts to a tenth of a second.
+
+    The log of ffmpeg 8 names a filter ``blackdetect``, that of ffmpeg 9 ``Parsed_blackdetect_7``.
 
     ffmpeg prints no end for a picture that is frozen until the film ends. The silence that fills up the sound goes on
     after the film, so it counts only when enough of it is in the film.

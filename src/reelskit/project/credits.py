@@ -64,10 +64,14 @@ def _entry_problems(credit: Credit, record: AssetRecord, manifest: Path) -> list
     return []
 
 
-def _missing_entries(files: Sequence[Path], own: bool) -> list[str]:
+def _missing_entries(files: Sequence[Path], root: Path, own: bool) -> list[str]:
     """Report each shared asset, but all other files in one message, because a project can be full of own pictures."""
     steps = f"run `reels assets scan` and write the license in {(ASSETS / MANIFEST_NAME).as_posix()}"
-    problems = [f"{file.as_posix()} has no license: {steps}" for file in files if file.is_relative_to(ASSETS)]
+    problems = [
+        f"{file.as_posix()} has no license: {'' if (root / file).exists() else 'put it back, '}{steps}"
+        for file in files
+        if file.is_relative_to(ASSETS)
+    ]
     others = [file.as_posix() for file in files if not file.is_relative_to(ASSETS)]
     if others and not own:
         problems.append(
@@ -108,8 +112,11 @@ def _warnings(credit: Credit) -> list[str]:
 
 
 def _doubts(file: Path, root: Path, record: AssetRecord, manifest: Path) -> list[str]:
-    """Compare a file with the one that its entry describes. Music can be replaced under the same name."""
-    if not record.sha256.strip():
+    """Compare a file with the one that its entry describes. Music can be replaced under the same name.
+
+    A recording can be deleted after `reels cut`, and then its entry is all that is left of it.
+    """
+    if not record.sha256.strip() or not (root / file).exists():
         return []
     name, entry = file.as_posix(), manifest.as_posix()
     try:
@@ -129,7 +136,7 @@ def _doubts(file: Path, root: Path, record: AssetRecord, manifest: Path) -> list
 def review(files: Sequence[Path], root: Path, own: bool = False) -> Review:
     """Make a credit for every file. ``own`` says that the user made the files that no manifest knows."""
     entries = {file: find_record(root, file) for file in files}
-    problems = _missing_entries([file for file, entry in entries.items() if entry is None], own)
+    problems = _missing_entries([file for file, entry in entries.items() if entry is None], root, own)
     items: list[Credit] = []
     warnings: list[str] = []
     for file, entry in entries.items():

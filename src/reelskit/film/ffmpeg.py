@@ -3,7 +3,6 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
-import tempfile
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from itertools import accumulate
@@ -17,10 +16,13 @@ from reelskit.delivery.timing import Span
 from reelskit.delivery.video_input import sound_input
 from reelskit.film import clips
 from reelskit.film.captions import CaptionScene, caption_layers, with_captions
+from reelskit.film.clip_fill import image_file
 from reelskit.film.clips import Part
-from reelskit.film.ducking import film_sound
-from reelskit.film.soundtrack import Track, mix, tone
+from reelskit.film.ducking import VOICE_LUFS, film_sound
+from reelskit.film.soundtrack import SoundReport, Track, mix, tone
 from reelskit.film.spec import FilmSpec, Scene
+from reelskit.film.tracks import film_mix
+from reelskit.work_folder import work_folder
 
 BOX_WORK = 2
 LOGO_FILE = "logo.png"
@@ -79,7 +81,7 @@ def _scene_layers(spec: FilmSpec) -> list[str]:
             layers.append(
                 f"drawtext=fontfile={spec.fonts[block.font or spec.font]}:textfile={_line_file(index, line_index)}"
                 f":expansion=none:fontsize={block.size}:fontcolor={_color(block.color)}"
-                f":x={block.drawn_left(spec.size[0])}:y={y}{_fade_in(block, spec.fps)}"
+                f":x={block.drawn_left(spec.size)}:y={y}{_fade_in(block, spec.fps)}"
                 f":enable={_visible(block, spec.fps)}"
             )
     return layers
@@ -96,6 +98,7 @@ def _picture(spec: FilmSpec, finish: str, parts: Sequence[Part]) -> list[str]:
     """
     width, height = spec.size
     canvas = f"color=c={_color(spec.background)}:s={width}x{height}:r={spec.fps}:d={spec.duration_s:g},format=rgb24[v0]"
+    parts = clips.scaled(parts, spec) if parts else ()
     layers = [*clips.layers(parts), *_scene_layers(spec)]
     videos = clips.chains(parts, _logo_inputs(spec), spec.size, spec.fps)
     chain = [f"[v{index}]{layer}[v{index + 1}]" for index, layer in enumerate(layers)]
@@ -104,7 +107,7 @@ def _picture(spec: FilmSpec, finish: str, parts: Sequence[Part]) -> list[str]:
 
 def build_filter_graph(spec: FilmSpec, track: Track | None = None, parts: Sequence[Part] = ()) -> str:
     if track is None:
-        sound = tone(spec.duration_s, spec.audio_lufs)
+        sound = tone(spec.duration_s, spec.lufs)
     else:
         sound = [f"[{_logo_inputs(spec) + len(parts)}:a:0]{track.filters}[aout]"]
     return ";".join([*_picture(spec, f"{video_filter(*spec.size)},{progress.FRAME_FILTER}", parts), *sound])
@@ -126,7 +129,10 @@ def build_command(
     track: Track | None = None,
     parts: Sequence[Part] = (),
 ) -> list[str]:
-    """Build the render command. A span is cut after the filters, so its sound is as loud as in the whole film."""
+    """Build the render command. A span is cut after the filters, so its sound is as loud as in the whole film.
+
+    The film gets no metadata of its clips, because a cut clip would pass on its mark and a phone the place of a video.
+    """
     spec = spec.scaled(size.scale)
     command = _start_command(spec, parts)
     if track is not None:
@@ -135,7 +141,7 @@ def build_command(
     command += video_arguments(spec.fps, size, quality)
     command += ["-c:a", "aac", "-b:a", "192k", "-ar", "48000"]
     command += ["-ss", f"{span.start:.6f}", "-t", f"{span.duration:.6f}"] if span else ["-t", f"{spec.duration_s:g}"]
-    return [*command, "-movflags", "+faststart", str(out)]
+    return [*command, "-map_metadata", "-1", "-movflags", "+faststart", str(out)]
 
 
 def build_still_command(spec: FilmSpec, frame: Span, out: Path, size: Size, parts: Sequence[Part] = ()) -> list[str]:
@@ -153,32 +159,40 @@ def build_stills_command(spec: FilmSpec, frames: list[int], folder: Path, parts:
     return [*command, "-frames:v", str(len(frames)), str(folder).replace("%", "%%") + "/%06d.png"]
 
 
-def _save_logo(source: Path, folder: Path) -> None:
-    """Save the logo as PNG. ffmpeg would repeat a damaged file for ever and cannot repeat a GIF at all."""
-    shutil.copyfile(source, folder / "logo")
-    command = ["ffmpeg", "-loglevel", "error", "-i", "logo", "-frames:v", "1", LOGO_FILE]
-    result = subprocess.run(command, cwd=folder, stdin=subprocess.DEVNULL, capture_output=True, check=False)
-    if result.returncode != 0 or not (folder / LOGO_FILE).is_file():
-        raise ValueError(f"cannot read the logo {source.name}, save it as PNG")
+def _save_picture(source: Path, out: Path, name: str) -> None:
+    """Save a logo or fill image as PNG. ffmpeg would repeat a damaged file for ever and cannot repeat a GIF at all."""
+    shutil.copyfile(source, out.with_suffix(""))
+    command = ["ffmpeg", "-loglevel", "error", "-i", out.stem, "-frames:v", "1", out.name]
+    result = subprocess.run(command, cwd=out.parent, stdin=subprocess.DEVNULL, capture_output=True, check=False)
+    if result.returncode != 0 or not out.is_file():
+        raise ValueError(f"cannot read the {name} {source.name}, save it as PNG")
 
 
-def _collect_inputs(spec: FilmSpec, root: Path, folder: Path) -> None:
+def _collect_inputs(spec: FilmSpec, root: Path, folder: Path, parts: Sequence[Part]) -> None:
     """Copy inputs under plain names, because ffmpeg filters cannot take Windows drive paths."""
     for source, name in spec.fonts.items():
         shutil.copyfile(root / source, folder / name)
     if spec.logo is not None:
-        _save_logo(root / spec.logo, folder)
+        _save_picture(root / spec.logo, folder / LOGO_FILE, "logo")
+    for number, clip in enumerate(scene.clip for scene in spec.scenes if scene.clip):
+        if clip.fill_image is not None:
+            _save_picture(root / clip.fill_image, folder / image_file(number), "fill image")
     for scene_index, scene in enumerate(spec.scenes):
         for line_index, line in enumerate(line for block in scene.blocks for line in block.lines):
             (folder / _line_file(scene_index, line_index)).write_text(line, encoding="utf-8")
+    clips.save_moves(parts, folder)
 
 
 @contextmanager
 def soundtrack(spec: FilmSpec, root: Path, parts: Sequence[Part]) -> Iterator[Track | None]:
     """Yield the own sound of the film mixed with the sound of the clips. A film without both gets the plain tone."""
-    with film_sound(spec, root) as own, tempfile.TemporaryDirectory(prefix="reels-sound-") as temporary:
-        folder = Path(temporary)
-        if videos := clips.sound_tracks(parts, spec.fps, spec.audio_lufs, folder):
+    if spec.tracks:
+        with work_folder("reels-tracks-") as folder:
+            videos = clips.sound_tracks(parts, spec.fps, VOICE_LUFS, folder)
+            yield film_mix(spec, root, videos, folder)
+        return
+    with film_sound(spec, root) as own, work_folder("reels-sound-") as folder:
+        if videos := clips.sound_tracks(parts, spec.fps, spec.lufs, folder):
             tracks = [own, *videos] if own else videos
             yield mix(tracks, spec.duration_s, spec.expected_lufs, folder / "mix.wav")
         else:
@@ -194,21 +208,37 @@ def _work(spec: FilmSpec, frames: range) -> list[float]:
     return list(accumulate((1 + BOX_WORK * share for share in shares), initial=0.0))
 
 
-def render(spec: FilmSpec, root: Path, out: Path, size: Size, quality: Quality, span: Span | None = None) -> Path:
+def _read_parts(spec: FilmSpec, root: Path) -> list[Part]:
+    return clips.steadied(clips.read_parts(spec, root), root, spec.fps)
+
+
+def render(
+    spec: FilmSpec,
+    root: Path,
+    out: Path,
+    size: Size,
+    quality: Quality,
+    span: Span | None = None,
+    on_sound: SoundReport | None = None,
+) -> Path:
     spec = with_captions(spec, root)
-    parts = clips.read_parts(spec, root)
+    parts = _read_parts(spec, root)
     with soundtrack(spec, root, parts) as track, replacing(out) as target:
+        if on_sound is not None:
+            on_sound(track)
         frames = span.frames if span else range(round(spec.duration_s * spec.fps))
         progress.start("frames", len(frames), work=_work(spec, frames).__getitem__)
-        _run(spec, root, build_command(spec, target, size, quality, span, track, parts), target, frames.start)
+        command = build_command(spec, target, size, quality, span, track, parts)
+        _run(spec, root, command, target, parts, frames.start)
     return out.resolve()
 
 
 def still(spec: FilmSpec, root: Path, frame: Span, out: Path, size: Size) -> Path:
     """Save one frame of the film as PNG, without video compression."""
     spec = with_captions(spec, root)
-    command = build_still_command(spec, frame, out.resolve(), size, clips.read_parts(spec, root))
-    return _run(spec, root, command, out.resolve())
+    parts = _read_parts(spec, root)
+    command = build_still_command(spec, frame, out.resolve(), size, parts)
+    return _run(spec, root, command, out.resolve(), parts)
 
 
 def _with_graph_file(command: list[str], folder: Path) -> list[str]:
@@ -224,18 +254,20 @@ def _with_graph_file(command: list[str], folder: Path) -> list[str]:
 def stills(spec: FilmSpec, root: Path, frames: list[int], folder: Path) -> list[Path]:
     """Save chosen frames, sorted and without duplicates, as PNG files of the layout size."""
     spec, folder = with_captions(spec, root), folder.resolve()
-    _run(spec, root, build_stills_command(spec, frames, folder, clips.read_parts(spec, root)), folder)
+    parts = _read_parts(spec, root)
+    _run(spec, root, build_stills_command(spec, frames, folder, parts), folder, parts)
     return sorted(folder.glob("*.png"))
 
 
-def _run(spec: FilmSpec, root: Path, command: list[str], out: Path, first_frame: int = 0) -> Path:
+def _run(
+    spec: FilmSpec, root: Path, command: list[str], out: Path, parts: Sequence[Part], first_frame: int = 0
+) -> Path:
     if shutil.which("ffmpeg") is None:
         raise RuntimeError("ffmpeg was not found in PATH")
     out.parent.mkdir(parents=True, exist_ok=True)
     counted = progress.read_frames(first=first_frame)
-    with tempfile.TemporaryDirectory(prefix="reels-render-") as temporary, counted as output:
-        folder = Path(temporary)
-        _collect_inputs(spec, root, folder)
+    with work_folder("reels-render-") as folder, counted as output:
+        _collect_inputs(spec, root, folder, parts)
         result = subprocess.run(
             _with_graph_file(command, folder),
             cwd=folder,

@@ -1,4 +1,12 @@
+import { followTime } from './animations.js';
+import { checkOptions, styleCaptions } from './caption-styles.js';
+import { film } from './film.js';
+import { loaded } from './loading.js';
+
+export { captionStyles } from './caption-styles.js';
+export * from './cues.js';
 export * from './easing.js';
+export * from './film.js';
 export * from './timeline.js';
 
 export const clamp = (v, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
@@ -138,33 +146,40 @@ function timedWords(node, { text, words: timed }) {
   });
 }
 
-export function captions(parent, list) {
+export function captions(parent, list, options = {}) {
+  checkOptions(options);
   const blocks = list.map((caption) => {
     const node = el(parent, 'p.caption');
     return { ...caption, node, words: (caption.words?.length ? timedWords : words)(node, caption) };
   });
+  const draw = styleCaptions(blocks, options);
   return (t) => {
     for (const block of blocks) {
       const shown = t >= block.start && t < block.end;
       block.node.style.display = shown ? '' : 'none';
-      if (shown) for (const { word, from } of block.words) word.classList.toggle('spoken', t >= from);
+      if (!shown) continue;
+      for (const { word, from } of block.words) word.classList.toggle('spoken', t >= from);
+      draw(block, t);
     }
   };
 }
 
 export { clip } from './clip.js';
+export { lottie } from './lottie.js';
 
 export function createFilm({ duration, scenes, always, ready }) {
+  const moveAnimations = followTime(scenes);
   window.film = {
+    ...film,
     duration,
-    ready,
+    ready: loaded(ready),
     seek(t) {
-      for (const scene of scenes) {
-        const active = t >= scene.from && t < scene.to;
-        scene.root.style.display = active ? 'block' : 'none';
-        if (active) scene.update(t - scene.from, t);
-      }
+      const active = scenes.filter((scene) => t >= scene.from && t < scene.to);
+      for (const scene of scenes) scene.root.style.display = active.includes(scene) ? 'block' : 'none';
+      moveAnimations(t);
+      for (const scene of active) scene.update(t - scene.from, t);
       always?.(t);
+      moveAnimations(t);
     },
   };
 }
