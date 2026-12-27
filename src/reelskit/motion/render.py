@@ -10,7 +10,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
-from typing import BinaryIO, cast
+from typing import Any, BinaryIO, cast
 from urllib.parse import quote
 
 from reelskit import progress
@@ -22,12 +22,12 @@ from reelskit.delivery.timing import Span
 from reelskit.film.soundtrack import SoundReport, Track
 from reelskit.film.stabilize import SteadyReport
 from reelskit.motion.animations import AnimationReport, Animations, joined
-from reelskit.motion.camera import Camera, MotionError
+from reelskit.motion.camera import Camera, FilmBrowser, MotionError
 from reelskit.motion.clips import ClipPictures, shown_moments
 from reelskit.motion.cue_labels import strip_filter
 from reelskit.motion.cue_sound import save_cue_sound
 from reelskit.motion.score import level_score, load_score
-from reelskit.motion.server import serve
+from reelskit.motion.server import FilmServer, serve
 from reelskit.motion.spec import MotionSpec
 from reelskit.sound.cues import Cue, warn, warn_about_late
 from reelskit.work_folder import shielded, work_folder
@@ -414,6 +414,98 @@ def read_cues(spec: MotionSpec, root: Path) -> tuple[Cue, ...]:
     return survey(spec, root, Camera.cues)
 
 
+class Sheets:
+    """Draws review sheets. The browser stays open between them, and every sheet gets a new page.
+
+    A page that is only loaded again would show the old film, because the browser keeps its files.
+    """
+
+    def __init__(self, playwright: Any) -> None:
+        self._playwright = playwright
+        self._server: FilmServer | None = None
+        self._browser: FilmBrowser | None = None
+
+    def _open(self, spec: MotionSpec, root: Path) -> tuple[str, FilmBrowser]:
+        """Return the address of the page and the browser for it, a new one only when the film needs that."""
+        if self._server is None:
+            self._server = FilmServer(root, spec)
+        else:
+            self._server.show(root, spec)
+        url = _page_url(self._server.address, spec)
+        if self._browser is None or not self._browser.fits(spec):
+            if self._browser is not None:
+                self._browser.close()
+            self._browser = FilmBrowser(self._playwright, url, spec.allow_network)
+        return url, self._browser
+
+    def _shoot(
+        self, spec: MotionSpec, root: Path, times: Sequence[float], check: Callable[[], None]
+    ) -> tuple[list[bytes], tuple[Cue, ...], Animations]:
+        url, browser = self._open(spec, root)
+        with _clip_pictures(spec, root, 1.0, times, check) as clips:
+            camera = Camera(self._playwright, url, spec, cut_clips=clips.prepare, browser=browser)
+            shots: list[bytes] = []
+            try:
+                for time_s in times:
+                    check()
+                    shots.append(camera.shoot(time_s))
+                cues, animations = camera.cues(), camera.animations()
+            except BaseException:
+                with shielded(), contextlib.suppress(Exception):
+                    camera.leave()
+                raise
+            camera.close()
+        return shots, cues, animations
+
+    def draw(
+        self,
+        spec: MotionSpec,
+        root: Path,
+        times: Sequence[float],
+        out: Path,
+        zones: Zones | None = None,
+        *,
+        columns: int = 6,
+        on_animations: AnimationReport | None = None,
+        check: Callable[[], None] = lambda: None,
+    ) -> Path:
+        """Capture chosen moments without motion blur and tile them into one review image, with ``zones`` shaded.
+
+        The names and times of the cues stand under the pictures. ``check`` runs before each picture and can raise.
+        """
+        out.parent.mkdir(parents=True, exist_ok=True)
+        shots, cues, animations = self._shoot(spec, root, times, check)
+        if on_animations is not None:
+            on_animations(animations)
+        with work_folder() as folder:
+            tiles = sheet_filter(len(times), zones, columns, strip_filter(cues, times, spec, folder))
+            command = [*FFMPEG, "-f", "image2pipe", "-c:v", "mjpeg", "-i", "-", "-vf", tiles, "-frames:v", "1"]
+            _run([*command, str(out.absolute())], b"".join(shots), folder=folder)
+        return out
+
+    def close(self) -> None:
+        """Close everything without an error of its own, because Ctrl+C can have ended the browser before."""
+        with shielded():
+            if self._browser is not None:
+                with contextlib.suppress(Exception):
+                    self._browser.close()
+            if self._server is not None:
+                self._server.close()
+
+
+@contextlib.contextmanager
+def open_sheets() -> Iterator[Sheets]:
+    _require_tools()
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as playwright:
+        sheets = Sheets(playwright)
+        try:
+            yield sheets
+        finally:
+            sheets.close()
+
+
 def contact_sheet(
     spec: MotionSpec,
     root: Path,
@@ -423,24 +515,6 @@ def contact_sheet(
     columns: int = 6,
     on_animations: AnimationReport | None = None,
 ) -> Path:
-    """Capture chosen moments without motion blur and tile them into one review image, with ``zones`` shaded.
-
-    The names and times of the cues stand under the pictures.
-    """
-    _require_tools()
-    from playwright.sync_api import sync_playwright
-
-    out.parent.mkdir(parents=True, exist_ok=True)
-    pictures = _clip_pictures(spec, root, 1.0, times)
-    with serve(root, spec) as base, pictures as clips, sync_playwright() as playwright:
-        camera = Camera(playwright, _page_url(base, spec), spec, cut_clips=clips.prepare)
-        shots, cues = [camera.shoot(time) for time in times], camera.cues()
-        animations = camera.animations()
-        camera.close()
-    if on_animations is not None:
-        on_animations(animations)
-    with work_folder() as folder:
-        tiles = sheet_filter(len(times), zones, columns, strip_filter(cues, times, spec, folder))
-        command = [*FFMPEG, "-f", "image2pipe", "-c:v", "mjpeg", "-i", "-", "-vf", tiles, "-frames:v", "1"]
-        _run([*command, str(out.absolute())], b"".join(shots), folder=folder)
-    return out
+    """Draw one review sheet, see ``Sheets.draw``."""
+    with open_sheets() as sheets:
+        return sheets.draw(spec, root, times, out, zones, columns=columns, on_animations=on_animations)
