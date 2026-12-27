@@ -21,6 +21,7 @@ from reelskit.delivery.sheet import sheet_filter
 from reelskit.delivery.timing import Span
 from reelskit.film.soundtrack import SoundReport, Track
 from reelskit.film.stabilize import SteadyReport
+from reelskit.motion.animations import AnimationReport, Animations, joined
 from reelskit.motion.camera import Camera, MotionError
 from reelskit.motion.clips import ClipPictures, shown_moments
 from reelskit.motion.cue_labels import strip_filter
@@ -190,6 +191,11 @@ def _encode_chunk(camera: Camera, frames: range, spec: MotionSpec, target: Path,
         raise MotionError(f"ffmpeg failed: {errors}")
 
 
+def _show_moment_before(camera: Camera, frame: int, spec: MotionSpec) -> None:
+    """Draw the last moment before a part. Only a browser that saw an animation run notices that it was paused."""
+    camera.expose(spec.sample_times(frame - 1)[-1:])
+
+
 def _segment_list(folder: Path, segments: list[Path]) -> Path:
     """List the segments for the concat demuxer by name, so quotes and letters in the folder path don't matter.
 
@@ -211,11 +217,12 @@ def _capture(
     on_length: LengthReport | None = None,
     on_steady: SteadyReport | None = None,
     inspect: Inspection[None] | None = None,
+    on_animations: AnimationReport | None = None,
 ) -> list[Path]:
     """Render the frames with several browsers that pull small chunks from a shared queue.
 
     The browser that draws the first frame reports the length of the page before it starts. The first browser without
-    frames left does the inspection, while the others still draw.
+    frames left does the inspection, while the others still draw. The animations are reported after the last frame.
     """
     from playwright.sync_api import sync_playwright
 
@@ -227,6 +234,7 @@ def _capture(
     inspections: queue.SimpleQueue[Inspection[None]] = queue.SimpleQueue()
     if inspect is not None:
         inspections.put(inspect)
+    animations: list[Animations] = []
     failures: list[Exception] = []
     stop = _Stop()
 
@@ -239,9 +247,12 @@ def _capture(
                         chunk, target = jobs.get_nowait()
                         if on_length is not None and chunk.start == frames.start:
                             on_length(camera.film_length())
+                        if chunk.start > frames.start:
+                            _show_moment_before(camera, chunk.start, spec)
                         _encode_chunk(camera, chunk, spec, target, stop)
                 with contextlib.suppress(queue.Empty):
                     inspections.get_nowait()(camera)
+                animations.append(camera.animations())
                 camera.close()
         except KeyboardInterrupt:
             return
@@ -257,6 +268,8 @@ def _capture(
         if failures:
             _await_interrupt()
             raise MotionError(str(failures[0])) from failures[0]
+    if on_animations is not None:
+        on_animations(joined(animations))
     return targets
 
 
@@ -341,6 +354,7 @@ def render(
     on_steady: SteadyReport | None = None,
     inspect: Inspection[None] | None = None,
     on_sound: SoundReport | None = None,
+    on_animations: AnimationReport | None = None,
 ) -> Path:
     """Render the animated film, or one span of it, with its soundtrack to a social-ready MP4."""
     _require_tools()
@@ -351,7 +365,9 @@ def render(
         if on_sound is not None:
             on_sound(audio)
         progress.start("frames", len(span.frames), later=JOINING_SHARE / spec.samples)
-        segments = _capture(spec, span.frames, root, folder, workers, size.scale, out, on_length, on_steady, inspect)
+        segments = _capture(
+            spec, span.frames, root, folder, workers, size.scale, out, on_length, on_steady, inspect, on_animations
+        )
         progress.start("joining", len(span.frames))
         command = [*FFMPEG, "-f", "concat", "-safe", "0", "-i", str(_segment_list(folder, segments))]
         if audio is not None:
@@ -399,7 +415,13 @@ def read_cues(spec: MotionSpec, root: Path) -> tuple[Cue, ...]:
 
 
 def contact_sheet(
-    spec: MotionSpec, root: Path, times: list[float], out: Path, zones: Zones | None = None, columns: int = 6
+    spec: MotionSpec,
+    root: Path,
+    times: list[float],
+    out: Path,
+    zones: Zones | None = None,
+    columns: int = 6,
+    on_animations: AnimationReport | None = None,
 ) -> Path:
     """Capture chosen moments without motion blur and tile them into one review image, with ``zones`` shaded.
 
@@ -413,7 +435,10 @@ def contact_sheet(
     with serve(root, spec) as base, pictures as clips, sync_playwright() as playwright:
         camera = Camera(playwright, _page_url(base, spec), spec, cut_clips=clips.prepare)
         shots, cues = [camera.shoot(time) for time in times], camera.cues()
+        animations = camera.animations()
         camera.close()
+    if on_animations is not None:
+        on_animations(animations)
     with work_folder() as folder:
         tiles = sheet_filter(len(times), zones, columns, strip_filter(cues, times, spec, folder))
         command = [*FFMPEG, "-f", "image2pipe", "-c:v", "mjpeg", "-i", "-", "-vf", tiles, "-frames:v", "1"]

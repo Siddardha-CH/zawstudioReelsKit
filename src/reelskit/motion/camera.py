@@ -11,6 +11,7 @@ from time import monotonic
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
+from reelskit.motion.animations import LIST_SCRIPT, Animations
 from reelskit.motion.network import NetworkGuard
 from reelskit.motion.spec import MotionSpec
 from reelskit.project import params, theme
@@ -144,6 +145,8 @@ class Camera:
             self._page.add_init_script(params.page_script(spec.params))
         shape = {**viewport, "ratio": spec.ratio.name}
         self._page.add_init_script(_SHAPE % json.dumps(shape))
+        self._session = self._page.context.new_cdp_session(self._page)
+        self._stop_animation_clock()
         self._open_requests: set[Any] = set()
         self._page.on("request", self._open_requests.add)
         self._page.on("requestfinished", self._open_requests.discard)
@@ -156,11 +159,26 @@ class Camera:
             self._page.evaluate(f"if (!({_STARTED})) throw new Error('window.film is missing')")
             self._wait_until_ready()
             self._page.evaluate("window.filmCues?.close()")
+            self._free_animation_clock()
         except Exception as error:
             raise MotionError(f"the film page did not start: {self._explain() or error}") from error
         self._clip = {"x": 0, "y": 0, **viewport, "scale": scale}
-        self._session = self._page.context.new_cdp_session(self._page)
         self._require_files("the film page did not start")
+
+    def _stop_animation_clock(self) -> None:
+        """Keep every animation of CSS at its start while the page loads, so that a short one is not over too early."""
+        self._session.send("Animation.enable")
+        self._session.send("Animation.setPlaybackRate", {"playbackRate": 0})
+
+    def _free_animation_clock(self) -> None:
+        """Let the clock run again in a page without ``createFilm``, which nobody else would do there."""
+        if not self._page.evaluate("Boolean(window.filmAnimations)"):
+            self._session.send("Animation.disable")
+
+    def animations(self) -> Animations:
+        """Return the names of the animations that were on the page at the moments drawn so far."""
+        found = self._page.evaluate(LIST_SCRIPT)
+        return Animations(frozenset(found["moved"]), frozenset(found["skipped"]))
 
     def _start_clips(self, fps: int, cut_clips: ClipCutter) -> None:
         self._plays_clips = self._page.evaluate("fps => Boolean(window.filmClips?.start(fps))", fps)

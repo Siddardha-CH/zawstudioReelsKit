@@ -45,7 +45,7 @@ class ParamsTestCase(unittest.TestCase):
     def engines(self) -> dict[str, mock.Mock]:
         self.render = mock.Mock(side_effect=lambda _, __, out, *___, **____: touch(out))
         self.still = mock.Mock(side_effect=lambda _, __, ___, out, ____: touch(out))
-        self.sheet = mock.Mock(side_effect=lambda _, __, ___, out, ____: touch(out))
+        self.sheet = mock.Mock(side_effect=lambda _, __, ___, out, ____, **_____: touch(out))
         return {"render": self.render, "still": self.still, "contact_sheet": self.sheet}
 
     def save(self, **changes: Any) -> None:

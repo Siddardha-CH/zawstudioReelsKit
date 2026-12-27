@@ -79,6 +79,11 @@ CATALOGUE = (
     ("page.not_captured", r"^the browser cannot capture \S+ s of the film: .*$"),
     ("page.not_allowed", rf"^{_FILE}(allow_folders cannot open|the film cannot open the page) .+: .+$"),
     ("page.network_address", rf"^{_FILE}allow_network item \d+ must be only a scheme and a host, .+$"),
+    ("page.animations", r"^these animations of the page follow the film time from the start of their scene: .+\.$"),
+    (
+        "page.transitions",
+        r"^a CSS transition does not play in a film, only its end is shown: .+\. Use tween\(\) or @keyframes instead$",
+    ),
     ("page.allowed", r"^(motion\.json allows the film page to use|The film page may also read:) .+$"),
     ("score.failed", r'^([A-Za-z]:)?[^:"\n]+\.(?i:py)(, line \d+)?: \w+: .*$'),
     ("score.no_compose", r"\.(?i:py) has no compose\(\) function$"),

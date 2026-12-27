@@ -224,6 +224,8 @@ A new command needs no code for this, because every message that it prints with 
 | `page.not_captured` | `the browser cannot capture 1.5 s of the film: Target closed` |
 | `page.not_allowed` | `motion.json: allow_folders cannot open ../other: there is no such folder where reels runs` |
 | `page.network_address` | `motion.json: allow_network item 1 must be only a scheme and a host, such as https://example.com, not https://example.com/page` |
+| `page.animations` | `these animations of the page follow the film time from the start of their scene: drop, spin.` |
+| `page.transitions` | `a CSS transition does not play in a film, only its end is shown: opacity. Use tween() or @keyframes instead` |
 | `page.allowed` | `motion.json allows the film page to use https://example.com` |
 | `score.failed` | `score.py, line 12: NameError: name 'note' is not defined` |
 | `score.no_compose` | `score.py has no compose() function` |

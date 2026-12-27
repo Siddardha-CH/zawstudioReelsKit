@@ -293,6 +293,33 @@ Tested by hand with version 0.85.0: films with one worker and with three were id
 
 **Why not a video?** A video of the animation has a fixed size, so it is soft at 4K, and an MP4 file with H.264 has no transparency.
 
+### CSS animations in the film
+
+`createFilm` moves the animations of the browser by the film time: `@keyframes` in the style of the page and `element.animate()` in its script.
+The browser clock stands still, so a frame is the same in every render, and motion blur works.
+
+```css
+@keyframes drop { from { transform: translateY(-200px); opacity: 0; } }
+.price { animation: drop 0.6s 0.3s both; }
+```
+
+- **Start.** An animation starts together with the scene whose `root` contains its element, here 0.3 s after the start of the scene.
+  An element outside every scene starts with the film. Delay, loops, direction, `playbackRate` and fill mode work as in a browser.
+- **Later in a scene.** Use `animation-delay`. A class that a script adds in the middle of a scene does not start the animation at that moment,
+  because the frames are drawn in any order and nothing remembers when the class came.
+- **Own control.** An animation that is already paused when the first frame is drawn stays under the control of the page. Move it in `update` with its `currentTime`.
+  Without this pause the film time wins over `currentTime`. An animation that runs and then gets `animation-play-state: paused` stops the command, because nothing remembers the moment of the pause.
+  With only moments after the pause, as with `frames --at` or `render --from` there, the command can miss that the animation ran, and then draws its start without a message.
+  Do not call `play()` and `pause()` in `update`, because the command cannot notice it and the picture then depends on the number of workers. Move the animation with `currentTime`.
+- **Transitions.** A CSS `transition` needs a past, so only its end is shown, and the command gives a warning with the names of the properties.
+  Use `tween()` or `@keyframes` for such a movement.
+- **Scroll.** A film does not scroll, so an animation with `scroll()` or `view()` as its timeline stops the command with the name of the animation and its element.
+- **Note.** `render` and `frames` print the names of the animations that they moved, once for the whole film.
+- **Not moved.** Animations inside a shadow root or an iframe and `<animate>` in an SVG stand at their start. An animated GIF does not follow the film time either, use `clip()` for it.
+- **Own page.** A page that sets `window.film` without `createFilm` moves its animations itself, with `animation.pause()` and `animation.currentTime`.
+- **Ready.** The clock also stands still while the page loads. So a `ready` that waits for `animation.finished` stops the command, and one that waits for `animation.ready` works.
+- **Speed.** A page without such animations is drawn as fast as before. With 400 letters that move at the same time, one picture took 63 ms instead of 52 ms in a test.
+
 ## `hyperframes` (optional, tested)
 
 Renders films made with [HyperFrames](https://github.com/heygen-com/hyperframes) (HTML and GSAP). `data/film.json` only points to the page:

@@ -1,3 +1,4 @@
+import { followTime } from './animations.js';
 import { film } from './film.js';
 import { loaded } from './loading.js';
 
@@ -161,17 +162,18 @@ export { clip } from './clip.js';
 export { lottie } from './lottie.js';
 
 export function createFilm({ duration, scenes, always, ready }) {
+  const moveAnimations = followTime(scenes);
   window.film = {
     ...film,
     duration,
     ready: loaded(ready),
     seek(t) {
-      for (const scene of scenes) {
-        const active = t >= scene.from && t < scene.to;
-        scene.root.style.display = active ? 'block' : 'none';
-        if (active) scene.update(t - scene.from, t);
-      }
+      const active = scenes.filter((scene) => t >= scene.from && t < scene.to);
+      for (const scene of scenes) scene.root.style.display = active.includes(scene) ? 'block' : 'none';
+      moveAnimations(t);
+      for (const scene of active) scene.update(t - scene.from, t);
       always?.(t);
+      moveAnimations(t);
     },
   };
 }

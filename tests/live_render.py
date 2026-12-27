@@ -487,6 +487,50 @@ EASING_STYLE = """
 body { margin: 0; background: #000; }
 .bar { width: 1080px; height: 480px; background: #fff; transform-origin: left; }
 """
+CSS_STYLE = """
+@keyframes slide { to { transform: translateX(960px); } }
+body { margin: 0; background: #000; overflow: hidden; }
+.bar { width: 120px; height: 480px; background: #fff; }
+.late { animation: slide 1s 0.4s linear both; }
+.loop { animation: slide 0.5s linear infinite; }
+.back { animation: slide 0.7s linear infinite alternate; }
+"""
+CSS_FILM = """
+import { createFilm, el } from 'motion';
+
+const scene = el(document.getElementById('stage'), 'div');
+const [late, , , code] = ['late', 'loop', 'back', 'code'].map((name) => el(scene, `div.bar.${name}`));
+code.animate({ transform: ['none', 'translateX(960px)'] }, { duration: 800, iterations: 2, direction: 'alternate' });
+const update = (t) => late.classList.toggle('dark', t > 0.5);
+createFilm({ duration: 3, scenes: [{ root: scene, from: 1, to: 3, update }] });
+"""
+COUNTED_FILM = """
+import { createFilm, el, pose, tween } from 'motion';
+
+const stage = document.getElementById('stage');
+const there = (t) => 1 - Math.abs(1 - (t % 2));
+const moves = [(t) => tween(t, 0.4, 1, (x) => x), (t) => (t / 0.5) % 1, (t) => there(t / 0.7), (t) => there(t / 0.8)];
+const bars = moves.map((share) => ({ share, node: el(stage, 'div.bar') }));
+const always = (t) => bars.forEach(({ share, node }) => pose(node, { x: share(t - 1) * 960 }));
+createFilm({ duration: 3, scenes: [], always });
+"""
+NORMAL_PLAYBACK = """async () => {
+  const bars = [...document.querySelectorAll('.bar')];
+  const running = bars.map((bar) => bar.getAnimations()[0]);
+  await Promise.all(running.map((animation) => animation.ready));
+  const place = (bar) => bar.getBoundingClientRect().x;
+  const time = (animation) => document.timeline.currentTime - animation.startTime;
+  const seen = [];
+  while (time(running[0]) < 1500) {
+    await new Promise(requestAnimationFrame);
+    seen.push(...bars.map((bar, i) => ({ bar, ms: time(running[i]), browser: place(bar) })));
+  }
+  const clear = seen.filter(({ ms }) => ms % 100 > 0.01 && ms % 100 < 99.99);
+  return clear.map(({ bar, ms, browser }) => {
+    window.film.seek(1 + ms / 1000);
+    return [bar.className, ms, browser, place(bar)];
+  });
+}"""
 CAPTION_FILM = """
 import { captions, createFilm } from 'motion';
 
@@ -2890,6 +2934,73 @@ class MotionFilmTests(LiveTestCase):
         result = run(sys.executable, "-c", start_wait, "frames", self.project, "--at", "1", cwd=self.root)
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertIn(f"exceeded. Check the requests that are still open: {address}", result.stdout + result.stderr)
+
+
+class AnimationFilmTests(LiveTestCase):
+    """Films moved by animations of the browser. The numbers of a film that is moved by its script are the reference."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.reels("init", "css")
+        self.project = self.root / "work/projects/css"
+        self.page = "work/projects/css/film/index.html"
+        self.write("work/projects/css/data/motion.json", {"page": self.page, "duration": 3, "samples": 2})
+        self.write_film(CSS_FILM)
+
+    def write_film(self, script: str, style: str = "") -> None:
+        self.write("work/projects/css/film/style.css", CSS_STYLE + style)
+        self.write("work/projects/css/film/film.js", script)
+
+    def film(self, name: str, workers: int) -> tuple[list[bytes], str]:
+        out = self.root / f"{name}.mp4"
+        options = ("--from", "1", "--to", "1.9", "--size", "720p", "--workers", str(workers))
+        output = self.reels("render", self.project, *options, "--out", out)
+        return raw_pictures(out, (720, 8)), output
+
+    def test_delay_loop_and_alternate_direction_look_like_in_a_normal_browser(self) -> None:
+        from playwright.sync_api import sync_playwright
+
+        with serve(self.root, MotionSpec(self.page, 3)) as base, sync_playwright() as playwright:
+            page = playwright.chromium.launch().new_page()
+            page.goto(f"{base}/{self.page}")
+            seen = page.evaluate(NORMAL_PLAYBACK)
+        self.assertGreater(len(seen), 40)
+        for name, milliseconds, browser, film in seen:
+            self.assertAlmostEqual(browser, film, delta=0.1, msg=f"{name} after {milliseconds} ms")
+
+    def test_three_workers_draw_the_blurred_film_that_one_worker_draws_with_a_script(self) -> None:
+        pictures, output = self.film("animated", 3)
+        self.write_film(COUNTED_FILM)
+        counted, _ = self.film("counted", 1)
+        self.assertEqual(len(counted), 27)
+        blurred = [value for picture in counted for value in picture if 60 < value < 200]
+        self.assertGreater(len(blurred), 1000, "the reference has no motion blur")
+        for frame, (picture, expected) in enumerate(zip(pictures, counted, strict=True)):
+            difference = max(abs(a - b) for a, b in zip(picture, expected, strict=True))
+            self.assertLess(difference, 5, f"frame {frame}")
+        self.assertEqual(output.count("start of their scene: element.animate(), slide.\n"), 1, output)
+        self.assertNotIn("transition", output)
+
+    def test_transition_shows_its_end_with_a_warning_and_a_scroll_animation_is_refused(self) -> None:
+        self.write_film(CSS_FILM, ".bar { transition: background 0.4s; } .dark { background: #333; }")
+        sheet = self.root / "sheet.png"
+        output = self.reels("frames", self.project, "--at", "1.5", "1.6", "--out", sheet)
+        self.assertEqual(output.count("only its end is shown: background-color. Use tween()"), 1, output)
+        colors = [raw_picture(sheet, 0, (1, 1), f"10:10:{x}:75")[0] for x in (47, 368 + 79)]
+        for color, expected in zip(colors, (255, 51), strict=True):
+            self.assertAlmostEqual(color, expected, delta=3)
+        self.write_film(CSS_FILM, ".loop { animation-timeline: scroll(); }")
+        output = self.reels("frames", self.project, "--at", "0.5", "1.5", code=2)
+        self.assertIn("failed at 1.5 s: Error: slide of <div> follows the scroll position, and a film does not", output)
+
+    def test_animation_that_is_paused_after_it_ran_stops_the_render(self) -> None:
+        self.write_film(CSS_FILM, ".dark { animation-play-state: paused; }")
+        for options in (("--workers", "1"), ("--workers", "3")):
+            with self.subTest(options=options):
+                output = self.reels("render", self.project, *options, "--size", "720p", "--quality", "draft", code=2)
+                self.assertRegex(
+                    output, r"failed at [12][.\d]* s: Error: slide of <div> changes between paused and running, and"
+                )
 
 
 class LoudnessTests(LiveTestCase):

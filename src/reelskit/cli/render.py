@@ -9,7 +9,7 @@ from functools import partial
 from pathlib import Path
 
 from reelskit import progress
-from reelskit.cli import checks, console, json_data, params, platforms, ratio, safe_area, stems, versions
+from reelskit.cli import animations, checks, console, json_data, params, platforms, ratio, safe_area, stems, versions
 from reelskit.cli.arguments import Commands, positive
 from reelskit.cli.loop import check_after_render
 from reelskit.cli.loudness import (
@@ -194,7 +194,13 @@ def _render_motion(args: argparse.Namespace, path: Path, out: Path, settings: Se
 
     def job() -> Path:
         with stems.saving(args, out, _output(args, args.chosen), spec.frames / spec.fps) as on_sound:
-            return render(on_length=warn, on_steady=_report_steady, inspect=inspect, on_sound=on_sound)
+            return render(
+                on_length=warn,
+                on_steady=_report_steady,
+                inspect=inspect,
+                on_sound=on_sound,
+                on_animations=animations.report,
+            )
 
     _logged(args, "motion", settings, span, job)
     return target if _measures_loudness(args) and (spec.score is not None or has_sound(out)) else None
@@ -340,7 +346,7 @@ def _motion_sheet(args: argparse.Namespace, path: Path, out: Path) -> list[float
     checks.require_renderable(spec)
     platform = resolve(args.project_dir, Choice(spec.fps, "1080p")).platform
     zones = platform.zones_for(shape) if args.zones else None
-    motion_render.contact_sheet(spec, Path.cwd(), times, out, zones)
+    motion_render.contact_sheet(spec, Path.cwd(), times, out, zones, on_animations=animations.report)
     return times
 
 

@@ -4,6 +4,7 @@ from unittest import mock
 from urllib.parse import urljoin
 
 from reelskit.motion import camera as motion_camera
+from reelskit.motion.animations import Animations
 from reelskit.motion.camera import CAPTURE_ATTEMPTS, CHROMIUM_FIX, SEEK_TIMEOUT_MS, Camera, MotionError
 from reelskit.motion.spec import MotionSpec
 from reelskit.project.params import Value, page_script
@@ -312,7 +313,7 @@ class BlockedAddressTests(unittest.TestCase):
             ("goto", self.ask_and_fail),
             ("wait_for_function", self.ask_and_fail),
             ("evaluate", self.ask_and_fail),
-            ("context.new_cdp_session", self.ask),
+            ("evaluate", self.ask),
         ):
             with self.subTest(step=step, effect=effect.__name__):
                 self.setUp()
@@ -426,8 +427,10 @@ class ClipTests(unittest.TestCase):
             self.calls.append(name)
             return {"data": "b2s="}
 
+        camera = self.camera()
+        self.session.send.reset_mock()
         self.session.send.side_effect = send
-        self.assertEqual(self.camera().shoot(1), b"ok")
+        self.assertEqual(camera.shoot(1), b"ok")
         self.assertEqual(
             self.calls, ["start 30", "open /cache", "Runtime.evaluate", "draw 30000", "Page.captureScreenshot"]
         )
@@ -437,7 +440,9 @@ class ClipTests(unittest.TestCase):
     def test_film_without_clips_is_captured_as_before(self) -> None:
         self.plays = False
         cut = mock.Mock()
-        self.assertEqual(self.camera(cut).shoot(1), b"ok")
+        camera = self.camera(cut)
+        self.session.send.reset_mock()
+        self.assertEqual(camera.shoot(1), b"ok")
         cut.assert_not_called()
         self.assertEqual(self.calls, ["start 30"])
         self.assertEqual(self.session.send.call_args_list[0].args[1]["expression"], "void window.film.seek(1)")
@@ -445,7 +450,10 @@ class ClipTests(unittest.TestCase):
     def test_moments_are_listed_without_a_screenshot(self) -> None:
         self.camera(lambda camera: camera.list_clips([0.5, 1.0])[0]["path"])
         self.assertEqual(self.calls, ["start 30", "list", "open /a.mp4"])
-        self.assertEqual([call.args[0] for call in self.session.send.call_args_list], ["Runtime.evaluate"] * 2)
+        self.assertEqual(
+            [call.args[0] for call in self.session.send.call_args_list],
+            ["Animation.enable", "Animation.setPlaybackRate", *["Runtime.evaluate"] * 2],
+        )
 
     def test_picture_that_does_not_load_stops_the_film(self) -> None:
         camera = self.camera()
@@ -461,6 +469,35 @@ class ClipTests(unittest.TestCase):
             MotionError, "no file", self.camera, mock.Mock(side_effect=MotionError("there is no file a.mp4"))
         )
         self.playwright.chromium.launch.return_value.close.assert_called_once_with()
+
+
+class AnimationClockTests(unittest.TestCase):
+    """The clock of the browser stands still from the start, or a short animation is over before the first frame."""
+
+    def setUp(self) -> None:
+        self.playwright = mock.Mock()
+        self.page = self.playwright.chromium.launch.return_value.new_page.return_value
+        self.commands: list[object] = []
+        self.page.goto.side_effect = lambda *_, **__: self.commands.append("load")
+        self.page.context.new_cdp_session.return_value.send.side_effect = lambda *command: self.commands.append(command)
+        self.moved = True
+
+    def camera(self) -> Camera:
+        self.page.evaluate.side_effect = lambda script, *_: self.moved if "filmAnimations" in script else True
+        return Camera(self.playwright, PAGE, MotionSpec("work/projects/demo/film/index.html", 3))
+
+    def test_clock_stops_before_the_page_loads_and_runs_only_for_a_page_that_moves_itself(self) -> None:
+        stopped = [("Animation.enable",), ("Animation.setPlaybackRate", {"playbackRate": 0}), "load"]
+        for self.moved, expected in ((True, stopped), (False, [*stopped, ("Animation.disable",)])):
+            with self.subTest(moved=self.moved):
+                self.commands.clear()
+                self.camera()
+                self.assertEqual(self.commands, expected)
+
+    def test_names_of_the_animations_come_from_the_page(self) -> None:
+        camera = self.camera()
+        self.page.evaluate.side_effect = [{"moved": ["drop", "spin"], "skipped": ["color"]}]
+        self.assertEqual(camera.animations(), Animations(frozenset({"drop", "spin"}), frozenset({"color"})))
 
 
 class QuestionTests(unittest.TestCase):
