@@ -35,11 +35,12 @@ class WatchTests(unittest.TestCase):
         """Make the changes one after another, each during a wait, and then press Ctrl+C."""
         steps = iter(changes)
 
-        def wait(_: Watcher) -> None:
+        def wait(watcher: Watcher) -> None:
             step = next(steps, None)
             if step is None:
                 raise KeyboardInterrupt
             step()
+            watcher._known = watcher._look()
 
         with mock.patch.object(Watcher, "wait", wait):
             self.assertEqual(main(["watch", "reel", *options]), 130)
