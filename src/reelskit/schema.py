@@ -9,6 +9,7 @@ from typing import Any, cast, get_args, get_origin, get_type_hints
 
 NUMBER_LIMIT = 1e15
 OBSOLETE = "obsolete"
+SCHEMA_FIELD = "$schema"
 _EXPECTED = {str: "text", int: "a whole number", float: "a number", bool: "true or false"}
 
 
@@ -104,7 +105,12 @@ def _object(cls: type, raw: object, where: str, problems: list[str]) -> Any:
 
 
 def build[T](cls: type[T], raw: object, where: str) -> T:
-    """Create a dataclass from JSON values and report every wrong field with its place in the file."""
+    """Create a dataclass from JSON values and report every wrong field with its place in the file.
+
+    ``$schema`` tells an editor how to check the file, so it is not a field of the kit.
+    """
+    if isinstance(raw, dict):
+        raw = {name: value for name, value in raw.items() if name != SCHEMA_FIELD}
     problems: list[str] = []
     result = _object(cls, raw, where, problems)
     if problems:

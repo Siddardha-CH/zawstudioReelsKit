@@ -16,7 +16,7 @@ from urllib.parse import unquote
 from reelskit.project import theme
 from reelskit.project.assets import FILE_TYPES, MANIFEST_NAME
 from reelskit.project.workspace import THEME
-from reelskit.schema import SpecError, read_object
+from reelskit.schema import SCHEMA_FIELD, SpecError, read_object
 
 MEDIA_TYPES = frozenset().union(*FILE_TYPES.values()) | {
     *(".3gp", ".ac3", ".aif", ".aiff", ".bmp", ".caf", ".exr", ".glb", ".gltf", ".hdr", ".heif", ".ico", ".jfif"),
@@ -72,7 +72,8 @@ def _strings(value: object) -> Iterator[str]:
     if isinstance(value, str):
         yield value
     elif isinstance(value, (dict, list)):
-        for item in value.values() if isinstance(value, dict) else value:
+        items = value if isinstance(value, list) else [item for key, item in value.items() if key != SCHEMA_FIELD]
+        for item in items:
             yield from _strings(item)
 
 

@@ -32,7 +32,7 @@ class _Spacing:
 
 
 @dataclass(frozen=True, slots=True)
-class _TimelineFile:
+class TimelineFile:
     parts: tuple[object, ...]
 
 
@@ -102,7 +102,7 @@ def sequence(parts: Iterable[object], *, at: float = 0, overlap: float = 0, gap:
 
 def load_sequence(path: Path) -> Timeline:
     """Read the parts of ``data/timeline.json``, the file that the film page reads too."""
-    file = build(_TimelineFile, read_object(path), path.name)
+    file = build(TimelineFile, read_object(path), path.name)
     try:
         return sequence(file.parts)
     except ValueError as error:

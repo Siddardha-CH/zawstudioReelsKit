@@ -139,6 +139,7 @@ reels check work/projects/my-film --json
 | `check` | `project`, number of `problems` and `warnings`, `film_file`, `reel` with the values from `reel.json`, and `safe_area` with the edges in layout pixels |
 | `check --deep` | also `texts_outside` with `text`, `side`, `outside_px` and `at_s`, or null when the page was not measured |
 | `check --beats` | also `beat_distances` with `second`, `change` and `late_s`, which is below 0 for a change before its beat |
+| `schema` | `schemas` with `file` and `schema_file`; with the name of a file its `schema`; with `--out` only the saved `files` |
 | `list` | `projects` with the facts of every project, full names and times, and a `status`: `damaged`, `failed`, `outdated`, `unchecked` or `passed` |
 | `recommend` | `recommended` with `fps`, `size`, `width`, `height` and a reason for both, and `settings` with what a render would use |
 | `render` | `project`, `film_file`, `settings`, `engine`, `preview` with `from_s` and `to_s`; for a whole film also `file_size_mb`, `max_file_size_mb`, `loudness_lufs`, `target_lufs`, `true_peak_db` and `unexpected_parts` with `kind`, `start` and `end`. A text film also gives `voice_over_music_db`, null when it has no voice or no music. With `"loop": true` also `loop`, as below |

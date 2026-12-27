@@ -22,6 +22,7 @@ from reelskit.cli import (
     quality,
     render,
     review,
+    schema,
     theme,
     versions,
     wave,
@@ -31,6 +32,7 @@ from reelskit.cli.json_output import Parser, print_json, take_option
 
 COMMAND_GROUPS = (
     project,
+    schema,
     overview,
     delivery,
     captions,

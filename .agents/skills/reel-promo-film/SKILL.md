@@ -34,7 +34,7 @@ A film that shows how to do one task in an app or on a website follows `reel-pro
 }
 ```
 
-A simple text film can still use `data/film.json`, described in `docs/architecture/02-pipeline.md`. Delete `data/motion.json` then, because it is rendered first.
+A simple text film can still use `data/film.json`, described in `docs/architecture/02-pipeline.md`. `reels schema film.json` prints all its fields with their limits. Delete `data/motion.json` then, because it is rendered first.
 
 ## Rules
 

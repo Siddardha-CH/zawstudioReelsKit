@@ -35,7 +35,7 @@ reels ci --skip-tests
 | `labeler.yml` | pull request | adds labels by branch name and changed files, using `.github/labeler.yml` |
 | `retry.yml` | after a failed run | restarts jobs that never got a machine from GitHub, up to three times |
 | `release.yml` | tag `v*` | see below |
-| `pages.yml` | started by hand | deploys the static page |
+| `pages.yml` | started by hand | deploys the static page and the [JSON Schema files](02-pipeline.md#help-in-your-editor) of the current version |
 
 `CI passed` is the only check that a branch rule has to require. It fails when any job of `ci.yml` fails.
 

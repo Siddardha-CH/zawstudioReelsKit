@@ -1,0 +1,1 @@
+`reels schema` prints a JSON Schema for each data file of a project, and `--out` saves them, so an editor completes the fields and marks wrong values. The kit ignores the field `$schema` in these files.

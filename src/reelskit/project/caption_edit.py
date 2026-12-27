@@ -20,7 +20,7 @@ from reelskit.project.captions import (
     text_problems,
     timing_problems,
 )
-from reelskit.schema import SpecError, build, read_object
+from reelskit.schema import SCHEMA_FIELD, SpecError, build, read_object
 from reelskit.standards import CAPTION_LINE_LENGTH, MAX_CAPTION_LINES
 
 TIME_DIGITS = 3
@@ -128,7 +128,7 @@ def read(path: Path) -> Values:
 
 
 def unknown_fields(document: Values) -> list[str]:
-    found = set(document) - set(_known(CaptionFile, document))
+    found = set(document) - set(_known(CaptionFile, document)) - {SCHEMA_FIELD}
     for item in document["captions"]:
         found |= set(item) - set(_known(Caption, item))
         for word in item.get("words", []):

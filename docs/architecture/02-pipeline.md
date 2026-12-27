@@ -17,6 +17,7 @@ flowchart LR
 | `reels init <slug> --content brand` | start | creates `brief.md`, the project folders and a sample film (`film/`, `data/motion.json`) that renders at once, with its length in `data/reel.json` |
 | `reels check <folder>` | configuration | checks format, fps, length and margins, and `motion.json` and `film.json` when they exist; warns when there is no film file or one of the two is not used |
 | `reels check <folder> --deep` | configuration | also opens the page of an animated film in a browser and finds [text outside the safe area](13-render-settings.md#text-in-animated-films) |
+| `reels schema film.json` | configuration | prints the JSON Schema of a data file, so your editor [completes and checks its fields](#help-in-your-editor); without a name it lists the files, and `--out` saves the schemas |
 | `reels list` | overview | shows every project with its length, last render and last check, see [below](#list-of-projects) |
 | `reels profiles` | settings | lists the content, size, quality and platform choices |
 | `reels recommend <folder>` | settings | recommends fps and size with reasons |
@@ -191,6 +192,41 @@ does not name WebP, checked on 2026-12-25.
 
 A GIF of a film with flat brand colors shows them at most 2 of 255 levels away from the film.
 Footage uses up most of the 256 colors, so a small logo over it can look different. Choose `--format webp` then.
+
+## Help in your editor
+
+The files `reel.json`, `motion.json`, `film.json`, `captions.json` and `timeline.json` have a [JSON Schema](https://json-schema.org/). With it an editor completes the names of the fields and their allowed values, explains each field and marks a wrong value while you type.
+
+Set it up once in the folder that you open in VS Code. It then works for all projects in this folder, old and new, without an extension and without the internet. First save the schemas:
+
+```bash
+reels schema --out schemas
+```
+
+Then connect them in `.vscode/settings.json`:
+
+```json
+{
+  "json.schemas": [
+    { "fileMatch": ["data/reel.json"], "url": "./schemas/reel.schema.json" },
+    { "fileMatch": ["data/motion.json"], "url": "./schemas/motion.schema.json" },
+    { "fileMatch": ["data/film.json"], "url": "./schemas/film.schema.json" },
+    { "fileMatch": ["data/captions.json"], "url": "./schemas/captions.schema.json" },
+    { "fileMatch": ["data/timeline.json"], "url": "./schemas/timeline.schema.json" }
+  ]
+}
+```
+
+Save the schemas again after an update of reels, because a new version can know more fields.
+A data file can also name its schema itself in the field `$schema`, for example with the relative path `../../../../schemas/film.schema.json`. The kit ignores this field.
+
+The schemas use draft 7, the newest one with full [support in VS Code](https://code.visualstudio.com/docs/languages/json) (checked on 2026-12-25).
+
+An editor checks one field at a time. Run `reels check` for the rest: rules between two fields, such as `start` before `end`, missing files, names of the brand theme and characters of a font.
+What the schema marks as wrong, the kit refuses too. A test compares both.
+
+The schema is built from the Python classes of the files. A new field appears in it at once, and its description and limits belong in `src/reelskit/project/field_rules.py`.
+The workflow `pages.yml` can publish the schemas on the project page. The number in their address changes only when a file that was correct before would become wrong.
 
 ## `data/reel.json`
 

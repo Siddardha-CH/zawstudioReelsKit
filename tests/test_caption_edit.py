@@ -214,6 +214,9 @@ class FileTests(unittest.TestCase):
         self.assertEqual(saved, {"captions": [caption(1, 2, "Zażółć", speaker="Ola")], "language": "pl"})
         self.assertIn("Zażółć", self.path.read_text(encoding="utf-8"))
 
+    def test_the_address_of_the_schema_is_no_unknown_field(self) -> None:
+        self.assertEqual(unknown_fields({"$schema": "https://example.com/a.json", "captions": []}), [])
+
     def test_unknown_fields_of_words_are_kept_and_their_end_moves(self) -> None:
         word = {"text": "Hi", "start": 0.2, "end": 0.6, "score": 0.9}
         self.write(captions=[caption(0, 1, words=[word])])
