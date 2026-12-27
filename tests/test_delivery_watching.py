@@ -1,8 +1,7 @@
 import tempfile
-import unittest
 from collections.abc import Callable
 from pathlib import Path
-from unittest import mock
+from unittest import TestCase, mock
 
 from reelskit.delivery import watching
 from reelskit.delivery.watching import POLL_S, SETTLE_S, ChangedError, Watcher
@@ -28,7 +27,7 @@ class Clock:
             save()
 
 
-class WatcherTests(unittest.TestCase):
+class WatcherTests(TestCase):
     def setUp(self) -> None:
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.project = self.root / "projects/reel"

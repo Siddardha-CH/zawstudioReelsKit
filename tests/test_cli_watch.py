@@ -2,11 +2,10 @@ import contextlib
 import io
 import json
 import tempfile
-import unittest
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
-from unittest import mock
+from unittest import TestCase, mock
 
 from reelskit.cli.app import main
 from reelskit.delivery.watching import ChangedError, Watcher
@@ -15,7 +14,7 @@ from reelskit.project import workspace
 from support import touch
 
 
-class WatchTests(unittest.TestCase):
+class WatchTests(TestCase):
     def setUp(self) -> None:
         self.enterContext(contextlib.chdir(self.enterContext(tempfile.TemporaryDirectory())))
         self.output = self.enterContext(contextlib.redirect_stdout(io.StringIO()))
