@@ -158,6 +158,7 @@ reels check work/projects/my-film --json
 | `captions` with `--shift`, `--scale` or `--merge` | `changes` with `caption`, `old_time`, `new_time` and `text` |
 | `doctor`, `ci` | `checks` with `name`, `ok` and `message`; `doctor` also `ready_engines` |
 | `events` | `events`, the same objects that the command prints as JSON Lines without the option |
+| `completion` | `script` with the text to save |
 | `profiles`, `skills list` | their tables as objects |
 | `captions`, `assets`, `frames`, `cover`, `version` | the number of `captions` or `entries`, `times_s`, `at_s` with `settings`, and `version` |
 

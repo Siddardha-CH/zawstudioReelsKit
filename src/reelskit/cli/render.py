@@ -23,7 +23,7 @@ from reelskit.delivery.timing import Span, choose_span, frame_at, require_moment
 from reelskit.film import sheet
 from reelskit.film import spec as film
 from reelskit.film.ducking import voice_over_music
-from reelskit.film.providers import require_provider
+from reelskit.film.providers import PROVIDERS, require_provider
 from reelskit.film.soundtrack import has_sound
 from reelskit.integrations.events import Event, EventLog
 from reelskit.motion import render as motion_render
@@ -288,7 +288,9 @@ def _loudness(args: argparse.Namespace) -> int:
 def register(commands: Commands) -> None:
     render = commands.add_parser("render", help="render data/motion.json or data/film.json to MP4")
     render.add_argument("project_dir", type=Path)
-    render.add_argument("--provider", help="engine for film.json only (default: the one set in the file)")
+    render.add_argument(
+        "--provider", choices=tuple(PROVIDERS), help="engine for film.json only (default: the one set in the file)"
+    )
     render.add_argument("--out", type=Path, help="output MP4 file")
     render.add_argument("--skip-loudness", action="store_true", help="do not measure loudness after the render")
     render.add_argument(
